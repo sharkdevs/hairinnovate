@@ -1,8 +1,8 @@
 "use server";
 import { redirect } from "next/navigation";
-import { isCatalogueImage } from "@hair/shared";
+import { readProductRows, type ProductIssue } from "./catalogue-rows";
 import type { Result } from "@hair/ui/forms";
-import { call, has, issue, requirePerm, seg, text } from "./api";
+import { call, has, issue, requirePerm, seg, StaffError, text } from "./api";
 
 export async function saveCategory(
   id: string | null,
@@ -26,9 +26,9 @@ export async function saveCategory(
 }
 export async function saveProduct(
   id: string | null,
-  _: Result,
+  _: ProductIssue | null,
   f: FormData,
-): Promise<Result> {
+): Promise<ProductIssue> {
   const u = await requirePerm("catalogue.manage"),
     prices = has(u, "prices.edit");
   if (!id && !prices)
@@ -47,82 +47,10 @@ export async function saveProduct(
   )
     return {
       error: "Replace the research draft description before publishing.",
+      field: "description",
     };
-  const variants = [],
-    media = [];
-  const rows = f.getAll("variantRow"),
-    pictures = f.getAll("mediaRow");
-  if (rows.length < 1 || rows.length > 100 || pictures.length > 15)
-    return { error: "Include 1–100 variants and at most 15 images." };
-  for (const row of rows) {
-    if (typeof row !== "string" || !/^\d+$/.test(row))
-      return { error: "Invalid option." };
-    const sku = text(f, `sku-${row}`, 100),
-      variantId = text(f, `id-${row}`, 100);
-    if (!sku || (!variantId && !prices))
-      return {
-        error:
-          "Every option needs a SKU. New options require price-editing permission.",
-      };
-    const lines = text(f, `attributes-${row}`, 2000)
-      .split(/\r?\n/)
-      .map((x) => x.trim())
-      .filter(Boolean);
-    const pairs = lines.map((line) => {
-      const sep = line.indexOf(":");
-      return sep > 0
-        ? [line.slice(0, sep).trim(), line.slice(sep + 1).trim()]
-        : ["", ""];
-    });
-    if (
-      pairs.length > 24 ||
-      pairs.some(([k, v]) => !k || !v || k.length > 60 || v.length > 100) ||
-      new Set(pairs.map(([k]) => k)).size !== pairs.length
-    )
-      return {
-        error:
-          "Use up to 24 unique attributes in the form Name: value (60/100 characters).",
-      };
-    const price = text(f, `price-${row}`, 20),
-      currency = text(f, `currency-${row}`, 3);
-    if (
-      prices &&
-      (!/^\d+(\.\d{1,2})?$/.test(price) || !/^[A-Z]{3}$/.test(currency))
-    )
-      return {
-        error:
-          "Each variant needs a non-negative decimal price and a three-letter currency.",
-      };
-    if (
-      prices &&
-      f.has("published") &&
-      f.has(`active-${row}`) &&
-      Number(price) <= 0
-    )
-      return {
-        error: "Set a positive price for each active option before publishing.",
-      };
-    variants.push({
-      ...(variantId ? { id: variantId } : {}),
-      sku,
-      attributes: Object.fromEntries(pairs),
-      active: f.has(`active-${row}`),
-      barcode: text(f, `barcode-${row}`, 100) || null,
-      ...(prices ? { price, currency } : {}),
-    });
-  }
-  for (const row of pictures) {
-    const url = text(f, `url-${row}`, 2048),
-      alt = text(f, `alt-${row}`, 250);
-    if (!url && !alt) continue;
-    if (!isCatalogueImage(url) || !alt) {
-      return {
-        error:
-          "Use an HTTPS image or a bundled studio illustration, with descriptive alternative text.",
-      };
-    }
-    media.push({ url, alt });
-  }
+  const rows = readProductRows(f, prices);
+  if ("error" in rows) return rows;
   try {
     await call(
       `admin/products${id ? `/${seg(id)}` : ""}`,
@@ -133,11 +61,15 @@ export async function saveProduct(
         description,
         categoryId,
         published: f.has("published"),
-        variants,
-        media,
+        ...rows,
       },
     );
   } catch (e) {
+    if (e instanceof StaffError && e.status === 409)
+      return {
+        error:
+          "Save conflict. Check that the URL slug, SKUs and barcodes are unique and the product has not changed.",
+      };
     return { error: issue(e) };
   }
   redirect("/catalogue");

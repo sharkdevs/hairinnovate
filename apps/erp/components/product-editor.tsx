@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { isStudioIllustration } from "@hair/shared";
 import { Field, Money } from "@hair/ui";
-import { ActionForm, Submit } from "@hair/ui/forms";
+import { Submit } from "@hair/ui/forms";
 import { saveProduct } from "@/lib/catalogue-actions";
 import type { Category, Product, Variant } from "@/lib/api";
 
@@ -16,6 +16,36 @@ export function ProductEditor({
   categories: Category[];
   prices: boolean;
 }) {
+  const [issue, submit, pending] = useActionState(
+    saveProduct.bind(null, product?.id ?? null),
+    null,
+  );
+  const notice = useRef<HTMLParagraphElement>(null);
+  const errorId = useId();
+  useEffect(() => {
+    if (issue) notice.current?.focus();
+  }, [issue]);
+  function error(field?: string) {
+    if (!issue || issue.field !== field) return null;
+    return (
+      <p
+        id={errorId}
+        ref={notice}
+        role="alert"
+        tabIndex={-1}
+        className="notice error"
+      >
+        {issue.error}
+      </p>
+    );
+  }
+  function control(name: string) {
+    return {
+      name,
+      "aria-invalid": issue?.field === name || undefined,
+      "aria-describedby": issue?.field === name ? errorId : undefined,
+    };
+  }
   const [variants, setVariants] = useState<Row<Variant>[]>(
     product?.variants.length
       ? product.variants.map((value, key) => ({ value, key }))
@@ -28,10 +58,13 @@ export function ProductEditor({
     return Math.max(-1, ...rows.map((r) => r.key)) + 1;
   }
   return (
-    <ActionForm
-      action={saveProduct.bind(null, product?.id ?? null)}
+    <form
+      action={submit}
+      // React resets uncontrolled fields even when a resolved action reports an error.
+      onReset={(event) => event.preventDefault()}
       className="form"
     >
+      {error()}
       <section className="panel form">
         <h2>Product details</h2>
         <div className="two">
@@ -53,9 +86,10 @@ export function ProductEditor({
             />
           </Field>
         </div>
+        {error("description")}
         <Field label="Description">
           <textarea
-            name="description"
+            {...control("description")}
             defaultValue={product?.description}
             maxLength={4000}
           />
@@ -97,26 +131,32 @@ export function ProductEditor({
               <input type="hidden" name={`id-${key}`} value={value.id} />
             )}
             <div className="three">
-              <Field label="SKU">
-                <input
-                  name={`sku-${key}`}
-                  defaultValue={value?.sku}
-                  maxLength={100}
-                  required
-                />
-              </Field>
+              <div className="field">
+                {error(`sku-${key}`)}
+                <Field label="SKU">
+                  <input
+                    {...control(`sku-${key}`)}
+                    defaultValue={value?.sku}
+                    maxLength={100}
+                    required
+                  />
+                </Field>
+              </div>
               {prices ? (
                 <>
-                  <Field label="Retail price">
-                    <input
-                      type="number"
-                      step=".01"
-                      min="0"
-                      name={`price-${key}`}
-                      defaultValue={value?.price}
-                      required
-                    />
-                  </Field>
+                  <div className="field">
+                    {error(`price-${key}`)}
+                    <Field label="Retail price">
+                      <input
+                        type="number"
+                        step=".01"
+                        min="0"
+                        {...control(`price-${key}`)}
+                        defaultValue={value?.price}
+                        required
+                      />
+                    </Field>
+                  </div>
                   <Field label="Currency">
                     <select
                       name={`currency-${key}`}
@@ -150,9 +190,10 @@ export function ProductEditor({
               />
               Active option
             </label>
+            {error(`attributes-${key}`)}
             <Field label="Attributes (one Name: value per line)">
               <textarea
-                name={`attributes-${key}`}
+                {...control(`attributes-${key}`)}
                 maxLength={2000}
                 defaultValue={Object.entries(value?.attributes ?? {})
                   .map(([k, v]) => `${k}: ${v}`)
@@ -163,6 +204,7 @@ export function ProductEditor({
               <button
                 className="button secondary"
                 type="button"
+                disabled={pending}
                 onClick={() =>
                   setVariants((v) => v.filter((r) => r.key !== key))
                 }
@@ -177,6 +219,7 @@ export function ProductEditor({
             <button
               className="button secondary"
               type="button"
+              disabled={pending}
               onClick={() => setVariants((v) => [...v, { key: next(v) }])}
             >
               Add a variant
@@ -194,6 +237,7 @@ export function ProductEditor({
           <fieldset className="form" key={key}>
             <legend>Image {i + 1}</legend>
             <input type="hidden" name="mediaRow" value={key} />
+            {error(`url-${key}`)}
             <Field
               label={
                 isStudioIllustration(value?.url)
@@ -202,7 +246,7 @@ export function ProductEditor({
               }
             >
               <input
-                name={`url-${key}`}
+                {...control(`url-${key}`)}
                 type={isStudioIllustration(value?.url) ? "text" : "url"}
                 readOnly={isStudioIllustration(value?.url)}
                 defaultValue={value?.url}
@@ -210,9 +254,10 @@ export function ProductEditor({
                 required
               />
             </Field>
+            {error(`alt-${key}`)}
             <Field label="Alternative text">
               <input
-                name={`alt-${key}`}
+                {...control(`alt-${key}`)}
                 defaultValue={value?.alt}
                 maxLength={160}
                 required
@@ -221,6 +266,7 @@ export function ProductEditor({
             <button
               type="button"
               className="button secondary"
+              disabled={pending}
               onClick={() => setMedia((v) => v.filter((r) => r.key !== key))}
             >
               Remove image {i + 1}
@@ -232,6 +278,7 @@ export function ProductEditor({
             <button
               type="button"
               className="button secondary"
+              disabled={pending}
               onClick={() => setMedia((v) => [...v, { key: next(v) }])}
             >
               Add an image
@@ -240,6 +287,6 @@ export function ProductEditor({
         )}
       </section>
       <Submit>{product ? "Save product" : "Create product"}</Submit>
-    </ActionForm>
+    </form>
   );
 }
