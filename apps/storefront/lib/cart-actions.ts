@@ -20,17 +20,18 @@ import {
   stockMessage,
   type CheckoutState,
 } from "./bag-review";
+import { addedQuantity, parseBagQuantity } from "./bag-quantity";
 import type { Result } from "@hair/ui/forms";
 
 function qty(form: FormData) {
-  const s = text(form, "quantity", 3);
-  return /^\d{1,3}$/.test(s) ? Number(s) : -1;
+  return parseBagQuantity(text(form, "quantity", 4)) ?? -1;
 }
 export async function addToCart(_: Result, form: FormData): Promise<Result> {
   const variantId = text(form, "variantId", 100),
     quantity = qty(form);
-  if (!variantId || quantity < 1)
-    return { error: "Choose an available option and a positive quantity." };
+  if (!variantId) return { error: "Choose an available option." };
+  if (quantity < 1)
+    return { error: "Enter a whole number from 1 to 1,000 to add." };
   try {
     let c = await capability("bag");
     if (!c) {
@@ -47,10 +48,12 @@ export async function addToCart(_: Result, form: FormData): Promise<Result> {
     const bag = await api<Cart>(path, "GET", undefined, headers);
     const current =
       bag.items.find((i) => i.variantId === variantId)?.quantity ?? 0;
+    const next = addedQuantity(current, quantity);
+    if ("error" in next) return next;
     await api(
       `${path}/items`,
       "POST",
-      { variantId, quantity: quantity + current },
+      { variantId, quantity: next.quantity },
       headers,
     );
   } catch (e) {
@@ -67,7 +70,9 @@ export async function updateBag(
     c = await capability("bag");
   if (!c) return { error: "Your bag has expired. Add the item again." };
   if (quantity < 0)
-    return { error: "Enter a whole number from 0 to 999. 0 removes the item." };
+    return {
+      error: "Enter a whole number from 0 to 1,000. 0 removes the item.",
+    };
   try {
     await api(
       `carts/${segment(c.id)}/items`,

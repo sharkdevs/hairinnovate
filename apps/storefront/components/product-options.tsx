@@ -9,6 +9,7 @@ import type { RetailProduct } from "@hair/contracts";
 import { Plate } from "@/components/product-plate";
 import { RetailMoney } from "@/components/retail-money";
 import { addToCart } from "@/lib/cart-actions";
+import { bagQuantityLimit } from "@/lib/bag-quantity";
 import { ShareSelection } from "./share-option";
 import type { ShareOption } from "@/lib/variant-sharing";
 
@@ -138,7 +139,7 @@ export function ProductOptions({
                     type="number"
                     defaultValue={1}
                     min={1}
-                    max={999}
+                    max={bagQuantityLimit}
                     required
                   />
                 </Field>

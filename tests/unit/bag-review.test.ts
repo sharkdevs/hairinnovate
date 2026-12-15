@@ -6,6 +6,12 @@ import {
   stockIssues,
   stockMessage,
 } from "../../apps/storefront/lib/bag-review";
+import {
+  addedQuantity,
+  bagQuantityLimit,
+  minimumCorrection,
+  parseBagQuantity,
+} from "../../apps/storefront/lib/bag-quantity";
 
 const line = (variantId: string, quantity: number) => ({
   variantId,
@@ -102,4 +108,33 @@ test("checkout validation names each correctable field and keeps the shopper's e
     {},
   );
   assert.ok(readCheckout(form({ method: "COURIER" }), true).errors.method);
+});
+
+test("bag quantities match the cart API limit of 1,000 without clamping", () => {
+  assert.equal(bagQuantityLimit, 1000);
+  assert.equal(parseBagQuantity("1000"), 1000);
+  assert.equal(parseBagQuantity(" 999 "), 999);
+  assert.equal(parseBagQuantity("0"), 0);
+  for (const bad of ["1001", "9999", "10000", "-1", "2.5", "1e3", ""])
+    assert.equal(parseBagQuantity(bad), null, bad);
+
+  assert.deepEqual(addedQuantity(0, 1000), { quantity: 1000 });
+  assert.deepEqual(addedQuantity(400, 600), { quantity: 1000 });
+  const over = addedQuantity(400, 601);
+  assert.ok("error" in over);
+  assert.match(
+    over.error,
+    /already has 400 .* up to 1,000 .* add 600 or fewer/,
+  );
+  const full = addedQuantity(1000, 1);
+  assert.ok("error" in full);
+  assert.match(full.error, /already has 1,000 .* the most one order can hold/);
+});
+
+test("a trade minimum above the bag limit is never offered as a correction", () => {
+  assert.equal(minimumCorrection(1000, 1000), "change");
+  assert.equal(minimumCorrection(1000, 999), "short");
+  assert.equal(minimumCorrection(3, 2), "short");
+  assert.equal(minimumCorrection(1001, 5000), "over-limit");
+  assert.equal(minimumCorrection(10000, 0), "over-limit");
 });

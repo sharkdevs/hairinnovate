@@ -3,6 +3,7 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import Link from "next/link";
 import { api, capability, segment, type Cart } from "@/lib/api";
 import { needsAttention, stockIssues, stockMessage } from "@/lib/bag-review";
+import { bagQuantityLimit } from "@/lib/bag-quantity";
 import { updateBag } from "@/lib/cart-actions";
 import { BagSteps } from "@/components/bag-steps";
 import { RetailMoney } from "@/components/retail-money";
@@ -70,7 +71,7 @@ export default async function Bag() {
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        max={999}
+                        max={bagQuantityLimit}
                         defaultValue={i.quantity}
                         required
                         aria-invalid={issue ? true : undefined}

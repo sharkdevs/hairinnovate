@@ -11,6 +11,7 @@ import {
   type ReviewedCart,
 } from "@/lib/api";
 import { stockIssues, stockMessage } from "@/lib/bag-review";
+import { bagQuantityLimit, minimumCorrection, units } from "@/lib/bag-quantity";
 import { tradeCheckout, updateBag } from "@/lib/cart-actions";
 import { CheckoutForm } from "@/components/checkout-form";
 import { SelectionLine } from "@/components/selection-line";
@@ -58,6 +59,7 @@ function IssueLine({
         <Correction {...issue} quantity={0} label="Remove" />
       </article>
     );
+  const fix = minimumCorrection(issue.minimum, available);
   return (
     <article className="stack needs-attention">
       <SelectionLine line={issue}>
@@ -65,19 +67,29 @@ function IssueLine({
         <Money amount={issue.unitPrice} currency={currency} /> each
       </SelectionLine>
       <p className="field-error">
-        Your approved trade minimum for {issue.sku} is {issue.minimum} units;
-        your bag has {issue.quantity}.
-        {available < issue.minimum &&
+        Your approved trade minimum for {issue.sku} is {units(issue.minimum)}{" "}
+        units; your bag has {issue.quantity}.
+        {fix === "short" &&
           ` Only ${available} can be ordered right now, so this line can’t meet the minimum. Remove it or use retail checkout.`}
+        {fix === "over-limit" &&
+          ` This online checkout can place up to ${units(bagQuantityLimit)} of one option, so it can’t meet this minimum. Remove the line to continue with the rest of your bag, or contact the team to arrange this quantity.`}
       </p>
-      {available >= issue.minimum ? (
+      {fix === "change" ? (
         <Correction
           {...issue}
           quantity={issue.minimum}
           label={`Change to ${issue.minimum}`}
         />
       ) : (
-        <Correction {...issue} quantity={0} label="Remove" />
+        <div className="actions">
+          <Correction {...issue} quantity={0} label="Remove" />
+          {fix === "over-limit" && (
+            <Link href="/contact">
+              Contact the team
+              <span className="sr-only"> about {issue.sku}</span>
+            </Link>
+          )}
+        </div>
       )}
     </article>
   );
