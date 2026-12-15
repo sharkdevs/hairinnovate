@@ -94,6 +94,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <Link href="/services/status">Service updates</Link>
               <Link href="/track">Order updates</Link>
               <Link href="/contact">Contact &amp; showrooms</Link>
+              <Link href="/about">About Hair Innovate</Link>
+              <Link href="/guide">Shopping guide &amp; FAQs</Link>
+              <Link href="/guide#pilot">Pilot data, returns &amp; terms</Link>
             </nav>
           </div>
         </footer>

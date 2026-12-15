@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { mediaForTexture } from "@hair/shared";
 import type { Product } from "@/lib/api";
 import {
   demoProduct,
@@ -110,7 +111,7 @@ export function TextureEdit({
       <div className="cover-tile">
         <Plate
           eager
-          media={product?.media[0]}
+          media={product && mediaForTexture(product.media, featuredTexture)[0]}
           name={product?.name || "Atelier texture study"}
           texture={study.name}
         />

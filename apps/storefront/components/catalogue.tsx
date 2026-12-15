@@ -1,4 +1,5 @@
 import { Empty } from "@hair/ui";
+import { mediaForTexture } from "@hair/shared";
 import Link from "next/link";
 import type { Product } from "@/lib/api";
 import { Plate } from "./product-plate";
@@ -95,7 +96,7 @@ export function ProductList({
               <Plate
                 eager={index < 4}
                 name={product.name}
-                media={product.media[0]}
+                media={mediaForTexture(product.media, name)[0]}
                 texture={name}
               />
               <span className="product-open">
