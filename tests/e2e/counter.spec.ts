@@ -85,9 +85,10 @@ test("@smoke a branch receiver, cashier, manager and independent approver reconc
   });
   const variantId: string = product.variants[0].id;
   await manager("admin/procurement/suppliers", "POST", { name: supplier });
+  const buyerPhone = `+2547${randomInt(10000000, 99999999)}`;
   const customer = await manager("admin/customers", "POST", {
     name: buyer,
-    phone: `+2547${randomInt(10000000, 99999999)}`,
+    phone: buyerPhone,
   });
   const base = await manager("admin/trade/base-price-lists", "POST", {
     name: `Counter terms ${key}`,
@@ -201,6 +202,9 @@ test("@smoke a branch receiver, cashier, manager and independent approver reconc
     await page.getByLabel("Discount amount (KES)").fill("3.25");
     await expect(amount(page, "Total due")).toHaveText("KES 47.00");
     await page.getByLabel("Sale channel").selectOption("TRADE");
+    await page.getByLabel("Search by name or phone").fill(buyerPhone);
+    await page.getByRole("button", { name: "Find contacts" }).click();
+    await expect(page.getByText(/Showing 1 of 1 matches/)).toBeVisible();
     await page.getByLabel("Approved trade customer").selectOption(customer.id);
     await expect(page.getByText(/No applicable trade quote/)).toBeVisible();
     await page.getByLabel("Quantity", { exact: true }).fill("2");

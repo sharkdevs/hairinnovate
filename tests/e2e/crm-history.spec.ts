@@ -18,6 +18,17 @@ async function signIn(page: Page, role = "manager") {
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 }
 
+// Trade changes redirect to the first page of /trade, where a new record may not be listed; wait for the action itself.
+async function submitTradeChange(page: Page, button: string) {
+  const done = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && new URL(r.url()).pathname === "/trade",
+  );
+  await page.getByRole("button", { name: button }).click();
+  expect((await done).status()).toBeLessThan(400);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+}
+
 // Synthetic history only: 100 earlier contacts so the person sorts after the first 100, and 55 earlier orders so the oldest is on the third page.
 async function provisionHistory(key: string) {
   assertTestEnvironment(process.env);
@@ -115,7 +126,14 @@ test("an older customer is found by name and their first sale by its HI- referen
   await expect(page.getByText(newest)).toBeVisible();
   await expect(page.getByText(oldest)).toHaveCount(0);
   await page.getByRole("link", { name: "Next orders" }).click();
+  await expect(
+    page.getByText("Showing 21–40 of 55", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(oldest)).toHaveCount(0);
   await page.getByRole("link", { name: "Next orders" }).click();
+  await expect(
+    page.getByText("Showing 41–55 of 55", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(oldest)).toBeVisible();
   await expect(page.getByRole("link", { name: "Next orders" })).toHaveCount(0);
 
@@ -219,20 +237,33 @@ test("a wholesale list prices several SKUs and an older customer can be given an
     .selectOption({ label: `E2E wholesale ${key} · E2E-${key}-B` });
   await page.getByLabel("Price for line 2 (KES)").fill("55.50");
   await page.getByLabel("Minimum for line 2").fill("5");
-  await page.getByRole("button", { name: "Create base price list" }).click();
+  await submitTradeChange(page, "Create base price list");
 
   await page.goto(`${erp}/trade?bq=${encodeURIComponent(list)}`);
   await page.getByText("Base prices", { exact: true }).click();
-  await expect(page.getByText(`E2E-${key}-A`)).toBeVisible();
-  await expect(page.getByText(`E2E-${key}-B`)).toBeVisible();
-  await expect(page.getByText(/KES\s*55\.50/)).toBeVisible();
+  // The saved list, not the variant choices in the entry form, shows each SKU with its own terms.
+  const saved = page
+    .getByRole("heading", { name: list, exact: true })
+    .locator("..");
+  await expect(
+    saved.getByText(
+      `E2E wholesale ${key} · E2E-${key}-A · KES 40.00 · minimum 2`,
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    saved.getByText(
+      `E2E wholesale ${key} · E2E-${key}-B · KES 55.50 · minimum 5`,
+      { exact: true },
+    ),
+  ).toBeVisible();
 
   await page.getByText("Branch price lists", { exact: true }).click();
   await page
     .getByLabel("Base price list", { exact: true })
     .selectOption({ label: list });
   await page.getByLabel("Minimum units", { exact: true }).fill("2");
-  await page.getByRole("button", { name: "Assign branch price list" }).click();
+  await submitTradeChange(page, "Assign branch price list");
 
   await page.goto(
     `${erp}/trade?lq=${encodeURIComponent(list)}&bq=${encodeURIComponent(list)}`,
@@ -247,7 +278,7 @@ test("a wholesale list prices several SKUs and an older customer can be given an
   await page
     .getByLabel("Branch price list", { exact: true })
     .selectOption({ label: `${list} · minimum 2` });
-  await page.getByRole("button", { name: "Create trade account" }).click();
+  await submitTradeChange(page, "Create trade account");
 
   await page.goto(`${erp}/trade?aq=${encodeURIComponent(business)}`);
   await page.locator("summary").filter({ hasText: business }).click();

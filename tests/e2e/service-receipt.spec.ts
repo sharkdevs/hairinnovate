@@ -112,6 +112,9 @@ test("a walk-in submitted twice records one job, and the customer follows it by 
 
   // Receipts printed before the job number was shown still work with the job ID.
   await page.getByRole("button", { name: "Close job on this device" }).click();
+  await expect(
+    page.getByLabel("Job number or job ID from receipt"),
+  ).toBeVisible();
   await lookup(page, jobId, code);
   await expect(page.getByText(jobNumber, { exact: true })).toBeVisible();
   await expect(page.getByText("Decision: Approved")).toBeVisible();

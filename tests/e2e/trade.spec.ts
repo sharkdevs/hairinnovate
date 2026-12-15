@@ -91,6 +91,10 @@ test("approved wholesale order connects a manual conversation and reconciles int
       .filter({ hasText: `${list} · minimum 2` }),
   ).toHaveCount(1);
   await page.getByText("Create trade account", { exact: true }).first().click();
+  // A branch can have more contacts than the initial choices; find this buyer the way staff would.
+  await page.getByLabel("Search by name or phone").fill(phone);
+  await page.getByRole("button", { name: "Find contacts" }).click();
+  await expect(page.getByText("Showing 1 of 1 matches.")).toBeVisible();
   await page
     .getByLabel("Customer", { exact: true })
     .selectOption({ label: name });
@@ -127,6 +131,14 @@ test("approved wholesale order connects a manual conversation and reconciles int
       .click();
     await expect(
       shopper.getByRole("heading", { name: "Trade quote not available" }),
+    ).toBeVisible();
+    await expect(
+      shopper.getByText(
+        /^Your approved trade minimum for SYN-WIG-01 is 2 units; your bag has 1\.$/,
+      ),
+    ).toBeVisible();
+    await expect(
+      shopper.getByRole("button", { name: "Change to 2 for SYN-WIG-01" }),
     ).toBeVisible();
     await shopper.getByRole("link", { name: "Return to bag" }).click();
     await shopper.getByLabel("Quantity for SYN-WIG-01").fill("2");
