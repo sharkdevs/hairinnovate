@@ -17,11 +17,14 @@ import { postMovement } from "../inventory/ledger";
 import {
   activeStaff,
   branch,
+  contains,
   eligibleStaff,
   id,
   matchContact,
   missing,
+  nameOrPhone,
   page,
+  pageOf,
   scopedCustomer,
   type Staff,
   type Tx,
@@ -55,6 +58,9 @@ const card = {
   amountPaid: true,
   currency: true,
   createdAt: true,
+  customer: { select: { name: true } },
+  assignee: { select: { id: true, name: true } },
+  serviceType: { select: { name: true, kind: true } },
 } as const;
 const quoteView = {
   id: true,
@@ -85,6 +91,7 @@ const technicianCard = {
   conditionOnIntake: true,
   instructions: true,
   specification: true,
+  serviceType: { select: { name: true, kind: true } },
   items: {
     take: 30,
     select: { description: true, condition: true, accessories: true },
@@ -107,6 +114,7 @@ const technicianCard = {
       locationId: true,
       quantity: true,
       reference: true,
+      variant: { select: { sku: true } },
     },
   },
   qualityChecks: {
@@ -115,6 +123,10 @@ const technicianCard = {
     select: { passed: true, notes: true, createdAt: true },
   },
 } satisfies Prisma.ServiceJobSelect;
+const requestRelations = {
+  serviceType: { select: { name: true, active: true } },
+  job: { select: { id: true, jobNumber: true } },
+} as const;
 const custodyView = {
   id: true,
   from: true,
@@ -125,6 +137,7 @@ const custodyView = {
 } as const;
 const staffDetail = {
   ...card,
+  customer: { select: { name: true, phone: true } },
   conditionOnIntake: true,
   collectorName: true,
   specification: true,
@@ -132,7 +145,11 @@ const staffDetail = {
   history: { orderBy: { createdAt: "desc" }, take: 100 },
   quotes: { orderBy: { revision: "desc" }, take: 50, select: quoteView },
   assignments: { orderBy: { createdAt: "desc" }, take: 100 },
-  materials: { orderBy: { createdAt: "desc" }, take: 100 },
+  materials: {
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    include: { variant: { select: { sku: true } } },
+  },
   qualityChecks: { orderBy: { createdAt: "desc" }, take: 100 },
   appointments: { orderBy: { startsAt: "desc" }, take: 100 },
   custody: { orderBy: { sequence: "desc" }, take: 100, select: custodyView },
@@ -215,6 +232,20 @@ export class JobService {
       }),
     ]);
     return { items, branches };
+  }
+
+  async allTypes(query: unknown) {
+    const { skip, take } = page(query);
+    const [rows, total] = await this.db.$transaction([
+      this.db.serviceType.findMany({
+        select: { ...publicType, active: true },
+        orderBy: [{ active: "desc" }, { name: "asc" }, { id: "asc" }],
+        skip,
+        take: take + 1,
+      }),
+      this.db.serviceType.count(),
+    ]);
+    return pageOf(rows, total, skip, take);
   }
 
   newType(actor: Staff, raw: unknown) {
@@ -305,13 +336,32 @@ export class JobService {
   }
 
   async requests(actor: Staff, query: unknown) {
-    return {
-      items: await this.db.serviceRequest.findMany({
-        where: { branchId: branch(actor) },
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-        ...page(query),
-      }),
+    const { offset, limit, q, status } = input.parse(input.requestQueue, query);
+    const where = {
+      branchId: branch(actor),
+      ...(status ? { status } : {}),
+      ...(q ? { OR: [{ reference: contains(q) }, ...nameOrPhone(q)] } : {}),
     };
+    const [rows, total] = await this.db.$transaction([
+      this.db.serviceRequest.findMany({
+        where,
+        include: requestRelations,
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: offset,
+        take: limit + 1,
+      }),
+      this.db.serviceRequest.count({ where }),
+    ]);
+    return pageOf(rows, total, offset, limit);
+  }
+
+  async requestDetail(actor: Staff, requestId: string) {
+    const result = await this.db.serviceRequest.findFirst({
+      where: { id: id(requestId), branchId: branch(actor) },
+      include: requestRelations,
+    });
+    if (!result) throw missing();
+    return result;
   }
 
   async assignees(actor: Staff, query: unknown) {
@@ -416,17 +466,37 @@ export class JobService {
   }
 
   async list(actor: Staff, query: unknown, work = false) {
-    return {
-      items: await this.db.serviceJob.findMany({
-        where: {
-          branchId: branch(actor),
-          ...(work ? { assignedTo: actor.id } : {}),
-        },
+    const { offset, limit, q, status } = input.parse(input.jobQueue, query);
+    const where: Prisma.ServiceJobWhereInput = {
+      branchId: branch(actor),
+      ...(work ? { assignedTo: actor.id } : {}),
+      ...(status === "OPEN"
+        ? { status: { notIn: ["COMPLETED", "CANCELLED"] } }
+        : status
+          ? { status }
+          : {}),
+      ...(q
+        ? {
+            OR: [
+              { jobNumber: contains(q) },
+              { itemDescription: contains(q) },
+              // Technicians are never shown customer identity, so it must not be searchable either.
+              ...(work ? [] : [{ customer: { OR: nameOrPhone(q) } }]),
+            ],
+          }
+        : {}),
+    };
+    const [rows, total] = await this.db.$transaction([
+      this.db.serviceJob.findMany({
+        where,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-        ...page(query),
+        skip: offset,
+        take: limit + 1,
         select: work ? technicianCard : card,
       }),
-    };
+      this.db.serviceJob.count({ where }),
+    ]);
+    return pageOf(rows, total, offset, limit);
   }
 
   async detail(actor: Staff, jobId: string, work = false) {

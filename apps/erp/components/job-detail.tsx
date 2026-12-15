@@ -4,6 +4,7 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, requirePerm, seg, type List } from "@/lib/api";
 import type { Job } from "@/lib/jobs";
 import { updateJob } from "@/lib/service-actions";
+import { QuoteLines } from "./quote-lines";
 import { SelectField, stockOptions, type Option } from "./stock-fields";
 
 export async function JobDetail({
@@ -19,7 +20,7 @@ export async function JobDetail({
     );
   const [staff, stock] = await Promise.all([
     !work
-      ? call<List<Option>>("admin/service-assignees")
+      ? call<List<Option>>("admin/service-assignees?limit=100")
       : Promise.resolve({ items: [] } as List<Option>),
     !work && j.status === "IN_PROGRESS"
       ? stockOptions(u)
@@ -67,14 +68,20 @@ export async function JobDetail({
             <h2>Job details</h2>
             <dl className="summary">
               {Object.entries({
+                Customer: j.customer
+                  ? [j.customer.name, j.customer.phone]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : undefined,
+                Service: j.serviceType?.name,
                 Condition: j.conditionOnIntake,
                 Instructions: j.instructions,
                 "Expected collector": j.collectorName,
                 Due: j.dueAt ? `${localDate(j.dueAt)} (Nairobi)` : "Not set",
                 Assignment:
+                  j.assignee?.name ??
                   staff.items.find((a) => a.id === j.assignedTo)?.name ??
-                  j.assignedTo ??
-                  "Unassigned",
+                  (j.assignedTo ? "Assigned staff member" : "Unassigned"),
               })
                 .filter(([, v]) => v)
                 .map(([k, v]) => (
@@ -118,18 +125,78 @@ export async function JobDetail({
             <section className="panel stack">
               <h2>Quotes</h2>
               {j.quotes.map((q, i) => (
-                <div key={q.id ?? i}>
+                <div className="stack" key={q.id ?? i}>
                   <h3>
                     {q.revision ? `Revision ${q.revision}` : "Work scope"}
                   </h3>
                   <p>{q.scope}</p>
+                  {Object.entries(q.specification ?? {}).map(([k, v]) => (
+                    <small key={k}>
+                      {k}: {v}
+                    </small>
+                  ))}
+                  {!!q.lines?.length && q.currency && (
+                    <div className="scroll-table">
+                      <table>
+                        <caption className="muted">
+                          Lines for revision {q.revision}
+                        </caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Item</th>
+                            <th scope="col">Quantity</th>
+                            <th scope="col">Unit price</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {q.lines.map((l, n) => (
+                            <tr key={n}>
+                              <td>{l.description}</td>
+                              <td>{l.quantity}</td>
+                              <td>
+                                <Money
+                                  amount={l.unitPrice}
+                                  currency={q.currency!}
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                   {q.total && q.currency && (
-                    <Money amount={q.total} currency={q.currency} />
+                    <dl className="summary">
+                      <div>
+                        <dt>Quote total</dt>
+                        <dd>
+                          <Money amount={q.total} currency={q.currency} />
+                        </dd>
+                      </div>
+                      {q.deposit != null && (
+                        <div>
+                          <dt>Agreed deposit</dt>
+                          <dd>
+                            <Money amount={q.deposit} currency={q.currency} />
+                          </dd>
+                        </div>
+                      )}
+                      {q.dueAt && (
+                        <div>
+                          <dt>Proposed completion</dt>
+                          <dd>{localDate(q.dueAt)} (Nairobi)</dd>
+                        </div>
+                      )}
+                    </dl>
                   )}
                   <p>
                     {q.approval
                       ? statusLabel(q.approval.decision)
-                      : "No approval recorded"}
+                      : work
+                        ? "No approval recorded"
+                        : i === 0
+                          ? "Awaiting customer approval"
+                          : "Replaced before a decision"}
                   </p>
                 </div>
               ))}
@@ -162,7 +229,8 @@ export async function JobDetail({
               <summary>Materials issued</summary>
               {j.materials.map((m) => (
                 <p key={m.id}>
-                  {m.quantity} × {m.variantId} · {m.reference}
+                  {m.quantity} × {m.variant?.sku ?? "Stock item"} ·{" "}
+                  {m.reference}
                 </p>
               ))}
             </details>
@@ -234,30 +302,7 @@ export async function JobDetail({
                   <Field label="Work scope">
                     <textarea name="scope" maxLength={1500} required />
                   </Field>
-                  <Field label="Line description">
-                    <input name="description" maxLength={300} required />
-                  </Field>
-                  <div className="two">
-                    <Field label="Quantity">
-                      <input
-                        type="number"
-                        min={1}
-                        max={10000}
-                        defaultValue={1}
-                        name="quantity"
-                        required
-                      />
-                    </Field>
-                    <Field label="Unit price (KES)">
-                      <input
-                        type="number"
-                        min="0"
-                        step=".01"
-                        name="unitPrice"
-                        required
-                      />
-                    </Field>
-                  </div>
+                  <QuoteLines />
                   <Field label="Agreed deposit (KES, optional)">
                     <input type="number" name="deposit" min={0} step=".01" />
                   </Field>
@@ -265,7 +310,8 @@ export async function JobDetail({
                     <input type="datetime-local" name="due" />
                   </Field>
                   <p className="muted">
-                    The customer must approve this revision using their receipt.
+                    Any change to price or scope needs a fresh approval. The
+                    customer approves this revision using their receipt.
                   </p>
                   <Submit>Issue quote</Submit>
                 </ActionForm>

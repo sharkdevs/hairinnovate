@@ -1,16 +1,56 @@
 import Link from "next/link";
-import { Empty, Heading, Field, statusLabel } from "@hair/ui";
-import { ActionForm, Submit } from "@hair/ui/forms";
-import { call, has, requirePerm, type List } from "@/lib/api";
-import type { RequestRow, Job, Service } from "@/lib/jobs";
-import { newServiceType } from "@/lib/service-actions";
+import { Empty, Heading, localDate, statusLabel } from "@hair/ui";
+import { call, requirePerm } from "@/lib/api";
+import type { RequestRow, Job, Paged } from "@/lib/jobs";
+import { queueQuery, readQueue, type Params } from "@/lib/queue";
 import { JobList } from "@/components/job-list";
-export default async function Services() {
-  const user = await requirePerm("services.manage");
-  const [requests, jobs, types] = await Promise.all([
-    call<List<RequestRow>>("admin/service-requests"),
-    call<List<Job>>("admin/service-jobs"),
-    call<List<Service>>("service-types"),
+import { Pager, QueueControls } from "@/components/queue-controls";
+
+const requestKeys = { q: "rq", status: "rs", offset: "ro" };
+const jobKeys = { q: "jq", status: "js", offset: "jo" };
+const requestStatuses = [
+  { value: "REQUESTED", label: "Awaiting intake" },
+  { value: "RECEIVED", label: "Received as a job" },
+  { value: "ALL", label: "All requests" },
+];
+const jobStatuses = [
+  { value: "OPEN", label: "Open jobs" },
+  { value: "ALL", label: "All jobs" },
+  ...[
+    "RECEIVED",
+    "ASSESSMENT",
+    "AWAITING_CUSTOMER_APPROVAL",
+    "APPROVED",
+    "IN_PROGRESS",
+    "QUALITY_CHECK",
+    "READY_FOR_COLLECTION",
+    "ON_HOLD",
+    "COMPLETED",
+    "CANCELLED",
+  ].map((value) => ({ value, label: statusLabel(value) })),
+];
+export default async function Services({
+  searchParams,
+}: {
+  searchParams: Promise<Params>;
+}) {
+  await requirePerm("services.manage");
+  const params = await searchParams;
+  const rq = readQueue(
+    params,
+    requestKeys,
+    "REQUESTED",
+    requestStatuses.map((s) => s.value),
+  );
+  const jq = readQueue(
+    params,
+    jobKeys,
+    "OPEN",
+    jobStatuses.map((s) => s.value),
+  );
+  const [requests, jobs] = await Promise.all([
+    call<Paged<RequestRow>>(`admin/service-requests?${queueQuery(rq)}`),
+    call<Paged<Job>>(`admin/service-jobs?${queueQuery(jq)}`),
   ]);
   return (
     <>
@@ -19,16 +59,36 @@ export default async function Services() {
         workshop.
       </Heading>
       <div className="stack">
-        <div>
+        <div className="actions">
           <Link className="button" href="/services/intake">
             Walk-in intake
+          </Link>
+          <Link className="button secondary" href="/services/types">
+            Service types and prices
           </Link>
         </div>
         <section className="panel stack">
           <h2>Service requests</h2>
+          <QueueControls
+            path="/services"
+            params={params}
+            keys={requestKeys}
+            state={rq}
+            statuses={requestStatuses}
+            label="Find service requests"
+            searchLabel="Reference, name or phone"
+          />
           {!requests.items.length && (
-            <Empty title="No requests yet">
-              Customer requests for this branch appear here.
+            <Empty
+              title={
+                rq.q || rq.status !== "REQUESTED"
+                  ? "No matching requests"
+                  : "No requests yet"
+              }
+            >
+              {rq.q || rq.status !== "REQUESTED"
+                ? "Change the search or status filter to see other requests."
+                : "Customer requests for this branch appear here."}
             </Empty>
           )}
           {requests.items.map((r) => (
@@ -38,11 +98,13 @@ export default async function Services() {
                   {r.reference} · {r.name}
                 </h3>
                 <p>
-                  {types.items.find((t) => t.id === r.serviceTypeId)?.name} ·{" "}
+                  {r.serviceType.name}
+                  {r.serviceType.active ? "" : " (retired service)"} ·{" "}
                   {r.description}
                 </p>
                 <p className="muted">
-                  {r.phone} · {statusLabel(r.status)}
+                  {r.phone} · {statusLabel(r.status)} · Requested{" "}
+                  {localDate(r.createdAt)} (Nairobi)
                 </p>
                 {Object.entries(r.specification ?? {}).map(([k, v]) => (
                   <small key={k}>
@@ -50,43 +112,57 @@ export default async function Services() {
                   </small>
                 ))}
               </div>
-              {r.status === "REQUESTED" && (
+              {r.status === "REQUESTED" ? (
                 <Link
                   className="button secondary"
                   href={`/services/intake?request=${encodeURIComponent(r.id)}`}
                 >
                   Record intake
                 </Link>
+              ) : (
+                r.job && (
+                  <Link
+                    className="button secondary"
+                    href={`/services/jobs/${encodeURIComponent(r.job.id)}`}
+                  >
+                    Open {r.job.jobNumber}
+                  </Link>
+                )
               )}
             </article>
           ))}
+          <Pager
+            path="/services"
+            params={params}
+            keys={requestKeys}
+            page={requests}
+            noun="requests"
+          />
         </section>
-        <JobList jobs={jobs.items} />
-        <details className="panel">
-          <summary>Service types</summary>
-          {types.items.map((t) => (
-            <p key={t.id}>
-              {t.name} · {statusLabel(t.kind)}
-            </p>
-          ))}
-          <ActionForm action={newServiceType}>
-            <Field label="Service name">
-              <input name="name" maxLength={100} required />
-            </Field>
-            <Field label="Kind">
-              <select name="kind">
-                <option value="SERVICE">Service</option>
-                <option value="CUSTOM">Custom</option>
-              </select>
-            </Field>
-            {has(user, "prices.edit") && (
-              <Field label="Indicative price (KES, optional)">
-                <input type="number" step=".01" min={0} name="price" />
-              </Field>
-            )}
-            <Submit>Add service type</Submit>
-          </ActionForm>
-        </details>
+        <JobList
+          jobs={jobs.items}
+          filtered={jq.q !== "" || jq.status !== "OPEN"}
+          controls={
+            <QueueControls
+              path="/services"
+              params={params}
+              keys={jobKeys}
+              state={jq}
+              statuses={jobStatuses}
+              label="Find job cards"
+              searchLabel="Job number, item, customer name or phone"
+            />
+          }
+          pager={
+            <Pager
+              path="/services"
+              params={params}
+              keys={jobKeys}
+              page={jobs}
+              noun="jobs"
+            />
+          }
+        />
       </div>
     </>
   );

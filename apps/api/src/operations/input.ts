@@ -102,22 +102,20 @@ export const quote = z
     deposit: money.default("0.00"),
   })
   .strict();
+const jobStatus = z.enum([
+  "RECEIVED",
+  "ASSESSMENT",
+  "AWAITING_CUSTOMER_APPROVAL",
+  "APPROVED",
+  "IN_PROGRESS",
+  "QUALITY_CHECK",
+  "READY_FOR_COLLECTION",
+  "COMPLETED",
+  "ON_HOLD",
+  "CANCELLED",
+]);
 export const statusChange = z
-  .object({
-    status: z.enum([
-      "RECEIVED",
-      "ASSESSMENT",
-      "AWAITING_CUSTOMER_APPROVAL",
-      "APPROVED",
-      "IN_PROGRESS",
-      "QUALITY_CHECK",
-      "READY_FOR_COLLECTION",
-      "COMPLETED",
-      "ON_HOLD",
-      "CANCELLED",
-    ]),
-    reason: text(500).optional(),
-  })
+  .object({ status: jobStatus, reason: text(500).optional() })
   .strict();
 export const decision = z
   .object({ quoteId: uuid, decision: z.enum(["APPROVED", "DECLINED"]) })
@@ -221,6 +219,17 @@ export const noticeList = pagination.extend({
   status: z
     .enum(["QUEUED", "RETRY", "FAILED", "SUPPRESSED", "RECORDED_OFFLINE"])
     .optional(),
+});
+const search = z.string().trim().max(80).optional();
+export const customerSearch = pagination.extend({ q: search });
+export const requestQueue = pagination.extend({
+  q: search,
+  status: z.enum(["REQUESTED", "RECEIVED"]).optional(),
+});
+export const jobQueue = pagination.extend({
+  q: search,
+  // OPEN is every stage except COMPLETED and CANCELLED.
+  status: z.union([jobStatus, z.literal("OPEN")]).optional(),
 });
 
 export function parse<T extends z.ZodTypeAny>(

@@ -1,0 +1,127 @@
+import Link from "next/link";
+import { Field } from "@hair/ui";
+import {
+  pageSummary,
+  queueHref,
+  type Paged,
+  type Params,
+  type QueueKeys,
+  type QueueState,
+} from "@/lib/queue";
+
+export function QueueControls({
+  path,
+  params,
+  keys,
+  state,
+  statuses,
+  label,
+  searchLabel,
+}: {
+  path: string;
+  params: Params;
+  keys: QueueKeys;
+  state: QueueState;
+  statuses: { value: string; label: string }[];
+  label: string;
+  searchLabel: string;
+}) {
+  const own = new Set(Object.values(keys));
+  return (
+    <form
+      method="get"
+      action={path}
+      role="search"
+      aria-label={label}
+      className="form"
+    >
+      {Object.entries(params).map(([key, value]) =>
+        own.has(key) || typeof value !== "string" ? null : (
+          <input key={key} type="hidden" name={key} value={value} />
+        ),
+      )}
+      <div className="two">
+        <Field label={searchLabel}>
+          <input
+            type="search"
+            name={keys.q}
+            defaultValue={state.q}
+            maxLength={80}
+          />
+        </Field>
+        <Field label="Show">
+          <select name={keys.status} defaultValue={state.status}>
+            {statuses.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <div className="actions">
+        <button type="submit" className="button secondary">
+          Apply filters
+        </button>
+        {(state.q || state.offset > 0) && (
+          <Link
+            href={queueHref(path, params, {
+              [keys.q]: undefined,
+              [keys.offset]: undefined,
+            })}
+          >
+            Clear search
+          </Link>
+        )}
+      </div>
+    </form>
+  );
+}
+
+export function Pager({
+  path,
+  params,
+  keys,
+  page,
+  noun,
+}: {
+  path: string;
+  params: Params;
+  keys: QueueKeys;
+  page: Paged<unknown>;
+  noun: string;
+}) {
+  const summary = pageSummary(page);
+  const prev = Math.max(0, page.offset - page.limit);
+  return (
+    <nav aria-label={`${noun} pages`} className="actions">
+      {summary ? (
+        <p className="muted">{summary}</p>
+      ) : (
+        page.offset > 0 && (
+          <p className="muted">
+            This page is past the last {noun}; the list has changed.
+          </p>
+        )
+      )}
+      {page.offset > 0 && (
+        <Link
+          href={queueHref(path, params, {
+            [keys.offset]: summary && prev ? String(prev) : undefined,
+          })}
+        >
+          {summary ? `Previous ${noun}` : `Back to the first ${noun}`}
+        </Link>
+      )}
+      {page.hasMore && (
+        <Link
+          href={queueHref(path, params, {
+            [keys.offset]: String(page.offset + page.limit),
+          })}
+        >
+          Next {noun}
+        </Link>
+      )}
+    </nav>
+  );
+}

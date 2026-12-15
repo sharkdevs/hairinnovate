@@ -2,13 +2,36 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
-import { call, issue, requirePerm, seg, text } from "./api";
+import { call, issue, requirePerm, seg, StaffError, text } from "./api";
+import { cents, parseQuote } from "./quote-lines";
 
 function due(f: FormData, k: string) {
   const s = text(f, k, 24);
   return s && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s)
     ? `${s}:00+03:00`
     : undefined;
+}
+export async function addIntakeCustomer(
+  _: Result,
+  f: FormData,
+): Promise<Result> {
+  await requirePerm("services.manage");
+  await requirePerm("customers.manage");
+  let phone: string;
+  try {
+    ({ phone } = await call<{ phone: string }>("admin/customers", "POST", {
+      name: text(f, "name", 120),
+      phone: text(f, "phone", 35),
+    }));
+  } catch (e) {
+    if (e instanceof StaffError && e.status === 409)
+      return {
+        error:
+          "That phone number belongs to a customer who is not linked to this branch yet. Verify them in person on the Customers page, then search again.",
+      };
+    return { error: issue(e) };
+  }
+  redirect(`/services/intake?q=${encodeURIComponent(phone)}`);
 }
 export async function intake(_: Result, f: FormData): Promise<Result> {
   await requirePerm("services.manage");
@@ -51,6 +74,11 @@ export async function intake(_: Result, f: FormData): Promise<Result> {
       ],
     };
   } catch (e) {
+    if (requestId && e instanceof StaffError && e.status === 409)
+      return {
+        error:
+          "The verified phone number does not match this request, or the request was already received. Reload the request to check its current state.",
+      };
     return { error: issue(e) };
   }
 }
@@ -81,21 +109,37 @@ export async function updateJob(
     case "status":
       data = { status: g("status"), reason: g("reason") || undefined };
       break;
-    case "quotes":
+    case "quotes": {
+      const column = (k: string, max: number) =>
+        f
+          .getAll(k)
+          .map((v) =>
+            typeof v === "string" && v.trim().length <= max ? v.trim() : "",
+          );
+      const descriptions = column("lineDescription", 300),
+        quantities = column("lineQuantity", 8),
+        prices = column("linePrice", 18),
+        deposit = g("deposit") || "0.00";
+      if (!g("scope"))
+        return { error: "Describe the work scope the customer is approving." };
+      const quote = parseQuote(
+        descriptions.map((description, i) => ({
+          description,
+          quantity: quantities[i] ?? "",
+          price: prices[i] ?? "",
+        })),
+        deposit,
+      );
+      if ("error" in quote) return { error: quote.error };
       data = {
         scope: g("scope"),
         currency: "KES",
-        lines: [
-          {
-            description: g("description"),
-            quantity: Number(g("quantity")),
-            unitPrice: g("unitPrice"),
-          },
-        ],
-        deposit: g("deposit") || "0.00",
+        lines: quote.lines,
+        deposit,
         dueAt: due(f, "due"),
       };
       break;
+    }
     case "assignments":
       data = { userId: g("userId") };
       break;
@@ -161,7 +205,59 @@ export async function newServiceType(_: Result, f: FormData): Promise<Result> {
       ...(price ? { indicativePrice: price, currency: "KES" } : {}),
     });
   } catch (e) {
+    if (e instanceof StaffError && e.status === 409)
+      return { error: "Another service already uses that name." };
     return { error: issue(e) };
   }
-  redirect("/services");
+  redirect("/services/types");
+}
+export async function editServiceType(
+  id: string,
+  current: { name: string; price: string | null },
+  _: Result,
+  f: FormData,
+): Promise<Result> {
+  await requirePerm("services.manage");
+  const name = text(f, "name", 100),
+    changes: { name?: string; indicativePrice?: string | null } = {};
+  if (!name) return { error: "Enter a service name of up to 100 characters." };
+  if (name !== current.name) changes.name = name;
+  // The price field is only rendered for staff who may edit prices; blank means no indicative price.
+  if (f.has("price")) {
+    await requirePerm("prices.edit");
+    const price = text(f, "price", 18) || null;
+    if (price !== null && cents(price) === null)
+      return { error: "Enter the price as an amount such as 1500.00." };
+    const before = current.price === null ? null : cents(current.price);
+    if ((price === null ? null : cents(price)) !== before)
+      changes.indicativePrice = price;
+  }
+  if (!Object.keys(changes).length) return { message: "No changes to save." };
+  try {
+    await call(`admin/service-types/${seg(id)}`, "PATCH", changes);
+  } catch (e) {
+    if (e instanceof StaffError && e.status === 409)
+      return { error: "Another service already uses that name." };
+    return { error: issue(e) };
+  }
+  revalidatePath("/services/types");
+  return { message: "Service saved." };
+}
+export async function setServiceActive(
+  id: string,
+  active: boolean,
+  _: Result,
+): Promise<Result> {
+  await requirePerm("services.manage");
+  try {
+    await call(`admin/service-types/${seg(id)}`, "PATCH", { active });
+  } catch (e) {
+    return { error: issue(e) };
+  }
+  revalidatePath("/services/types");
+  return {
+    message: active
+      ? "Service reactivated. Customers can request it again."
+      : "Service retired. It no longer appears on the public request form.",
+  };
 }

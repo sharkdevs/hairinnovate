@@ -10,7 +10,9 @@ import {
   id,
   matchContact,
   missing,
+  nameOrPhone,
   page,
+  pageOf,
   scopedCustomer,
   type Staff,
   type Tx,
@@ -56,14 +58,22 @@ export class RelationshipService {
   constructor(@Inject(Db) private readonly db: Db) {}
 
   async customers(actor: Staff, query: unknown) {
-    return {
-      items: await this.db.customer.findMany({
-        where: { branches: { some: { branchId: branch(actor) } } },
+    const { offset, limit, q } = input.parse(input.customerSearch, query);
+    const where = {
+      branches: { some: { branchId: branch(actor) } },
+      ...(q ? { OR: nameOrPhone(q) } : {}),
+    };
+    const [rows, total] = await this.db.$transaction([
+      this.db.customer.findMany({
+        where,
         select: contactSelect,
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        ...page(query),
+        skip: offset,
+        take: limit + 1,
       }),
-    };
+      this.db.customer.count({ where }),
+    ]);
+    return pageOf(rows, total, offset, limit);
   }
 
   customer(actor: Staff, raw: unknown) {

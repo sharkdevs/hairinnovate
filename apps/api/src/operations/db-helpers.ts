@@ -5,6 +5,7 @@ import {
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
+import { canonicalPhone } from "@hair/shared";
 import { pagination, parse, uuid } from "./input";
 
 export type Tx = Prisma.TransactionClient;
@@ -26,6 +27,42 @@ export function page(query: unknown) {
 }
 export const id = (value: string) => parse(uuid, value);
 export const missing = () => new NotFoundException("Record not found");
+
+export const contains = (value: string) => ({
+  contains: value,
+  mode: "insensitive" as const,
+});
+// Staff type phone numbers in local, international or partial form; stored numbers are canonical.
+function phoneTerms(q: string) {
+  const digits = q.replace(/[\s()-]/g, "");
+  if (!/^\+?\d{3,}$/.test(digits)) return [];
+  const terms = new Set([digits]);
+  const canonical = canonicalPhone(q);
+  if (canonical) terms.add(canonical);
+  if (/^0[17]/.test(digits)) terms.add(`+254${digits.slice(1)}`);
+  if (/^254[17]/.test(digits)) terms.add(`+${digits}`);
+  return [...terms];
+}
+export function nameOrPhone(q: string) {
+  return [
+    { name: contains(q) },
+    ...phoneTerms(q).map((term) => ({ phone: { contains: term } })),
+  ];
+}
+export function pageOf<T>(
+  rows: T[],
+  total: number,
+  skip: number,
+  take: number,
+) {
+  return {
+    items: rows.slice(0, take),
+    total,
+    offset: skip,
+    limit: take,
+    hasMore: rows.length > take,
+  };
+}
 export const contactSelect = {
   id: true,
   name: true,

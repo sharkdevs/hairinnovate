@@ -1,106 +1,295 @@
-import { Field, Heading } from "@hair/ui";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { Empty, Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
-import { call, has, requirePerm, type List } from "@/lib/api";
-import { intake } from "@/lib/service-actions";
-import type { Service, RequestRow } from "@/lib/jobs";
-import { SelectField, type Option } from "@/components/stock-fields";
+import { call, has, requirePerm, seg, StaffError, type List } from "@/lib/api";
+import { addIntakeCustomer, intake } from "@/lib/service-actions";
+import type { Paged, RequestRow, Service } from "@/lib/jobs";
+import { SelectField } from "@/components/stock-fields";
+
+type Customer = { id: string; name: string; phone: string };
+const one = (value: string | string[] | undefined) =>
+  (Array.isArray(value) ? value[0] : value)?.trim().slice(0, 80) ?? "";
+
+function IntakeFields({ children }: { children: ReactNode }) {
+  return (
+    <>
+      {children}
+      <Field label="Item description">
+        <input name="itemDescription" maxLength={500} required />
+      </Field>
+      <Field label="Condition at intake">
+        <textarea name="condition" maxLength={1000} required />
+      </Field>
+      <Field label="Accessories (one per line)">
+        <textarea name="accessories" maxLength={1500} />
+      </Field>
+      <Field label="Work instructions">
+        <textarea name="instructions" maxLength={1500} required />
+      </Field>
+      <div className="two">
+        <Field label="Expected collector name">
+          <input name="collector" maxLength={120} required />
+        </Field>
+        <Field label="Due date and time (Nairobi, optional)">
+          <input type="datetime-local" name="due" />
+        </Field>
+      </div>
+      <Submit>Create job and issue receipt</Submit>
+    </>
+  );
+}
+
+function Unavailable({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="stack">
+      <Empty title={title}>{children}</Empty>
+      <div>
+        <Link className="button secondary" href="/services">
+          Back to the service desk
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+async function loadRequest(id: string) {
+  try {
+    return await call<RequestRow>(`admin/service-requests/${seg(id)}`);
+  } catch (e) {
+    if (e instanceof StaffError && (e.status === 404 || e.status === 400))
+      return null;
+    throw e;
+  }
+}
+
 export default async function Intake({
   searchParams,
 }: {
-  searchParams: Promise<{ request?: string }>;
+  searchParams: Promise<{ request?: string | string[]; q?: string | string[] }>;
 }) {
   const u = await requirePerm("services.manage"),
-    { request } = await searchParams;
-  const [types, customers, reqs] = await Promise.all([
-    call<List<Service>>("service-types"),
-    !request && has(u, "customers.manage")
-      ? call<List<Option>>("admin/customers")
-      : Promise.resolve({ items: [] } as List<Option>),
-    request
-      ? call<List<RequestRow>>("admin/service-requests")
-      : Promise.resolve({ items: [] } as List<RequestRow>),
-  ]);
-  const r = reqs.items.find((x) => x.id === request);
+    params = await searchParams,
+    request = one(params.request),
+    term = one(params.q);
   return (
     <>
       <Heading eyebrow="Service desk / Custody" title="Record intake">
         Record the piece as received and give the private receipt to the
         customer.
       </Heading>
-      <ActionForm action={intake} className="panel form">
-        {request ? (
+      {request ? (
+        <RequestIntake id={request} />
+      ) : (
+        <WalkIn canSearch={has(u, "customers.manage")} term={term} />
+      )}
+    </>
+  );
+}
+
+async function RequestIntake({ id }: { id: string }) {
+  const r = await loadRequest(id);
+  if (!r)
+    return (
+      <Unavailable title="Request not available">
+        This request is not in your branch or no longer exists. Check the
+        reference in the service request list.
+      </Unavailable>
+    );
+  if (r.status !== "REQUESTED")
+    return (
+      <Unavailable title="This request was already received">
+        {r.reference} is {statusLabel(r.status).toLowerCase()}
+        {r.job ? (
           <>
-            <input name="requestId" type="hidden" value={request} />
-            <Field label="Phone number verified with customer in person">
+            {" "}
+            as job{" "}
+            <Link href={`/services/jobs/${seg(r.job.id)}`}>
+              {r.job.jobNumber}
+            </Link>
+          </>
+        ) : null}
+        .
+      </Unavailable>
+    );
+  if (!r.serviceType.active)
+    return (
+      <Unavailable title="This service is no longer offered">
+        {r.reference} asks for {r.serviceType.name}, which has been retired.
+        Reactivate it under{" "}
+        <Link href="/services/types">Service types and prices</Link> before
+        recording intake, or agree another service with the customer.
+      </Unavailable>
+    );
+  return (
+    <ActionForm action={intake} className="panel form">
+      <IntakeFields>
+        <input name="requestId" type="hidden" value={r.id} />
+        <p className="callout">
+          Request {r.reference} · {r.name} · {r.serviceType.name}
+          <br />
+          {r.description}
+          <br />
+          <span className="muted">
+            Requested {localDate(r.createdAt)} (Nairobi)
+          </span>
+          {Object.entries(r.specification ?? {}).map(([k, v]) => (
+            <small key={k}>
+              <br />
+              {k}: {v}
+            </small>
+          ))}
+        </p>
+        <Field label="Phone number verified with customer in person">
+          <input
+            type="tel"
+            name="verifiedPhone"
+            autoComplete="off"
+            maxLength={35}
+            required
+          />
+        </Field>
+      </IntakeFields>
+    </ActionForm>
+  );
+}
+
+async function WalkIn({
+  canSearch,
+  term,
+}: {
+  canSearch: boolean;
+  term: string;
+}) {
+  const [types, found] = await Promise.all([
+    call<List<Service>>("service-types"),
+    canSearch
+      ? call<Paged<Customer>>(
+          `admin/customers?limit=50&q=${encodeURIComponent(term)}`,
+        )
+      : Promise.resolve(null),
+  ]);
+  const matches = found?.items ?? [];
+  const names = new Map<string, number>();
+  for (const c of matches) names.set(c.name, (names.get(c.name) ?? 0) + 1);
+  // The phone number is only added when two contacts share a name.
+  const options = matches.map((c) => ({
+    id: c.id,
+    name: (names.get(c.name) ?? 0) > 1 ? `${c.name} · ${c.phone}` : c.name,
+  }));
+  return (
+    <div className="stack">
+      <section className="panel stack">
+        <h2>Find an existing contact</h2>
+        {canSearch ? (
+          <form
+            method="get"
+            action="/services/intake"
+            role="search"
+            aria-label="Find an existing contact"
+            className="form"
+          >
+            <Field label="Search by name or phone">
               <input
-                type="tel"
-                name="verifiedPhone"
-                autoComplete="off"
-                maxLength={35}
-                required
+                type="search"
+                name="q"
+                defaultValue={term}
+                maxLength={80}
               />
             </Field>
-            <p className="callout">
-              Request: {r?.reference ?? request}
-              {r && ` · ${r.name} · ${r.description}`}
-            </p>
-          </>
+            <div>
+              <button type="submit" className="button secondary">
+                Find contact
+              </button>
+            </div>
+          </form>
         ) : (
-          <>
-            <div className="two">
+          <p className="notice">
+            Your role cannot search contacts. Ask a colleague with customer
+            access to find or add this customer.
+          </p>
+        )}
+        {canSearch && found?.hasMore && (
+          <p className="muted">
+            Showing the first 50 matches. Search by name or phone to narrow the
+            list.
+          </p>
+        )}
+        {canSearch && !matches.length && (
+          <div className="stack">
+            <Empty title="No contact matches">
+              {term
+                ? `No contact in this branch matches “${term}”. `
+                : "This branch has no contacts yet. "}
+              Add the person below if they are new.
+            </Empty>
+            <ActionForm action={addIntakeCustomer}>
+              <div className="two">
+                <Field label="New contact name">
+                  <input name="name" maxLength={120} required />
+                </Field>
+                <Field label="New contact phone number">
+                  <input
+                    name="phone"
+                    type="tel"
+                    maxLength={35}
+                    defaultValue={/\d{3}/.test(term) ? term : ""}
+                    required
+                  />
+                </Field>
+              </div>
+              <Submit secondary>Add contact to this branch</Submit>
+            </ActionForm>
+          </div>
+        )}
+      </section>
+      {!!matches.length &&
+        (types.items.length ? (
+          <ActionForm action={intake} className="panel form">
+            <IntakeFields>
               <SelectField
                 label="Customer"
                 name="customerId"
-                options={customers.items}
+                options={options}
               />
               <SelectField
                 label="Service type"
                 name="serviceTypeId"
                 options={types.items}
               />
-            </div>
-            <details>
-              <summary>Custom specification</summary>
-              <div className="two">
-                {[
-                  ["style", "Style"],
-                  ["hairType", "Hair type"],
-                  ["length", "Length"],
-                  ["texture", "Texture"],
-                  ["color", "Colour"],
-                  ["cap", "Cap preference"],
-                  ["lace", "Lace preference"],
-                ].map(([key, l]) => (
-                  <Field key={key} label={l}>
-                    <input name={key} maxLength={80} />
-                  </Field>
-                ))}
-              </div>
-            </details>
-          </>
-        )}
-        <Field label="Item description">
-          <input name="itemDescription" maxLength={500} required />
-        </Field>
-        <Field label="Condition at intake">
-          <textarea name="condition" maxLength={1000} required />
-        </Field>
-        <Field label="Accessories (one per line)">
-          <textarea name="accessories" maxLength={1500} />
-        </Field>
-        <Field label="Work instructions">
-          <textarea name="instructions" maxLength={1500} required />
-        </Field>
-        <div className="two">
-          <Field label="Expected collector name">
-            <input name="collector" maxLength={120} required />
-          </Field>
-          <Field label="Due date and time (Nairobi, optional)">
-            <input type="datetime-local" name="due" />
-          </Field>
-        </div>
-        <Submit>Create job and issue receipt</Submit>
-      </ActionForm>
-    </>
+              <details>
+                <summary>Custom specification</summary>
+                <div className="two">
+                  {[
+                    ["style", "Style"],
+                    ["hairType", "Hair type"],
+                    ["length", "Length"],
+                    ["texture", "Texture"],
+                    ["color", "Colour"],
+                    ["cap", "Cap preference"],
+                    ["lace", "Lace preference"],
+                  ].map(([key, l]) => (
+                    <Field key={key} label={l}>
+                      <input name={key} maxLength={80} />
+                    </Field>
+                  ))}
+                </div>
+              </details>
+            </IntakeFields>
+          </ActionForm>
+        ) : (
+          <Empty title="No active services">
+            Add or reactivate a service under{" "}
+            <Link href="/services/types">Service types and prices</Link> before
+            recording intake.
+          </Empty>
+        ))}
+    </div>
   );
 }

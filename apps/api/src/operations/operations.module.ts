@@ -57,6 +57,9 @@ class PublicServiceController {
 @Controller("admin")
 class JobController {
   constructor(@Inject(JobService) private readonly jobs: JobService) {}
+  @Get("service-types") allTypes(@Query() q: unknown) {
+    return this.jobs.allTypes(q);
+  }
   @Post("service-types") type(@Actor() a: Staff, @Body() b: unknown) {
     return this.jobs.newType(a, b);
   }
@@ -69,6 +72,12 @@ class JobController {
   }
   @Get("service-requests") requests(@Actor() a: Staff, @Query() q: unknown) {
     return this.jobs.requests(a, q);
+  }
+  @Get("service-requests/:id") requestDetail(
+    @Actor() a: Staff,
+    @Param("id") k: string,
+  ) {
+    return this.jobs.requestDetail(a, k);
   }
   @Get("service-assignees") assignees(@Actor() a: Staff, @Query() q: unknown) {
     return this.jobs.assignees(a, q);
