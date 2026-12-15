@@ -16,6 +16,8 @@
 
 The [release package](../infra/release/README.md) builds a single committed revision and checks that same Linux image against an empty, isolated PostgreSQL database. The image smoke covers migrations, anonymous access, web rendering and a worker sweep. It does not seed a merchant catalogue or replace application journey checks. Promote the tested image, not a rebuild, only after environment approval.
 
+The [local availability probe](../infra/observability/README.md) samples known loopback health, catalogue, shop and staff sign-in routes. It cannot verify a remote deployment, a payment or a signed-in session. Use the server-generated request ID to correlate errors without sharing URLs, contacts, bodies or tokens.
+
 **Resolve a local test payment.** Start the local database and `pnpm dev` as described in the README. Place a synthetic pickup order, keep its tracking page open, and choose **Initiate test payment**. The operator needs the public `HI-…` order reference, _not_ the private access code. From the repository root, replace `ORDER_REFERENCE` with that reference:
 
 ```shell

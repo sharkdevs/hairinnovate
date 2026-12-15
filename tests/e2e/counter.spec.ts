@@ -118,7 +118,9 @@ test("@smoke a branch receiver, cashier, manager and independent approver reconc
   });
   try {
     await signIn(page, "inventory@example.test", password);
-    await page.goto(`${erp}/inventory?q=${sku}`);
+    await page.goto(
+      `${erp}/inventory?${new URLSearchParams({ q: sku, supplier })}`,
+    );
     await page.getByText("Record goods receipt", { exact: true }).click();
     const receiptForm = page.locator("details").filter({
       has: page.locator("summary", { hasText: "Record goods receipt" }),
@@ -242,7 +244,7 @@ test("@smoke a branch receiver, cashier, manager and independent approver reconc
     await page.getByLabel(/I have reviewed the original tender/).check();
     await page.getByRole("button", { name: "Record decision" }).click();
     await expect(amount(page, "Refunded")).toHaveText("KES 50.25");
-    await page.goto(`${erp}/inventory`);
+    await page.goto(`${erp}/inventory?q=${encodeURIComponent(sku)}`);
     await expect(
       page
         .getByRole("row")

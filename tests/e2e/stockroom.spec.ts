@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { randomBytes, randomUUID } from "node:crypto";
 import { hashPassword } from "../../apps/api/src/auth/password";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { takeStaffLoginSlot } from "./staff-login-window";
 
 test("receiving against an older purchase order retains the source and reconciles quarantine", async ({
   page,
@@ -71,6 +72,7 @@ test("receiving against an older purchase order retains the source and reconcile
     await page.goto(`${erp}/login`);
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
+    await takeStaffLoginSlot();
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(
       page.getByRole("heading", { name: "Dashboard" }),
@@ -79,11 +81,9 @@ test("receiving against an older purchase order retains the source and reconcile
     await page.getByRole("link", { name: "Next purchase orders" }).click();
     await expect(page.locator("#orders")).toContainText("Supply 120");
     await page.getByText("Record goods receipt", { exact: true }).click();
-    const receipt = page
-      .locator("details")
-      .filter({
-        has: page.locator("summary", { hasText: "Record goods receipt" }),
-      });
+    const receipt = page.locator("details").filter({
+      has: page.locator("summary", { hasText: "Record goods receipt" }),
+    });
     await receipt
       .getByLabel("Purchase order (optional)")
       .selectOption(oldest.id);

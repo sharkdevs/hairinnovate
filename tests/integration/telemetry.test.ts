@@ -42,6 +42,12 @@ test("request events correlate final responses without copying request or error 
       body: method === "POST" ? JSON.stringify({ name: marker }) : undefined,
     });
     assert.equal(response.status, status, operation);
+    assert.ok(
+      response.headers
+        .get("cache-control")
+        ?.split(/\s*,\s*/)
+        .includes("no-store"),
+    );
     const id = response.headers.get("x-request-id");
     assert.ok(id && id !== marker && !ids.has(id));
     assert.match(id, /^[0-9a-f-]{36}$/);
