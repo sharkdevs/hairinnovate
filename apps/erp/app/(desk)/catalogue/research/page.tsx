@@ -55,7 +55,12 @@ export default async function Research({
       </Heading>
       <div className="stack">
         <Link href="/catalogue">Back to catalogue</Link>
-        <form className="row" action="/catalogue/research">
+        {/* Remount when the applied filters change: a client-side reset (Show all leads) does not re-apply a select's defaultValue. */}
+        <form
+          key={JSON.stringify([q, kind])}
+          className="row"
+          action="/catalogue/research"
+        >
           <Field label="Search research">
             <input
               name="q"

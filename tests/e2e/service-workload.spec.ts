@@ -92,6 +92,35 @@ test("the dashboard workload counts overdue and due-today jobs and links to the 
   ).toBeVisible();
   await expect(page.getByText(`Workload ${tag} overdue`)).toHaveCount(0);
 
+  // Clear search drops the search and the focus but deliberately keeps the applied status.
+  const jobs = page.getByRole("search", { name: "Find job cards" }),
+    jobSearch = jobs.getByLabel("Job number, item, customer name or phone"),
+    show = jobs.getByLabel("Show", { exact: true }),
+    apply = jobs.getByRole("button", { name: "Apply filters" });
+  await jobSearch.fill(tag);
+  await show.selectOption("ALL");
+  await apply.click();
+  await expect(page).toHaveURL(/[?&]js=ALL(&|$)/);
+  await expect(focus).toHaveValue("today");
+  await expect(
+    page.locator("article").filter({ hasText: `Workload ${tag} today` }),
+  ).toBeVisible();
+  await expect(page.getByText(`Workload ${tag} overdue`)).toHaveCount(0);
+  await jobs.getByRole("link", { name: "Clear search" }).click();
+  await expect(page).toHaveURL(`${erp}/services?js=ALL`);
+  await expect(jobSearch).toHaveValue("");
+  await expect(show).toHaveValue("ALL");
+  await expect(focus).toHaveValue("");
+  await jobSearch.fill(tag);
+  await apply.click();
+  await expect(page).toHaveURL(new RegExp(`[?&]jq=${tag}(&|$)`));
+  await expect(show).toHaveValue("ALL");
+  await expect(focus).toHaveValue("");
+  for (const due of ["overdue", "today"])
+    await expect(
+      page.locator("article").filter({ hasText: `Workload ${tag} ${due}` }),
+    ).toBeVisible();
+
   await page.goto(erp);
   await page.getByRole("link", { name: "View unassigned jobs" }).click();
   await expect(focus).toHaveValue("unassigned");

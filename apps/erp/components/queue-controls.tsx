@@ -33,8 +33,10 @@ export function QueueControls({
   focus?: { key: string; value: string; options: QueueOption[] };
 }) {
   const own = new Set([...Object.values(keys), ...(focus ? [focus.key] : [])]);
+  // Remount when this queue's applied filters change: a client-side reset (Clear search) does not re-apply a select's defaultValue.
   return (
     <form
+      key={JSON.stringify([state.q, state.status, focus?.value ?? ""])}
       method="get"
       action={path}
       role="search"

@@ -302,6 +302,20 @@ test("manager reviews private evidence and publishes only the confirmed SKU", as
     await signIn(page);
     await page.goto(`${erp}/catalogue`);
     await page.getByRole("link", { name: "Research review" }).click();
+    // Show all leads is a same-page client navigation; it must reset the lead type as well as the search.
+    const research = page.getByLabel("Search research"),
+      leadType = page.getByLabel("Lead type");
+    await research.fill(`${key}-none`);
+    await leadType.selectOption("SERVICE");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(page).toHaveURL(/[?&]kind=SERVICE(&|$)/);
+    await expect(
+      page.getByText("No research found", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Show all leads" }).click();
+    await expect(page).toHaveURL(`${erp}/catalogue/research`);
+    await expect(research).toHaveValue("");
+    await expect(leadType).toHaveValue("");
     await page.getByLabel("Search research").fill(key);
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`research\\?q=${key}`));

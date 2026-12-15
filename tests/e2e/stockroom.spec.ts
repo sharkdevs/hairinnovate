@@ -152,6 +152,38 @@ test("receiving against an older purchase order retains the source and reconcile
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
+    // Clear filters is a same-page client navigation; every field must reset, not just the text inputs.
+    const skuFilter = page.getByLabel("Filter registers by SKU"),
+      locationFilter = page.getByLabel("Filter registers by location"),
+      lowOnly = page.getByLabel("Low stock only (balances)"),
+      balanceHeading = page.locator("#balances h2");
+    await expect(locationFilter).toHaveValue(location.id);
+    await expect(lowOnly).toBeChecked();
+    await expect(balanceHeading).toHaveText("Low stock by location");
+    await page.getByRole("link", { name: "Clear filters" }).click();
+    await expect(page).toHaveURL(`${erp}/inventory`);
+    await expect(skuFilter).toHaveValue("");
+    await expect(locationFilter).toHaveValue("");
+    await expect(lowOnly).not.toBeChecked();
+    await expect(balanceHeading).toHaveText("Stock by location");
+    await skuFilter.fill(sku);
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/inventory\\?q=${sku}&locationId=(&|$)`),
+    );
+    await expect(page).not.toHaveURL(/lowStock/);
+    await expect(locationFilter).toHaveValue("");
+    await expect(lowOnly).not.toBeChecked();
+    await expect(balanceHeading).toHaveText("Stock by location");
+    await expect(page.locator("#balances tbody tr td")).toHaveText([
+      sku,
+      "Sample receiving",
+      "4",
+      "0",
+      "1",
+      "3",
+      /^3\s*Low stock$/,
+    ]);
     expect(
       (await db.purchaseOrder.findUniqueOrThrow({ where: { id: oldest.id } }))
         .status,

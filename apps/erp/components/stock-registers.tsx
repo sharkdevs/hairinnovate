@@ -131,7 +131,18 @@ export function StockFilters({
   return (
     <section className="panel stack" id="variants">
       <h2>Find stock</h2>
-      <form action={query.path} className="stack">
+      {/* Remount when the applied filters change: a client-side reset (Clear filters) does not re-apply a select's defaultValue. */}
+      <form
+        key={JSON.stringify([
+          query.q,
+          query.locationId,
+          query.supplier,
+          query.product,
+          query.lowStock,
+        ])}
+        action={query.path}
+        className="stack"
+      >
         <div className="two">
           <Field label="Filter registers by SKU">
             <input
