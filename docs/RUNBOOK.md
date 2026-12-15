@@ -14,6 +14,8 @@
 
 **Go-live is conditional.** Provision TLS, isolated secrets, immutable deploy artifacts, protected staging/production environments, off-host backups, health/latency/queue alerts, signed opening inventory, staff training and business UAT. Agree data retention, finance, credit and communications policies. No deployment, real refund, provider activation or customer message is authorized by this runbook.
 
+The [release package](../infra/release/README.md) builds a single committed revision and checks that same Linux image against an empty, isolated PostgreSQL database. The image smoke covers migrations, anonymous access, web rendering and a worker sweep. It does not seed a merchant catalogue or replace application journey checks. Promote the tested image, not a rebuild, only after environment approval.
+
 **Resolve a local test payment.** Start the local database and `pnpm dev` as described in the README. Place a synthetic pickup order, keep its tracking page open, and choose **Initiate test payment**. The operator needs the public `HI-…` order reference, _not_ the private access code. From the repository root, replace `ORDER_REFERENCE` with that reference:
 
 ```shell
