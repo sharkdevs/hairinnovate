@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { randomInt, randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -31,6 +31,20 @@ const submit = (page: Page) =>
   page.getByRole("button", { name: "Submit service request" });
 const service = (page: Page) => page.getByLabel("Service", { exact: true });
 const branch = (page: Page) => page.getByLabel("Branch", { exact: true });
+// The receipt is for the pilot rehearsal: a test-only record, a REQ reference, and no real-world follow-up.
+async function expectPilotReceipt(received: Locator, reference: string) {
+  await expect(received.locator("strong")).toHaveCount(1);
+  await expect(received).toContainText(
+    "recorded in the pilot only. It does not make a real booking, dispatch anything or send a message to a branch",
+  );
+  await expect(received).toContainText("pilot intake rehearsal");
+  await expect(received).toContainText(
+    "a request reference, not a job number or private service code",
+  );
+  await expect(received).not.toContainText("contact or visit the branch");
+  await expect(received).not.toContainText(/JOB-/);
+  expect(reference).toMatch(/^REQ-/);
+}
 async function noAxeViolations(page: Page) {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 }
@@ -51,6 +65,40 @@ test("@a11y a rejected custom wig request keeps every entry and is corrected fro
     local = `07${randomInt(10000000, 99999999)}`;
   await page.goto(`${shop}/services`);
   const key = await requestKey(page);
+  // Before any input the page says the details are fictional and the request is test-only. The note is
+  // plain content ahead of the first field, so it never competes with the form's own status or alerts.
+  const pilot = page.locator("#service-pilot-notice");
+  await expect(pilot).toContainText("use fictional details only");
+  await expect(pilot).toContainText("recorded in the pilot only");
+  await expect(pilot).toContainText(
+    "does not make a real booking, dispatch anything or send a message to a branch",
+  );
+  expect(
+    await page.evaluate(() => {
+      const note = document.getElementById("service-pilot-notice"),
+        first = document.getElementById("service-type");
+      return !!(
+        note &&
+        first &&
+        note.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    }),
+  ).toBe(true);
+  expect(
+    await pilot.evaluate(
+      (n) =>
+        n.querySelectorAll("[role]").length + (n.hasAttribute("role") ? 1 : 0),
+    ),
+  ).toBe(0);
+  await expect(page.getByLabel("Full name")).toHaveAccessibleDescription(
+    /fictional name/,
+  );
+  await expect(page.getByLabel("Phone number")).toHaveAccessibleDescription(
+    /fictional Kenyan mobile number/,
+  );
+  await expect(
+    page.getByLabel("What do you have in mind?"),
+  ).toHaveAccessibleDescription(/Leave out real personal details/);
   await service(page).selectOption({ label: "Demo custom wig consultation" });
   const style = page.getByLabel("Style", { exact: true }),
     length = page.getByLabel("Length", { exact: true }),
@@ -90,6 +138,9 @@ test("@a11y a rejected custom wig request keeps every entry and is corrected fro
   );
   expect(await requestKey(page)).toBe(key);
   expect(await requestsTagged(tag)).toEqual([]);
+  // The notice stays put while the form reports errors, and focus is still on the error summary.
+  await expect(pilot).toBeVisible();
+  await expect(summary).toBeFocused();
   await noAxeViolations(page);
   await evidence(page, "service-request-errors");
 
@@ -123,6 +174,9 @@ test("@a11y a rejected custom wig request keeps every entry and is corrected fro
   await expect(received).toBeFocused();
   const reference = await received.locator("strong").innerText();
   expect(reference).toMatch(/^REQ-[0-9A-F]{16}$/);
+  await expectPilotReceipt(received, reference);
+  await expect(pilot).toBeVisible();
+  await expect(received).toBeFocused();
   expect(await requestsTagged(tag)).toEqual([
     {
       reference,
@@ -172,11 +226,16 @@ test("a repeated submit stays one request, and only a deliberate new request get
   expect(await requestsTagged(tag)).toHaveLength(1);
   const [first] = await requestsTagged(tag);
   await expect(received.locator("strong")).toHaveText(first!.reference);
+  await expectPilotReceipt(received, first!.reference);
   await expect(submit(page)).toHaveCount(0);
 
   await page.getByRole("button", { name: "Start a new request" }).click();
   await expect(service(page)).toBeFocused();
   await expect(page.getByText(first!.reference, { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Pilot test request recorded from this page"),
+  ).toBeVisible();
+  await expect(page.locator("#service-pilot-notice")).toBeVisible();
   await expect(page.getByLabel("What do you have in mind?")).toHaveValue("");
   const secondKey = await requestKey(page);
   expect(secondKey).not.toBe(firstKey);
@@ -189,4 +248,39 @@ test("a repeated submit stays one request, and only a deliberate new request get
   await expect(received.locator("strong")).toHaveText(references[1]!);
   await expect(page.getByText(references[0]!, { exact: true })).toBeVisible();
   await noAxeViolations(page);
+});
+
+test("the pilot note before the form leads to a guide that explains test requests and the REQ reference", async ({
+  page,
+}) => {
+  await page.goto(`${shop}/services`);
+  const main = page.getByRole("main");
+  await main
+    .locator("#service-pilot-notice")
+    .getByRole("link", { name: "Pilot data, returns & terms" })
+    .click();
+  await expect(page).toHaveURL(/\/guide#pilot$/);
+  const pilot = page.locator("section#pilot");
+  await expect(
+    pilot.getByRole("heading", {
+      name: "What does a pilot service request do?",
+    }),
+  ).toBeVisible();
+  await expect(pilot).toContainText("recorded in the pilot only");
+  await expect(pilot).toContainText(
+    "does not make a real booking, dispatch anything or send a message to a branch",
+  );
+  await expect(pilot).toContainText("Its reference starts REQ-");
+  await expect(pilot).toContainText(
+    "A job number (JOB-…) and private service code",
+  );
+  await expect(pilot).toContainText(
+    "Use fictional names, phone numbers and delivery addresses",
+  );
+
+  // The services page keeps a request reference apart from the receipt that opens Service updates.
+  await page.goto(`${shop}/services`);
+  await expect(main.locator("aside")).toContainText(
+    "A request reference (REQ-…) is not a job number",
+  );
 });

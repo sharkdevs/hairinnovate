@@ -103,7 +103,8 @@ export function readServiceRequest(
     errors.name = "Keep your name to 120 characters or fewer.";
   const phone = v("phone").length <= 35 ? canonicalPhone(v("phone")) : null;
   if (!v("phone"))
-    errors.phone = "Enter a phone number so the branch can reach you.";
+    errors.phone =
+      "Enter a fictional phone number. Staff match it to your test request at intake.";
   else if (!phone)
     errors.phone =
       "Enter a valid Kenyan mobile number, like 0712 345 678 or +254 712 345 678.";

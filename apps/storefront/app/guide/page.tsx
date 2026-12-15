@@ -60,6 +60,20 @@ export default function Guide() {
             private access code together: anyone with both can view the order.
             Never enter real payment details.
           </p>
+          <h3>What does a pilot service request do?</h3>
+          <p>
+            A test request on the Services page is recorded in the pilot only,
+            with the fictional name, phone number and description you enter. It
+            does not make a real booking, dispatch anything or send a message to
+            a branch, so there is no need to call or visit a showroom about it.
+          </p>
+          <p>
+            Its reference starts REQ-. Keep it for the pilot intake rehearsal:
+            the pilot operator finds the request by that reference and the phone
+            number you entered. A job number (JOB-…) and private service code
+            are different. They are issued only when intake is recorded, and
+            they are what Service updates asks for.
+          </p>
           <h3>What are the return or exchange conditions?</h3>
           <p>
             For a wig, lace piece or custom order, ask Hair Innovate to confirm

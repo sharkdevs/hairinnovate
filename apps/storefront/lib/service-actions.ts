@@ -66,7 +66,7 @@ async function submitRequest(f: FormData): Promise<ServiceRequestState> {
         conflict: true,
         nextKey: randomUUID(),
         error:
-          "An earlier attempt from this form may already have reached the service desk with different details. Check with the branch, or send these details as a new request.",
+          "An earlier attempt from this form may already have been recorded in the pilot with different details. Ask the pilot operator to check, or use the button below to send these details again as a new test request.",
       };
     if (status === 404)
       return {

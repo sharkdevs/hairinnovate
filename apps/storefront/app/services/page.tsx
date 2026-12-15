@@ -26,12 +26,26 @@ export default async function Services() {
         <section className="panel stack">
           <h2>Make a request</h2>
           {items.length && branches.length ? (
-            <ServiceRequestForm
-              action={requestService}
-              initialKey={randomUUID()}
-              types={items}
-              branches={branches}
-            />
+            <>
+              <div id="service-pilot-notice" className="stack">
+                <p className="notice">
+                  Pilot test: use fictional details only. A test request is
+                  recorded in the pilot only. It does not make a real booking,
+                  dispatch anything or send a message to a branch.
+                </p>
+                <p className="muted">
+                  <Link href="/guide#pilot">
+                    Pilot data, returns &amp; terms
+                  </Link>
+                </p>
+              </div>
+              <ServiceRequestForm
+                action={requestService}
+                initialKey={randomUUID()}
+                types={items}
+                branches={branches}
+              />
+            </>
           ) : (
             <Empty title="Requests aren’t open">
               No service and branch combination is available right now.
@@ -45,6 +59,10 @@ export default async function Services() {
             <p>
               Use the job number and private code from your receipt to check
               your job, review a quote and record a decision.
+            </p>
+            <p className="muted">
+              A request reference (REQ-…) is not a job number. The job number
+              and private code are issued only when staff record intake.
             </p>
             <Link className="button secondary" href="/services/status">
               Open service updates

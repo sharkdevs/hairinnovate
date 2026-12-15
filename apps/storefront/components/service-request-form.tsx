@@ -124,8 +124,15 @@ function RequestForm({
             <strong>{state.reference}</strong>.
           </p>
           <p>
-            Keep this reference to hand when you contact or visit the branch
-            about this request.
+            This test request is recorded in the pilot only. It does not make a
+            real booking, dispatch anything or send a message to a branch, so
+            there is no need to contact or visit one.
+          </p>
+          <p>
+            Keep this reference for the pilot intake rehearsal: give the pilot
+            operator the reference and the phone number you entered, and they
+            record intake. It is a request reference, not a job number or
+            private service code. Those are issued only when intake is recorded.
           </p>
         </div>
         <button
@@ -232,13 +239,14 @@ function RequestForm({
         k="description"
         label="What do you have in mind?"
         errors={errors}
+        hint="Describe an example piece. Leave out real personal details."
       >
         <textarea
           name="description"
           maxLength={1500}
           required
           defaultValue={values.description}
-          {...describe("description", errors)}
+          {...describe("description", errors, true)}
         />
       </Labelled>
       <details
@@ -282,21 +290,26 @@ function RequestForm({
         </div>
       </details>
       <div className="two">
-        <Labelled k="name" label="Full name" errors={errors}>
+        <Labelled
+          k="name"
+          label="Full name"
+          errors={errors}
+          hint="Use a fictional name."
+        >
           <input
             name="name"
             autoComplete="name"
             maxLength={120}
             required
             defaultValue={values.name}
-            {...describe("name", errors)}
+            {...describe("name", errors, true)}
           />
         </Labelled>
         <Labelled
           k="phone"
           label="Phone number"
           errors={errors}
-          hint="Kenyan mobile, for example 0712 345 678 or +254 712 345 678."
+          hint="Use a fictional Kenyan mobile number, for example 0712 345 678 or +254 712 345 678."
         >
           <input
             type="tel"
@@ -337,8 +350,8 @@ export function ServiceRequestForm({
       {references.length > 0 && (
         <p className="muted">
           {references.length === 1
-            ? "Request sent from this page: "
-            : "Requests sent from this page: "}
+            ? "Pilot test request recorded from this page: "
+            : "Pilot test requests recorded from this page: "}
           <strong>{references.join(", ")}</strong>
         </p>
       )}
