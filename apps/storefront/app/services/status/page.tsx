@@ -130,7 +130,9 @@ export default async function JobUpdates() {
               {q.approval ? (
                 <p>Decision: {statusLabel(q.approval.decision)}</p>
               ) : i === 0 && job.status === "AWAITING_CUSTOMER_APPROVAL" ? (
-                <ActionForm action={reviewQuote.bind(null, q.id)}>
+                <ActionForm
+                  action={reviewQuote.bind(null, job.jobNumber, q.id)}
+                >
                   <Field label="Your decision">
                     <select name="decision" required defaultValue="">
                       <option value="" disabled>
@@ -149,11 +151,9 @@ export default async function JobUpdates() {
               ) : null}
             </section>
           ))}
-          <form action={closeJob}>
-            <button className="button secondary">
-              Close job on this device
-            </button>
-          </form>
+          <ActionForm action={closeJob.bind(null, job.jobNumber)}>
+            <Submit secondary>Close job on this device</Submit>
+          </ActionForm>
         </div>
       )}
     </>

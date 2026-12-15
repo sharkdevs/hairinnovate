@@ -109,14 +109,22 @@ export async function lookupJob(_: Result, f: FormData): Promise<Result> {
   redirect("/services/status");
 }
 export async function reviewQuote(
+  shown: string,
   quoteId: string,
   _: Result,
   f: FormData,
 ): Promise<Result> {
-  const c = await capability("job"),
-    decision = text(f, "decision", 10);
-  if (!c || !["APPROVED", "DECLINED"].includes(decision) || !f.has("confirm"))
+  const decision = text(f, "decision", 10);
+  if (!["APPROVED", "DECLINED"].includes(decision) || !f.has("confirm"))
     return { error: "Choose and confirm your decision first." };
+  const open = await openJob(shown);
+  if (!open.c)
+    return {
+      error:
+        open.error ??
+        "This job is no longer open on this device, so your decision was not recorded. Refresh the page and check the job number before deciding.",
+    };
+  const c = open.c;
   try {
     await api(
       `service-jobs/${segment(c.id)}/approvals`,
@@ -135,7 +143,37 @@ export async function reviewQuote(
   }
   redirect("/services/status");
 }
-export async function closeJob() {
+export async function closeJob(shown: string): Promise<Result> {
+  const open = await openJob(shown);
+  if (!open.c)
+    return {
+      error:
+        open.error ??
+        "This job is no longer open on this device. No job was closed by this action. Refresh the page to see what’s open now.",
+    };
   await forget("job");
   redirect("/services/status");
+}
+// A card names the job number it showed, but another tab may since have opened a different job on this
+// device. A decision or close applies only while that same job is still the one open here.
+async function openJob(
+  shown: string,
+): Promise<{ c: { id: string; token: string } | null; error?: string }> {
+  const c = await capability("job");
+  if (!c) return { c: null };
+  // A job number opens in any case; an earlier receipt's job ID is matched to its number by the API.
+  if (c.id.trim().toUpperCase() === shown) return { c };
+  try {
+    const job = await api<{ jobNumber: string }>(
+      `service-jobs/${segment(c.id)}`,
+      "GET",
+      undefined,
+      { "X-Service-Token": c.token },
+    );
+    return { c: job.jobNumber === shown ? c : null };
+  } catch (e) {
+    // A job this device can no longer open isn't the one on the card; any other failure means it couldn't be checked.
+    if (e instanceof ShopError && e.status === 404) return { c: null };
+    return { c: null, error: problem(e) };
+  }
 }
