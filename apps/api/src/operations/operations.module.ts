@@ -90,6 +90,9 @@ class JobController {
   @Get("service-jobs") list(@Actor() a: Staff, @Query() q: unknown) {
     return this.jobs.list(a, q);
   }
+  @Get("service-jobs/workload") workload(@Actor() a: Staff) {
+    return this.jobs.workload(a);
+  }
   @Get("service-jobs/:id") detail(@Actor() a: Staff, @Param("id") k: string) {
     return this.jobs.detail(a, k);
   }
@@ -165,6 +168,9 @@ class WorkController {
   constructor(@Inject(JobService) private readonly jobs: JobService) {}
   @Get() list(@Actor() a: Staff, @Query() q: unknown) {
     return this.jobs.list(a, q, true);
+  }
+  @Get("workload") workload(@Actor() a: Staff) {
+    return this.jobs.workload(a, true);
   }
   @Get(":id") detail(@Actor() a: Staff, @Param("id") k: string) {
     return this.jobs.detail(a, k, true);

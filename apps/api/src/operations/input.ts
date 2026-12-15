@@ -230,6 +230,9 @@ export const jobQueue = pagination.extend({
   q: search,
   // OPEN is every stage except COMPLETED and CANCELLED.
   status: z.union([jobStatus, z.literal("OPEN")]).optional(),
+  // Workload views: both only ever match open jobs; undated jobs are never due or overdue.
+  due: z.enum(["today", "overdue"]).optional(),
+  assigned: z.literal("none").optional(),
 });
 
 export function parse<T extends z.ZodTypeAny>(

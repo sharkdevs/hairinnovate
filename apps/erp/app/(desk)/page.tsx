@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ServiceWorkload } from "@/components/service-workload";
 import { Heading } from "@hair/ui";
 import { call, has, me } from "@/lib/api";
 import { BranchPerformance } from "@/components/branch-performance";
@@ -13,6 +14,7 @@ export default async function Dashboard() {
       <Heading eyebrow="Staff workspace / Overview" title="Dashboard">
         Welcome, {user.name}. Here’s the current operational picture.
       </Heading>
+      <ServiceWorkload />
       <section className="stack">
         <h2>At a glance</h2>
         <div className="stats">

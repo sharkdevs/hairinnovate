@@ -29,14 +29,25 @@ export function readQueue(
   };
 }
 
-export function queueQuery(state: QueueState) {
+export function queueQuery(state: QueueState, focus = "") {
   const query = new URLSearchParams({
     limit: String(PAGE_SIZE),
     offset: String(state.offset),
   });
   if (state.q) query.set("q", state.q);
   if (state.status !== "ALL") query.set("status", state.status);
+  if (focus === "today" || focus === "overdue") query.set("due", focus);
+  if (focus === "unassigned") query.set("assigned", "none");
   return query.toString();
+}
+
+export function readFocus(
+  params: Params,
+  key: string,
+  allowed: readonly string[],
+) {
+  const requested = first(params[key]);
+  return allowed.includes(requested) ? requested : "";
 }
 
 export function queueHref(

@@ -2,12 +2,19 @@ import Link from "next/link";
 import { Empty, Heading, localDate, statusLabel } from "@hair/ui";
 import { call, requirePerm } from "@/lib/api";
 import type { RequestRow, Job, Paged } from "@/lib/jobs";
-import { queueQuery, readQueue, type Params } from "@/lib/queue";
+import { queueQuery, readFocus, readQueue, type Params } from "@/lib/queue";
 import { JobList } from "@/components/job-list";
 import { Pager, QueueControls } from "@/components/queue-controls";
 
 const requestKeys = { q: "rq", status: "rs", offset: "ro" };
 const jobKeys = { q: "jq", status: "js", offset: "jo" };
+const focusKey = "jf";
+const focusOptions = [
+  { value: "", label: "Any due date" },
+  { value: "today", label: "Due today" },
+  { value: "overdue", label: "Overdue" },
+  { value: "unassigned", label: "Unassigned" },
+];
 const requestStatuses = [
   { value: "REQUESTED", label: "Awaiting intake" },
   { value: "RECEIVED", label: "Received as a job" },
@@ -48,9 +55,14 @@ export default async function Services({
     "OPEN",
     jobStatuses.map((s) => s.value),
   );
+  const focus = readFocus(
+    params,
+    focusKey,
+    focusOptions.map((o) => o.value),
+  );
   const [requests, jobs] = await Promise.all([
     call<Paged<RequestRow>>(`admin/service-requests?${queueQuery(rq)}`),
-    call<Paged<Job>>(`admin/service-jobs?${queueQuery(jq)}`),
+    call<Paged<Job>>(`admin/service-jobs?${queueQuery(jq, focus)}`),
   ]);
   return (
     <>
@@ -141,7 +153,7 @@ export default async function Services({
         </section>
         <JobList
           jobs={jobs.items}
-          filtered={jq.q !== "" || jq.status !== "OPEN"}
+          filtered={jq.q !== "" || jq.status !== "OPEN" || focus !== ""}
           controls={
             <QueueControls
               path="/services"
@@ -151,6 +163,7 @@ export default async function Services({
               statuses={jobStatuses}
               label="Find job cards"
               searchLabel="Job number, item, customer name or phone"
+              focus={{ key: focusKey, value: focus, options: focusOptions }}
             />
           }
           pager={

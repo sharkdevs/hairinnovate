@@ -9,6 +9,8 @@ import {
   type QueueState,
 } from "@/lib/queue";
 
+export type QueueOption = { value: string; label: string };
+
 export function QueueControls({
   path,
   params,
@@ -17,6 +19,7 @@ export function QueueControls({
   statuses,
   label,
   searchLabel,
+  focus,
 }: {
   path: string;
   params: Params;
@@ -25,8 +28,9 @@ export function QueueControls({
   statuses: { value: string; label: string }[];
   label: string;
   searchLabel: string;
+  focus?: { key: string; value: string; options: QueueOption[] };
 }) {
-  const own = new Set(Object.values(keys));
+  const own = new Set([...Object.values(keys), ...(focus ? [focus.key] : [])]);
   return (
     <form
       method="get"
@@ -59,15 +63,27 @@ export function QueueControls({
           </select>
         </Field>
       </div>
+      {focus && (
+        <Field label="Due date or assignment (open jobs only)">
+          <select name={focus.key} defaultValue={focus.value}>
+            {focus.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <div className="actions">
         <button type="submit" className="button secondary">
           Apply filters
         </button>
-        {(state.q || state.offset > 0) && (
+        {(state.q || state.offset > 0 || focus?.value) && (
           <Link
             href={queueHref(path, params, {
               [keys.q]: undefined,
               [keys.offset]: undefined,
+              ...(focus ? { [focus.key]: undefined } : {}),
             })}
           >
             Clear search

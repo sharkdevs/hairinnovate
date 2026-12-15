@@ -33,6 +33,7 @@ import * as input from "./input";
 import { canChangeStatus } from "./rules";
 import { publishNoticeEvent } from "./notifications";
 import { beginCommand } from "./idempotency";
+import { openJobs, serviceWorkload, workloadFilter } from "./workload";
 
 const publicType = {
   id: true,
@@ -466,10 +467,16 @@ export class JobService {
   }
 
   async list(actor: Staff, query: unknown, work = false) {
-    const { offset, limit, q, status } = input.parse(input.jobQueue, query);
+    const { offset, limit, q, status, due, assigned } = input.parse(
+      input.jobQueue,
+      query,
+    );
     const where: Prisma.ServiceJobWhereInput = {
       branchId: branch(actor),
       ...(work ? { assignedTo: actor.id } : {}),
+      ...(due || assigned
+        ? { AND: [openJobs, workloadFilter({ due, assigned })] }
+        : {}),
       ...(status === "OPEN"
         ? { status: { notIn: ["COMPLETED", "CANCELLED"] } }
         : status
@@ -497,6 +504,10 @@ export class JobService {
       this.db.serviceJob.count({ where }),
     ]);
     return pageOf(rows, total, offset, limit);
+  }
+
+  async workload(actor: Staff, work = false) {
+    return serviceWorkload(this.db, actor, work);
   }
 
   async detail(actor: Staff, jobId: string, work = false) {
