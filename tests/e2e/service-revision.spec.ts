@@ -100,7 +100,8 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
       await shopper
         .getByLabel("What do you have in mind?")
         .fill(`Synthetic custom wig ${tag}`);
-      await shopper.getByText("Custom wig specification").click();
+      // Choosing the custom service opens the specification; clicking its summary again would close it.
+      await expect(shopper.getByLabel("Style", { exact: true })).toBeVisible();
       for (const [label, value] of Object.entries(original))
         await shopper.getByLabel(label, { exact: true }).fill(value);
       await shopper.getByLabel("Full name").fill(name);
@@ -160,6 +161,7 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
       await staff.getByText("Update work stage", { exact: true }).click();
       await staff.getByLabel("Next status").selectOption("ASSESSMENT");
       await staff.getByRole("button", { name: "Update status" }).click();
+      await expect(staff.locator("p.pill").first()).toHaveText("Assessment");
 
       await staff.getByText("Issue a quote revision").click();
       // The form starts from the captured specification instead of an empty one.
@@ -232,7 +234,9 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
           "Specification changed from revision 1: Texture, Lace preference",
         ),
       ).toBeVisible();
-      await expect(staff.getByText("KES 175.5").first()).toBeVisible();
+      await expect(
+        staff.getByText("KES 175.50", { exact: true }).first(),
+      ).toBeVisible();
 
       await signIn(bench, "technician");
       await bench.goto(`${erp}/work/${jobId}`);
@@ -275,11 +279,14 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
       await expect(current.getByText(/1 × Custom wig/)).toBeVisible();
       await expect(current.getByText(/1 × Lace front upgrade/)).toBeVisible();
       await expect(
-        current.locator("dl > div").filter({ hasText: "Total" }),
-      ).toContainText("KES 175.5");
+        current.locator("dl > div").filter({ hasText: "Total" }).locator("dd"),
+      ).toHaveText("KES 175.50");
       await expect(
-        current.locator("dl > div").filter({ hasText: "Deposit" }),
-      ).toContainText("KES 20");
+        current
+          .locator("dl > div")
+          .filter({ hasText: "Deposit" })
+          .locator("dd"),
+      ).toHaveText("KES 20.00");
       await expect(current).toContainText(/Proposed completion.*14 Mar 2031/);
       if (mobile) await fitsViewport(shopper);
       await shopper.getByLabel("Your decision").selectOption("APPROVED");
@@ -293,8 +300,11 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
     await test.step("staff and the workshop both show the approved revision", async () => {
       await staff.goto(`${erp}/services/jobs/${jobId}`);
       await expect(
-        staff.locator("dl > div").filter({ hasText: "Approved total" }),
-      ).toContainText("KES 175.5");
+        staff
+          .locator("dl > div")
+          .filter({ hasText: "Approved total" })
+          .locator("dd"),
+      ).toHaveText("KES 175.50");
       await expect(staff.getByText("Texture: Body wave").first()).toBeVisible();
       await expect(
         staff.getByText("Lace preference: Swiss lace front").first(),
