@@ -5,6 +5,29 @@ import { api, capability, problem, segment, type Order } from "@/lib/api";
 import { closeOrder, openOrder, startPayment } from "@/lib/cart-actions";
 import { SelectionLine } from "@/components/selection-line";
 
+// Pilot guidance only: staff record each step; nothing schedules a real courier or collection.
+function nextStep(order: Order) {
+  const delivery = order.fulfilmentMethod === "DELIVERY";
+  switch (order.status) {
+    case "PENDING_PAYMENT":
+      return "Complete the test payment before the stock hold ends.";
+    case "CONFIRMED":
+      return "Payment is confirmed. The team will start preparing your order.";
+    case "PROCESSING":
+      return delivery
+        ? "The team is preparing your order for dispatch."
+        : "The team is preparing your order for pickup.";
+    case "READY_FOR_PICKUP":
+      return "Your order is ready to collect at the pilot showroom.";
+    case "READY_FOR_DISPATCH":
+      return "Your order is packed and waiting for the delivery hand-off.";
+    case "SHIPPED":
+      return "Your order is on its way. The team records completion after delivery.";
+    default:
+      return "";
+  }
+}
+
 export default async function Track() {
   const c = await capability("order");
   let order: Order | undefined,
@@ -17,6 +40,7 @@ export default async function Track() {
     } catch (e) {
       error = problem(e);
     }
+  const next = order ? nextStep(order) : "";
   return (
     <>
       <Heading
@@ -48,19 +72,6 @@ export default async function Track() {
                   <dd>{statusLabel(v)}</dd>
                 </div>
               ))}
-              {Object.entries({
-                Total: order.total,
-                "Payment received": order.paid,
-                Refunded: order.refunded,
-                "Balance due": order.balance,
-              }).map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>
-                    <Money amount={v} currency={order.currency} />
-                  </dd>
-                </div>
-              ))}
             </dl>
             {order.status === "PENDING_PAYMENT" && order.expiresAt && (
               <p>
@@ -78,6 +89,28 @@ export default async function Track() {
                 <Money amount={i.lineTotal} currency={order!.currency} />
               </SelectionLine>
             ))}
+            <section aria-labelledby="order-breakdown" className="stack">
+              <h3 id="order-breakdown">Order breakdown</h3>
+              <dl className="summary">
+                {Object.entries({
+                  "Items subtotal": order.subtotal,
+                  [order.fulfilmentMethod === "DELIVERY"
+                    ? "Delivery fee"
+                    : "Pickup fee"]: order.deliveryFee,
+                  Total: order.total,
+                  "Payment received": order.paid,
+                  Refunded: order.refunded,
+                  "Balance due": order.balance,
+                }).map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>
+                      <Money amount={v} currency={order.currency} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
             {order.status === "PENDING_PAYMENT" && (
               <ActionForm action={startPayment.bind(null, randomUUID())}>
                 <Submit>Initiate test payment</Submit>
@@ -90,7 +123,7 @@ export default async function Track() {
           <aside className="panel stack">
             <section aria-label="Order progress" className="stack">
               <h2>Order progress</h2>
-              <ol className="stack">
+              <ol className="stack timeline">
                 {order.history.map((step, index) => (
                   <li key={`${step.createdAt}-${index}`}>
                     <strong>Order: {statusLabel(step.status)}</strong>
@@ -101,6 +134,7 @@ export default async function Track() {
                   </li>
                 ))}
               </ol>
+              {next && <p className="muted">Next: {next}</p>}
             </section>
             <h2>Save your access code</h2>
             <p>
