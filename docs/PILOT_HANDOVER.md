@@ -21,35 +21,38 @@ The ERP shows only menus a person may use, but the API re-checks each permission
 
 | Pilot responsibility    | ERP role        | What the role can do in this rehearsal                                                                                                                                         |
 | ----------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Administrator           | `admin`         | Everything a manager can, plus **Staff access** (`users.manage`) and organisation settings                                                                                     |
+| Administrator           | `admin`         | Everything a manager can, plus **Staff access** (`users.manage`)                                                                                                               |
 | Branch manager          | `manager`       | Catalogue and prices, fulfilment and refund requests (`orders.manage`), refund decisions (`payments.refund`), discounts, **Trade**, reports, **Audit**, services, inbox, stock |
 | Cashier                 | `cashier`       | **Point of sale** retail sales and balance tenders, order lookup and receipts (`orders.read`); no discount, trade, fulfilment or refund                                        |
 | Sales associate         | `sales`         | Counter sales, order lookup, customers, catalogue and stock reads; no fulfilment or refund                                                                                     |
-| Stock lead              | `inventory`     | Receive, adjust and transfer stock                                                                                                                                             |
-| Purchasing              | `procurement`   | Purchase orders and receiving; can read costs                                                                                                                                  |
+| Stock lead              | `inventory`     | **Inventory** only: direct (non-purchase-order) receipts, adjustments, counts and transfers; no **Procurement** and no audit links                                             |
+| Purchasing              | `procurement`   | **Procurement**: purchase orders and receipts against them; can read costs                                                                                                     |
 | Service desk            | `reception`     | Service intake and management, customers, consent, inbox                                                                                                                       |
 | Technician              | `technician`    | **My jobs**: only assigned service work                                                                                                                                        |
 | Customer support        | `support`       | **Inbox**, simulated enquiries, customers; sees linked order references but cannot open order detail (needs `orders.read`)                                                     |
 | Engineer on duty        | none            | Prepares the rehearsal, runs local commands, reads test evidence, owns release and recovery checks                                                                             |
-| Shopper and trade buyer | storefront only | Synthetic customers; the trade buyer signs in with credentials the engineer prepared                                                                                           |
+| Shopper and trade buyer | storefront only | Synthetic customers; guest checkout needs no account; the trade buyer is the seeded **Synthetic shopper**, whose sign-in the engineer shares privately                         |
 
 The local seed provides one synthetic account per role (`<role>@example.test`). Its password is the generated `SEED_PASSWORD` in the ignored local environment file; never write it into documents, chat or screenshots. Each staging or production privileged account needs its own MFA key (per-user TOTP in protected `STAFF_MFA_KEYS`); no shared key exists and none is configured for a local rehearsal.
 
 ## Preparing the rehearsal (engineer on duty)
 
 1. Use an isolated rehearsal database, never a shared or client database. Start it as in the root [README](../README.md): `pnpm db:migrate`, `pnpm db:seed`, `pnpm dev`, or `pnpm db:local` instead of Docker when Docker is unavailable. Seeding never resets credentials or tops up sold stock.
+   - **The seed provides:** the `Demo Nairobi` branch with `Demo shop` and `Demo storeroom`; one staff account per role; one **Synthetic shopper** storefront sign-in linked to that branch (`prisma/seed.ts`; phone in the README's synthetic accounts, password `SEED_PASSWORD`); four published synthetic options (`SYN-WIG-01`, `SYN-WIG-02`, `SYN-WIG-03`, `SYN-BND-01`) with a one-time synthetic opening movement at `Demo shop`; two demo service types.
+   - **The seed does not provide:** any trade account or trade approval, suppliers, purchase orders, synthetic research leads or consents. Seeding never resets existing credentials or records, so on a reused database preflight what already exists instead of assuming a clean state.
 2. Confirm `http://127.0.0.1:4100/api/v1/health`, the storefront and the ERP sign-in page load. Optionally run the [local availability probe](../infra/observability/README.md); it is a point-in-time loopback sample, not monitoring or a signed-in check.
 3. Leave `COMMERCE_TEST_DELIVERY_FEE_KES` unset: only pickup is offered. Delivery is reviewed from browser-test evidence only.
 4. If UAT-01 uses research drafts, load only **synthetic** research leads prepared for the rehearsal. Do not run `pnpm db:research` with the private source dossier in a training environment.
-5. The storefront has no buyer registration. For the trade walkthrough, the engineer prepares one synthetic buyer with a synthetic phone and a rehearsal-only password, as `tests/e2e/trade.spec.ts` does, and passes it to the buyer privately.
-6. Record the commit under test and the start time. Stock enters through **Record goods receipt** (UAT-07), not by editing the database.
+5. The storefront has no buyer registration. For the trade walkthrough, use the seeded **Synthetic shopper**: share its phone and password with the trainee privately, never in the rehearsal record. Before the session, preflight existing data: confirm the shopper can still sign in on the storefront **Account** page, and check in **Trade** whether a trade account already exists for it. If one exists, record its current status rather than creating another. The manager creates and approves the trade account in the ERP (below); no provisioning code is used and nobody approves it in the database.
+6. Before any add-to-bag or counter sale, check that the chosen synthetic option shows units available at `Demo shop`; if it shows **Unavailable**, receive synthetic stock first (UAT-07).
+7. Record the commit under test and the start time. Stock enters through **Record goods receipt** (UAT-07), not by editing the database.
 
 The worker checks for overdue holds and processes queued offline notices about every 10 seconds. An unpaid order's hold lasts 15 minutes by default (`COMMERCE_HOLD_MINUTES`, 1–60). Allow for both before judging an expiry or notice step.
 
 ## Daily opening (branch manager)
 
-1. Sign in with your own account; check the branch and stock location shown.
-2. **Orders:** note `Pending payment` orders and their hold deadlines, and orders waiting at `Processing`, `Ready for pickup` or `Ready for dispatch`.
+1. Sign in with your own account and check the dashboard welcomes you by name. Staff work only in their own branch; there is no branch switcher. The stock location is chosen on each counter sale, receipt or adjustment.
+2. **Orders:** note `Pending payment` orders and orders waiting at `Processing`, `Ready for pickup` or `Ready for dispatch`. At this revision the order register and order detail do not show the hold deadline. Once a test payment has been initiated, look it up in **Reports → Payment review** by its full payment ID or provider reference; it shows **Payment deadline** or **Payment window expired**. Before initiation, only the shopper's private tracking page shows the deadline.
 3. **Services:** follow the due and overdue counts to the jobs; note jobs on hold or awaiting customer approval.
 4. **Inventory:** select **Low stock only (balances)** and page through all results; open **Reconciliation** for the pilot location.
 5. **Inbox → Review offline notices:** note failed or suppressed items.
@@ -63,8 +66,9 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 
 - **Who:** branch manager; shopper.
 - **UI:** **Catalogue → Research review**, **Search research**, **Review draft**. The draft opens unpublished with a blank **Retail price**. Replace **Product name**, **URL slug** and **Description** with confirmed rehearsal copy; enter **SKU** and **Retail price**; keep **Active option** ticked; tick **Published in the storefront**; **Save product**.
-- **UI (shopper):** **Search products**, texture links, **Product options**; an exact SKU search opens that option and **Add to bag** keeps it.
-- **Expected:** only the saved SKU and price are public; research notes, source links and estimates never appear; the new option shows 0 available until stock is received; unpublished or archived products stay out of search and detail; an empty search shows **No matching products**; a price change after adding to the bag is flagged in the bag.
+- **UI (shopper):** **Search products**, texture links, **Product options**. Use an option that shows units available (a seeded synthetic option, or one stocked in UAT-07) before **Add to bag**; an exact SKU search opens that option.
+- **Expected:** only the saved SKU and price are public; research notes, source links and estimates never appear; a newly published option shows **Unavailable** until stock is received; unpublished or archived products stay out of search and detail. A search term that matches nothing shows **No matching products**; an empty search box simply lists the catalogue.
+- **Prices:** the bag always shows current prices. If prices changed after the checkout review loaded, submitting is rejected with _Nothing was ordered_ and **Review updated bag** (UAT-02..05). A shared product link whose option has since changed shows its own warning (_The shared option has changed…_). There is no separate in-bag price-change flag.
 - **Evidence:** `catalogue-review.spec.ts`, `design.spec.ts`, `surfaces.spec.ts`; `tests/integration/platform.test.ts`, `catalogue.test.ts`.
 - **Verify before sign-off:** a synthetic unpublished draft is absent from search; no cost or research evidence reaches the shopper.
 
@@ -100,6 +104,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 
 - **Who:** branch manager (terms, `trade.manage`); trade buyer; manager or admin at the counter.
 - **UI — terms:** **Trade** → **Create base price list** (**List name**, **Variant**, **Trade unit price (KES)**, **SKU minimum units**); **Assign branch price list** (**Base price list**, **Minimum units**); **Create trade account** (**Customer**, **Business name**, **Branch price list**); set **Account status** to approved and **Save account status**.
+- **Before:** complete the buyer preflight in [Preparing the rehearsal](#preparing-the-rehearsal-engineer-on-duty). Choose **Synthetic shopper** under **Customer** when creating the trade account. Until the account is approved, that shopper buys at retail.
 - **UI — buyer:** sign in on the storefront **Account** page with the prepared phone and password, **Add to bag**, **Review approved trade pricing**, **Place test trade order**, then the test-payment steps above.
 - **UI — counter:** a manager or admin chooses **Sale channel** `TRADE` and an **Approved trade customer**. A trade counter sale takes no discount and must be fully tendered: anything else shows _Trade orders require full approved pricing and settlement._
 - **Expected (test example):** KES 25.00 per unit with a two-unit minimum; one unit shows **Trade quote not available**; two units show **Trade quote** with KES 50.00. Retail shoppers and other buyers never see trade terms. Credit is disabled.
@@ -110,17 +115,19 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 
 - **Who:** customer support (enquiry, link); synthetic shopper; manager (opening the order).
 - **UI:** **Inbox → Simulate WhatsApp enquiry**: **Test event ID**, **Synthetic phone number**, **Enquiry text**, **Record simulated enquiry**. On the contact record, assign it under **Team member** → **Assign record** (a staff member, not the customer).
-- **UI (shopper):** with the same synthetic phone, place a pickup order and note its `HI-…` reference.
+- **Conditional — only on a build that includes inbox product links (commit `ac9de90`, not in `e897183`):** on the contact record, **Public product link** → **Find a public product** (**Product name or SKU**, **Search shop**) → **In-stock retail option** → **Copy product link**. The panel states that nothing is sent or reserved. In rehearsal, staff hand the copied link to the person playing the shopper on the same machine; never send it through WhatsApp or any other channel. On `e897183`, the shopper finds the option on the storefront instead.
+- **UI (shopper):** with the same synthetic phone, place a pickup order for an in-stock option and note its `HI-…` reference.
 - **UI (support):** reload the record; under **Order attribution**, optionally **Search orders** by reference; pick it in **Related customer order**, add **Campaign (optional)**, **Link order**.
 - **Expected:** resending the same event ID with different text is rejected and keeps one enquiry; one customer for that phone; the linked order stays **Pending payment** until paid. Support sees the order reference but only staff with `orders.read` can open it. This records what staff entered; it proves no message was sent or received, and attribution counts are not added to sales.
 - **Evidence:** `whatsapp-intake.spec.ts`, `trade.spec.ts` (manual channel), `crm-history.spec.ts`.
 
 ### UAT-07..08 — Receiving, adjustments, transfers, counts and holds
 
-- **Who:** stock lead; purchasing; branch manager to review. Detail: [stockroom guide](STOCKROOM.md).
-- **UI — receiving:** **Procurement** → page to the purchase order → **Record goods receipt**; match supplier, location and variant; delivery reference and accepted, damaged and short units; **Post receipt**.
+- **Who:** purchasing or manager (purchase-order receipts in **Procurement**, `procurement.manage`); stock lead (direct receipts, adjustments, counts and transfers in **Inventory**); branch manager to review. A stock lead cannot open **Procurement**. Detail: [stockroom guide](STOCKROOM.md).
+- **UI — receipt against a purchase order (purchasing or manager):** **Procurement** → page to the purchase order → **Record goods receipt**; choose it in **Purchase order (optional)**; match **Supplier**, **Receiving location** and **Variant**; **Delivery reference** and accepted, damaged and short units; **Post receipt**. The rehearsal needs a synthetic supplier and purchase order created first; the seed has none.
 - **Expected (test example):** 3 accepted, 1 damaged, 1 short → 4 on hand, 1 unavailable, 3 available; purchase order **Partially received**. Short units never enter stock.
-- **UI — damaged unit:** **Adjust stock**, **Stock affected** = unavailable, −1 with a reason, **Record adjustment** → 3 on hand, 0 unavailable, 3 available. The history row links to its audit event.
+- **UI — direct receipt (stock lead):** **Inventory** → **Record goods receipt** has no purchase-order field; the register shows it as **Direct receipt**. It still needs an existing synthetic supplier, which only purchasing or a manager can create in **Procurement**. Same accepted, damaged and short fields (`counter.spec.ts`).
+- **UI — damaged unit (stock lead):** **Adjust stock**, **Stock affected** = unavailable, −1 with a reason, **Record adjustment** → 3 on hand, 0 unavailable, 3 available. Only a manager or admin (`audit.read`) sees **View audit event** on the movement.
 - **UI — threshold:** **Edit reorder threshold** → **Save threshold**. At 3 the balance shows **Low stock**.
 - **Not yet as browser journeys:** **Transfer stock** and **Record a stock count** (**Counted units**, **Count reason**, **Post count**). Transfers, count variance and hold expiry are proven in `tests/integration/inventory.test.ts`; expiry by the packaged worker in the [release smoke](../infra/release/README.md).
 - **Expected for holds:** after the deadline and the next worker pass, an unpaid order is cancelled, its reserved units become available again and no sale is posted.
@@ -158,9 +165,11 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 
 ### UAT-15 — Reports and closing reconciliation
 
-- **Who:** branch manager (`reports.read`; **Payment review** also needs `orders.read`).
-- **UI:** **Reports → Sales by channel**; **Payment review**, **Business date (Nairobi)**, **View closing**; **Payment ID or provider reference**, **Find payment**; **Download sales CSV (no cost data)**.
-- **Expected:** unpaid and cancelled orders are not sales; captures and approved refunds reconcile by branch, currency and Nairobi date; an empty date shows _No tenders or approved refunds on this date_; a partial reference shows _No matching payment_. Overlapping attribution counts are never summed; margin needs `cost.read` and is never inferred from a missing cost.
+- **Who:** branch manager. **Sales reports** need `reports.read`; **Payment review** also needs `orders.read`.
+- **UI — sales reports (order-created dates):** **Reports** opens **Sales reports**: **From (Nairobi, inclusive)**, **To (Nairobi, inclusive)**, **View report**, then **Sales by channel**. Orders count by their **creation** date; pending and cancelled orders are excluded. **Download sales CSV (no cost data)** is on this page and uses the same date range.
+- **UI — payment review (tender dates):** from **Reports**, open **Payment review**: **Business date (Nairobi)**, **View closing** for captures and approved refunds dated that day by method and currency. Separately, **Payment ID or provider reference** and **Find payment** look up one payment, its status, amount and deadline. Payment review has no CSV.
+- **Expected:** unpaid and cancelled orders are not sales. The two views use different dates: an order created yesterday but paid today appears in yesterday's sales report and today's payment closing. Captures and approved refunds reconcile by branch, currency and Nairobi business date. An empty date shows _No tenders or approved refunds on this date_; a partial reference shows _No matching payment_. Overlapping attribution counts are never summed; margin needs `cost.read` and is never inferred from a missing cost.
+- **Not yet:** the CSV download is covered only by a service-level database test (`tests/integration/commerce.test.ts`), not by a browser download. Open it only on the rehearsal machine; do not attach it anywhere.
 - **Evidence:** `payment-review.spec.ts`, `trade.spec.ts`, `service-workload.spec.ts`; `tests/integration/payment-review.test.ts`.
 
 ## Offline notices and consent
@@ -169,12 +178,13 @@ On the customer record, **Record consent decision → Save decision** per channe
 
 ## Daily closing (branch manager with engineer on duty)
 
-1. **Payment review** for the business date: every tender and approved refund matches an order; search by reference, not screenshot. Leave unmatched or late confirmations unresolved and log them.
-2. **Orders:** no `Pending payment` order is past its deadline after a worker pass; expired ones show cancelled with stock released.
-3. **Reconciliation** for each rehearsal SKU: on hand, unavailable and reserved match movements and active holds.
-4. **Services:** jobs ready for collection show their settlement; nothing was handed over unpaid.
-5. **Review offline notices:** no unexpected failures.
-6. Record differences and any error request IDs in the defect log. Sign out.
+1. **Payment review** for today's business date (tender date): every capture and approved refund matches an order; search by full reference, not screenshot. Leave unmatched or late confirmations unresolved and log them.
+2. **Sales reports** for today (order-created date): note the totals separately. Do not expect them to equal the payment closing, because orders created earlier may be paid today and today's orders may still be unpaid.
+3. **Orders:** open each `Pending payment` order still listed. If a test payment was initiated, confirm in **Payment review** that it shows **Payment window expired** and, after the next worker pass, that the order history shows cancellation. Otherwise compare the order's creation time in its history with the hold window. Expired orders must show cancelled with stock released.
+4. **Reconciliation** for each rehearsal SKU: on hand, unavailable and reserved match movements and active holds.
+5. **Services:** jobs ready for collection show their settlement; nothing was handed over unpaid.
+6. **Review offline notices:** no unexpected failures.
+7. Record differences and any error request IDs in the defect log. Sign out.
 
 ## When a step fails
 
@@ -222,7 +232,7 @@ Each responsible role signs only for what that person saw on synthetic data. Rec
 | UAT-06 counter sale         | Cashier                   |                                                  |                    |                            |
 | Trade sale                  | Branch manager            |                                                  |                    |                            |
 | Simulated enquiry           | Support lead              |                                                  |                    |                            |
-| UAT-07..08 stock            | Stock lead                |                                                  |                    |                            |
+| UAT-07..08 stock            | Stock lead + purchasing   |                                                  |                    |                            |
 | UAT-09..12 service          | Service desk + technician |                                                  |                    |                            |
 | UAT-13 refund/return        | Requester + approver      |                                                  |                    |                            |
 | UAT-14 access/audit         | Administrator             |                                                  |                    |                            |
