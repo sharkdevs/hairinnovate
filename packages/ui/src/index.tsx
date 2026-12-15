@@ -70,11 +70,12 @@ export function Money({
   amount: string;
   currency: string;
 }) {
-  const [whole, fraction] = amount.split(".");
+  // Decimal strings may drop trailing zeros (55.50 arrives as "55.5"); always show both minor units.
+  const [whole, fraction = ""] = amount.split(".");
   return (
     <span className="money">
-      {currency} {whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}
-      {fraction ? `.${fraction}` : ""}
+      {currency} {whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.
+      {fraction.padEnd(2, "0")}
     </span>
   );
 }
