@@ -7,6 +7,7 @@ import { roles } from "../../apps/api/src/auth/roles";
 import { postMovement } from "../../apps/api/src/inventory/ledger";
 import { CommerceService } from "../../apps/api/src/commerce/commerce.service";
 import { expireCommerceOrders } from "../../apps/api/src/commerce/payments";
+import { readWorkerQueue } from "../../apps/worker/src/queue";
 import {
   signTestCallback,
   type TestCallback,
@@ -443,6 +444,7 @@ test("late success never settles expired stock; expiry and cancellation release 
   const a = await (await guest(variant.id)).checkout();
   const b = await (await guest(variant.id)).checkout();
   const late = await callbackFor(a, "SUCCEEDED");
+  const baseline = await readWorkerQueue(db);
   const due = new Date(Date.now() - 60000);
   await db.order.update({
     where: { orderNumber: a.orderNumber },
@@ -451,7 +453,14 @@ test("late success never settles expired stock; expiry and cancellation release 
       reservations: { updateMany: { where: {}, data: { expiresAt: due } } },
     },
   });
+  const backlog = await readWorkerQueue(db);
+  assert.equal(backlog.ordersDue, baseline.ordersDue + 1);
+  assert.equal(backlog.reservationsDue, baseline.reservationsDue + 1);
+  assert.ok(backlog.expiryOldestOverdueMs >= 60_000);
   await expireCommerceOrders(db);
+  const recovered = await readWorkerQueue(db);
+  assert.ok(recovered.ordersDue < backlog.ordersDue);
+  assert.ok(recovered.reservationsDue < backlog.reservationsDue);
   await assert.rejects(late.send());
   const second = await db.order.findUniqueOrThrow({
     where: { orderNumber: b.orderNumber },

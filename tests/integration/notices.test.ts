@@ -17,6 +17,7 @@ import { processOfflineNotice } from "../../apps/api/src/operations/notice-deliv
 import { seedOfflineNoticeTemplates } from "../../apps/api/src/operations/notice-templates";
 import { RelationshipService } from "../../apps/api/src/operations/relationships";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { readWorkerQueue } from "../../apps/worker/src/queue";
 
 const db = new Db(),
   crm = new RelationshipService(db),
@@ -452,6 +453,7 @@ test("failed offline receipt rolls back, backs off and stops; only authorized st
   const template = await db.notificationTemplate.findUniqueOrThrow({
     where: { code: "ORDER_CREATED" },
   });
+  const baseline = await readWorkerQueue(db);
   const notice = await crm.notify(manager, {
     customerId: c.id,
     templateId: template.id,
@@ -459,6 +461,34 @@ test("failed offline receipt rolls back, backs off and stops; only authorized st
   });
   assert.ok(notice);
   const req = await requestFor(notice.id);
+  const second = await crm.notify(manager, {
+    customerId: c.id,
+    templateId: template.id,
+    reference: randomUUID(),
+  });
+  assert.ok(second);
+  const otherRequest = await requestFor(second.id);
+  await db.outboxEvent.update({
+    where: { id: otherRequest.id },
+    data: { processedAt: new Date() },
+  });
+  const legacy = await db.notification.create({
+    data: {
+      customerId: c.id,
+      templateId: template.id,
+      reference: randomUUID(),
+      status: "SIMULATED",
+    },
+  });
+  await db.outboxEvent.createMany({
+    data: [
+      { type: "NotificationRequested", aggregateId: legacy.id, payload: {} },
+      { type: "OrderCreated", aggregateId: second.id, payload: {} },
+    ],
+  });
+  const pending = await readWorkerQueue(db);
+  assert.equal(pending.noticePending, baseline.noticePending + 1);
+  assert.equal(pending.noticeDue, baseline.noticeDue + 1);
   assert.notEqual(
     (await deliveryState(notice.id)).reference,
     "private-manual-reference",
@@ -477,11 +507,48 @@ test("failed offline receipt rolls back, backs off and stops; only authorized st
       assert.ok(saved.nextAttemptAt && saved.nextAttemptAt > new Date());
       await db.notification.update({
         where: { id: saved.id },
+        data: { nextAttemptAt: new Date(Date.now() + 86_400_000) },
+      });
+      const delayed = await readWorkerQueue(db);
+      assert.equal(delayed.noticePending, pending.noticePending);
+      assert.equal(delayed.noticeDue, baseline.noticeDue);
+      assert.equal(delayed.noticeRetry, baseline.noticeRetry + 1);
+      await db.notification.update({
+        where: { id: saved.id },
         data: { nextAttemptAt: new Date(0) },
       });
+      const due = await readWorkerQueue(db);
+      assert.equal(due.noticeDue, pending.noticeDue);
+      assert.ok(due.noticeOldestOverdueMs >= Date.now() - 60_000);
     } else assert.equal(saved.nextAttemptAt, null);
   }
   assert.ok((await requestFor(notice.id)).processedAt);
+  const terminal = await readWorkerQueue(db);
+  assert.equal(terminal.noticePending, baseline.noticePending);
+  assert.equal(terminal.noticeDue, baseline.noticeDue);
+  assert.equal(terminal.noticeRetry, baseline.noticeRetry);
+  assert.equal(terminal.noticeFailed, baseline.noticeFailed + 1);
+  await db.outboxEvent.update({
+    where: { id: otherRequest.id },
+    data: { processedAt: null },
+  });
+  await processOfflineNotice(db, otherRequest.id, async (tx) => {
+    await tx.$queryRaw`SELECT 1/0`;
+  });
+  assert.equal(
+    (await readWorkerQueue(db)).noticeRetry,
+    baseline.noticeRetry + 1,
+  );
+  await db.notification.update({
+    where: { id: second.id },
+    data: { nextAttemptAt: new Date(0) },
+  });
+  await processOfflineNotice(db, otherRequest.id);
+  assert.equal((await deliveryState(second.id)).status, "RECORDED_OFFLINE");
+  const recovered = await readWorkerQueue(db);
+  assert.equal(recovered.noticePending, baseline.noticePending);
+  assert.equal(recovered.noticeRetry, baseline.noticeRetry);
+  assert.equal(recovered.noticeFailed, terminal.noticeFailed);
   await db.outboxEvent.update({
     where: { id: req.id },
     data: { processedAt: null },
