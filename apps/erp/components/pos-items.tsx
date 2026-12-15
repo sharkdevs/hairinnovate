@@ -1,55 +1,83 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { Field, Money } from "@hair/ui";
 import type { CounterQuote } from "@hair/contracts";
 import { searchSaleItems } from "@/lib/sale-actions";
 import {
-  matchesTerm,
+  keepPicked,
+  lineOptions,
   searchNote,
-  withChoices,
   type SaleChoice,
+  type SaleSearch,
 } from "@/lib/sale-choices";
 export type Choice = SaleChoice;
 export type RegisterLine = { key: number; id: string; quantity: string };
+type Found = Extract<SaleSearch, { items: SaleChoice[] }>;
 export function PosItems({
-  variants,
+  initial,
   lines,
   set,
   quote,
   trade,
 }: {
-  variants: Choice[];
+  initial: SaleSearch;
   lines: RegisterLine[];
   set: (lines: RegisterLine[]) => void;
   quote?: CounterQuote;
   trade: boolean;
 }) {
-  const [q, search] = useState("");
-  const [found, setFound] = useState<Choice[]>([]);
-  const [note, setNote] = useState("");
-  const [pending, start] = useTransition();
-  // Searches only add options, so every line keeps the item it already has.
-  const known = useMemo(() => withChoices(variants, found), [variants, found]);
-  const find = () => {
-    const term = q.trim();
-    if (pending) return;
-    if (!term) {
-      setNote("Enter a name or SKU to search the catalogue.");
-      return;
+  const [term, setTerm] = useState(initial.term);
+  const [found, setFound] = useState<Found | undefined>(
+    "items" in initial ? initial : undefined,
+  );
+  const [failure, setFailure] = useState(
+    "error" in initial ? initial.error : "",
+  );
+  const [loading, setLoading] = useState(false);
+  const [picked, setPicked] = useState<Record<string, Choice>>({});
+  const latest = useRef(0);
+  const results = found?.items ?? [];
+  const find = async (next: string) => {
+    const request = ++latest.current;
+    setLoading(true);
+    setFailure("");
+    let result: SaleSearch;
+    try {
+      result = await searchSaleItems(next);
+    } catch {
+      result = {
+        term: next.trim(),
+        error: "Could not search the catalogue. Check the connection.",
+      };
     }
-    start(async () => {
-      try {
-        const result = await searchSaleItems(term);
-        if ("error" in result) {
-          setNote(result.error);
-          return;
-        }
-        setFound((previous) => withChoices(previous, result.items));
-        setNote(searchNote(term, result.items.length, result.hasMore));
-      } catch {
-        setNote("Could not search the catalogue. Try again.");
-      }
-    });
+    // A reply to an earlier or abandoned search never replaces newer results.
+    if (request !== latest.current) return;
+    setLoading(false);
+    if ("error" in result) setFailure(result.error);
+    else setFound(result);
+  };
+  const edit = (value: string) => {
+    setTerm(value);
+    if (loading) {
+      latest.current++;
+      setLoading(false);
+    }
+  };
+  const choose = (key: number, id: string) => {
+    const next = lines.map((x) => (x.key === key ? { ...x, id } : x));
+    setPicked(
+      keepPicked(
+        picked,
+        next,
+        results.find((c) => c.id === id),
+      ),
+    );
+    set(next);
+  };
+  const remove = (key: number) => {
+    const next = lines.filter((x) => x.key !== key);
+    setPicked(keepPicked(picked, next));
+    set(next);
   };
   return (
     <div className="form">
@@ -57,13 +85,14 @@ export function PosItems({
         <Field label="Find item by name or SKU">
           <input
             type="search"
-            value={q}
+            value={term}
             maxLength={120}
-            onChange={(e) => search(e.target.value)}
+            enterKeyHint="search"
+            onChange={(e) => edit(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter") return;
               e.preventDefault();
-              if (!e.nativeEvent.isComposing) find();
+              if (!e.nativeEvent.isComposing) void find(term);
             }}
           />
         </Field>
@@ -71,26 +100,41 @@ export function PosItems({
           <button
             type="button"
             className="button secondary"
-            onClick={find}
-            disabled={pending}
+            onClick={() => void find(term)}
+            disabled={loading}
           >
-            {pending ? "Searching…" : "Find items"}
+            {loading ? "Searching…" : "Find items"}
           </button>
+          {(term || found?.term) && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                setTerm("");
+                void find("");
+              }}
+            >
+              Clear search
+            </button>
+          )}
         </div>
+        {failure && (
+          <p role="alert" className="notice error">
+            {failure} Choose Find items to try again.
+          </p>
+        )}
         <p className="muted" aria-live="polite">
-          {pending
+          {loading
             ? "Searching the catalogue…"
-            : note ||
-              "Press Enter or choose Find items to search every sellable item. Matches are added to each line; your sale details stay as they are."}
+            : found
+              ? searchNote(found.term, found.items.length, found.hasMore)
+              : ""}{" "}
+          Searching keeps the items already chosen and your sale details.
         </p>
       </div>
       {lines.map((l, i) => {
         const priced = quote?.items.find((x) => x.variantId === l.id),
-          options = known.filter(
-            (x) =>
-              x.id === l.id ||
-              (!lines.some((y) => y.id === x.id) && matchesTerm(x, q)),
-          );
+          options = lineOptions(results, picked, lines, l);
         return (
           <fieldset className="form" key={l.key}>
             <legend>Sale line {i + 1}</legend>
@@ -100,13 +144,7 @@ export function PosItems({
                   required
                   name="variantId"
                   value={l.id}
-                  onChange={(e) =>
-                    set(
-                      lines.map((x) =>
-                        x.key === l.key ? { ...x, id: e.target.value } : x,
-                      ),
-                    )
-                  }
+                  onChange={(e) => choose(l.key, e.target.value)}
                 >
                   <option value="" disabled>
                     Choose an option
@@ -153,7 +191,7 @@ export function PosItems({
                 <button
                   type="button"
                   className="button secondary"
-                  onClick={() => set(lines.filter((x) => x.key !== l.key))}
+                  onClick={() => remove(l.key)}
                 >
                   Remove line {i + 1}
                 </button>

@@ -6,8 +6,9 @@ import { Submit } from "@hair/ui/forms";
 import type { CounterBasket, CounterQuote } from "@hair/contracts";
 import { previewSale } from "@/lib/sale-actions";
 import type { Person } from "@/lib/customer-options";
+import type { SaleSearch } from "@/lib/sale-choices";
 import { CustomerPicker } from "./customer-picker";
-import { PosItems, type Choice, type RegisterLine } from "./pos-items";
+import { PosItems, type RegisterLine } from "./pos-items";
 
 type Option = { id: string; name: string };
 function useCounterQuote(basket: CounterBasket | null, revision: number) {
@@ -45,14 +46,14 @@ function useCounterQuote(basket: CounterBasket | null, revision: number) {
 }
 
 export function SaleRegister({
-  variants,
+  initial,
   locations,
   customers,
   canTrade,
   canDiscount,
   canChooseCustomer,
 }: {
-  variants: Choice[];
+  initial: SaleSearch;
   locations: Option[];
   customers: Person[];
   canTrade: boolean;
@@ -95,7 +96,14 @@ export function SaleRegister({
   const result = useCounterQuote(basket, revision);
   const quote = result && "items" in result ? result : undefined;
   return (
-    <div className="split">
+    <div
+      className="split"
+      onKeyDown={(e) => {
+        // Enter in a field never records the sale; staff choose Record sale.
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement)
+          e.preventDefault();
+      }}
+    >
       <section className="panel stack">
         <h2>Sale items</h2>
         <Field label="Stock location">
@@ -116,7 +124,7 @@ export function SaleRegister({
           </select>
         </Field>
         <PosItems
-          variants={variants}
+          initial={initial}
           lines={lines}
           set={setLines}
           quote={quote}

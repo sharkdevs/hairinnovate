@@ -1,43 +1,60 @@
+import type { RetailProduct } from "@hair/contracts";
+
 export type SaleChoice = { id: string; name: string; sku: string };
-type CatalogueProduct = {
-  name: string;
-  published: boolean;
-  archived: boolean;
-  variants: { id: string; sku: string; active?: boolean }[];
-};
+export type SaleSearch =
+  | { term: string; items: SaleChoice[]; hasMore: boolean }
+  | { term: string; error: string };
+export type SaleLine = { key: number; id: string };
 
-// The register offers published, unarchived products and their active options only. Price, stock and
-// customer eligibility are still decided by the quote and sale API.
-export function sellableChoices(products: CatalogueProduct[]): SaleChoice[] {
-  return products
-    .filter((p) => p.published && !p.archived)
-    .flatMap((p) =>
-      p.variants
-        .filter((v) => v.active !== false)
-        .map((v) => ({ id: v.id, name: p.name, sku: v.sku })),
-    );
+// The shop projection already leaves out archived products and categories, unpriced or inactive options,
+// research drafts and review records. Only identifiers and labels reach the register; the quote decides
+// price, branch stock and customer eligibility.
+export function saleChoices(
+  products: Pick<RetailProduct, "name" | "variants">[],
+): SaleChoice[] {
+  return products.flatMap((p) =>
+    p.variants.map((v) => ({ id: v.id, name: p.name, sku: v.sku })),
+  );
 }
 
-export function matchesTerm({ name, sku }: SaleChoice, term: string) {
-  return `${name} ${sku}`.toLowerCase().includes(term.trim().toLowerCase());
+// Results are replaced by each search; a line still offers the option it already holds.
+export function lineOptions(
+  results: SaleChoice[],
+  picked: Record<string, SaleChoice>,
+  lines: SaleLine[],
+  line: SaleLine,
+) {
+  const own = line.id
+    ? (results.find((c) => c.id === line.id) ?? picked[line.id])
+    : undefined;
+  const list =
+    own && !results.some((c) => c.id === own.id) ? [own, ...results] : results;
+  return list.filter(
+    (c) => c.id === line.id || !lines.some((l) => l.id === c.id),
+  );
 }
 
-// Options found by a later search are added without dropping or reordering the ones already known.
-export function withChoices(known: SaleChoice[], found: SaleChoice[]) {
-  const ids = new Set(known.map((c) => c.id));
-  const added: SaleChoice[] = [];
-  for (const c of found)
-    if (!ids.has(c.id)) {
-      ids.add(c.id);
-      added.push(c);
-    }
-  return added.length ? [...known, ...added] : known;
+// Only options still chosen on a line are remembered, so a register never accumulates old results.
+export function keepPicked(
+  picked: Record<string, SaleChoice>,
+  lines: SaleLine[],
+  chosen?: SaleChoice,
+) {
+  const next: Record<string, SaleChoice> = {};
+  for (const { id } of lines) {
+    const choice = chosen?.id === id ? chosen : picked[id];
+    if (choice) next[id] = choice;
+  }
+  return next;
 }
 
 export function searchNote(term: string, shown: number, hasMore: boolean) {
   if (!shown)
-    return `No sellable item matches “${term}”. Check the name or SKU.`;
-  return `Found ${shown} sellable ${shown === 1 ? "option" : "options"} for “${term}”.${
-    hasMore ? " More products match; narrow the search to see them." : ""
-  }`;
+    return term
+      ? `No sellable item matches “${term}”. Check the name or SKU, or clear the search.`
+      : "No sellable items are available. Published, priced options are needed to open a sale.";
+  const found = `Found ${shown} sellable ${shown === 1 ? "option" : "options"}${term ? ` for “${term}”` : ""}.`;
+  return hasMore
+    ? `${found} More products match; narrow the search to see them.`
+    : found;
 }

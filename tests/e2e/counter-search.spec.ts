@@ -97,16 +97,38 @@ test("a counter sale combines two separate SKU searches without leaving the regi
       page.getByRole("heading", { name: "Dashboard" }),
     ).toBeVisible();
 
-    // The first search leaves a single option, so a second line needs the in-register search.
-    await page.goto(`${erp}/pos?q=${skuA}`);
+    // An initial ?q= with no match still opens the register, which recovers without leaving the page.
+    const find = page.getByLabel("Find item by name or SKU");
     const lineOne = page.getByRole("group", {
       name: "Sale line 1",
       exact: true,
     });
+    const options = (line: typeof lineOne) =>
+      line.getByLabel("Product option").locator("option");
     const add = page.getByRole("button", { name: "Add sale line" });
+    await page.goto(`${erp}/pos?q=NO-MATCH-${key}`);
+    await expect(find).toHaveValue(`NO-MATCH-${key}`);
     await expect(
-      lineOne.getByLabel("Product option").locator("option"),
-    ).toHaveCount(2);
+      page.getByText(`No sellable item matches “NO-MATCH-${key}”.`),
+    ).toBeVisible();
+    await expect(options(lineOne)).toHaveCount(1);
+    await find.fill(skuA);
+    await find.press("Enter");
+    await expect(
+      page.getByText(`Found 1 sellable option for “${skuA}”.`),
+    ).toBeVisible();
+    await expect(options(lineOne)).toHaveCount(2);
+    await expect(page).toHaveURL(`${erp}/pos?q=NO-MATCH-${key}`);
+
+    // A one-option ?q= entry seeds the only search box; no second, navigating search is offered.
+    await page.goto(`${erp}/pos?q=${skuA}`);
+    await expect(find).toHaveValue(skuA);
+    await expect(page.getByLabel("Search full catalogue")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Find products" }),
+    ).toHaveCount(0);
+    await expect(page.locator('form[action="/pos"]')).toHaveCount(0);
+    await expect(options(lineOne)).toHaveCount(2);
     await expect(add).toBeDisabled();
     await page
       .getByLabel("Stock location")
@@ -125,18 +147,16 @@ test("a counter sale combines two separate SKU searches without leaving the regi
     await page.getByText("Apply a discount", { exact: true }).click();
     await page.getByLabel("Discount amount (KES)").fill("3.25");
     await page.getByLabel("Discount reason").fill("Synthetic counter search");
-    await page.getByLabel("Cash tender amount (KES)").fill("50.00");
+    const tender = page.getByLabel("Cash tender amount (KES)");
+    await tender.fill("50.00");
     await expect(amount(page, "Total due")).toHaveText("KES 97.25");
     await expect(amount(page, "Balance after tender")).toHaveText("KES 47.25");
     const confirm = page.getByLabel(/I confirm the selected stock/);
     await confirm.check();
 
-    // Enter on a ready sale must search, not record it.
-    const find = page.getByLabel("Find item by name or SKU");
-    await find.press("Enter");
-    await expect(
-      page.getByText("Enter a name or SKU to search the catalogue."),
-    ).toBeVisible();
+    // Enter in a field of a ready sale records nothing; Enter in the item search only searches.
+    await tender.press("Enter");
+    await lineOne.getByLabel("Quantity", { exact: true }).press("Enter");
     await find.fill(skuB);
     await find.press("Enter");
     await expect(
@@ -148,6 +168,7 @@ test("a counter sale combines two separate SKU searches without leaving the regi
       page.getByLabel("Stock location").locator("option:checked"),
     ).toHaveText("Demo shop");
     await expect(lineOne.getByLabel("Product option")).toHaveValue(variantA);
+    await expect(options(lineOne)).toHaveCount(3);
     await expect(lineOne.getByLabel("Quantity", { exact: true })).toHaveValue(
       "2",
     );
@@ -159,9 +180,7 @@ test("a counter sale combines two separate SKU searches without leaving the regi
     await expect(page.getByLabel("Discount reason")).toHaveValue(
       "Synthetic counter search",
     );
-    await expect(page.getByLabel("Cash tender amount (KES)")).toHaveValue(
-      "50.00",
-    );
+    await expect(tender).toHaveValue("50.00");
 
     await add.click();
     const lineTwo = page.getByRole("group", {
@@ -178,10 +197,22 @@ test("a counter sale combines two separate SKU searches without leaving the regi
     await expect(lineTwo).toContainText("KES 30.10");
     await expect(lineTwo).toContainText("5 available at this location");
 
-    // A later search that finds nothing keeps both chosen rows and the quote.
+    // Later searches replace the results, but each line keeps only its own chosen option.
     await find.fill(`NO-MATCH-${key}`);
     await find.press("Enter");
-    await expect(page.getByText(/No sellable item matches/)).toBeVisible();
+    await expect(
+      page.getByText(`No sellable item matches “NO-MATCH-${key}”.`),
+    ).toBeVisible();
+    for (const [line, variant] of [
+      [lineOne, variantA],
+      [lineTwo, variantB],
+    ] as const) {
+      await expect(line.getByLabel("Product option")).toHaveValue(variant);
+      await expect(options(line)).toHaveCount(2);
+    }
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(find).toHaveValue("");
+    await expect(page.getByText(/Found \d+ sellable options?\./)).toBeVisible();
     await expect(lineOne.getByLabel("Product option")).toHaveValue(variantA);
     await expect(lineTwo.getByLabel("Product option")).toHaveValue(variantB);
     await expect(amount(page, "Total due")).toHaveText("KES 127.35");

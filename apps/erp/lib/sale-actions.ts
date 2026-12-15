@@ -1,6 +1,10 @@
 "use server";
 import { redirect } from "next/navigation";
-import type { CounterBasket, CounterQuote } from "@hair/contracts";
+import type {
+  CounterBasket,
+  CounterQuote,
+  RetailProduct,
+} from "@hair/contracts";
 import type { Result } from "@hair/ui/forms";
 import {
   call,
@@ -11,29 +15,31 @@ import {
   StaffError,
   text,
   type List,
-  type Product,
 } from "./api";
-import { matchesTerm, sellableChoices, type SaleChoice } from "./sale-choices";
+import { saleChoices, type SaleSearch } from "./sale-choices";
 
-// Searches the whole catalogue for the register without navigating, so a basket in progress is kept.
-export async function searchSaleItems(
-  term: string,
-): Promise<{ items: SaleChoice[]; hasMore: boolean } | { error: string }> {
-  await requirePerm("sales.create");
-  await requirePerm("catalogue.read");
-  await requirePerm("inventory.read");
-  const q = String(term).trim().slice(0, 120);
-  if (!q) return { items: [], hasMore: false };
+// Finds register options without navigating, so a basket in progress is kept. An empty term returns the
+// first page, as when the register opens.
+export async function searchSaleItems(term: unknown): Promise<SaleSearch> {
+  const user = await requirePerm("sales.create");
+  if (!has(user, "catalogue.read") || !has(user, "inventory.read"))
+    redirect("/restricted");
+  const q = typeof term === "string" ? term.trim().slice(0, 120) : "";
+  const query = new URLSearchParams({ pageSize: "100", ...(q && { q }) });
   try {
-    const r = await call<List<Product>>(
-      `admin/products?${new URLSearchParams({ pageSize: "100", q })}`,
+    const r = await call<List<RetailProduct>>(
+      `store/products?${query}`,
+      "GET",
+      undefined,
+      false,
     );
     return {
-      items: sellableChoices(r.items).filter((c) => matchesTerm(c, q)),
-      hasMore: (r.total ?? r.items.length) > r.items.length,
+      term: q,
+      items: saleChoices(r.items),
+      hasMore: (r.total ?? 0) > r.items.length,
     };
   } catch (e) {
-    return { error: issue(e) };
+    return { term: q, error: issue(e) };
   }
 }
 
