@@ -20,6 +20,16 @@ export const branchAdminQuery = z.strictObject({
   offset: z.coerce.number().int().min(0).max(100000).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(100),
 });
+export const simulatedWhatsAppEnquiry = z.strictObject({
+  eventId: z.uuidv4().toLowerCase(),
+  phone: z.string().trim().min(1).max(35),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .refine((v) => !v.includes("\0")),
+});
 export const slug = z
   .string()
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)

@@ -17,6 +17,7 @@ import { Actor, bearer, Public, Requires } from "../auth/access";
 import type { Staff } from "./db-helpers";
 import { JobService } from "./jobs";
 import { RelationshipService } from "./relationships";
+import { WhatsAppIntakeController } from "./whatsapp-intake.controller";
 
 @Controller()
 class PublicServiceController {
@@ -413,6 +414,7 @@ class CommunicationsController {
     TradeController,
     BuyerTradeController,
     CommunicationsController,
+    WhatsAppIntakeController,
   ],
   providers: [JobService, RelationshipService],
   exports: [JobService, RelationshipService],

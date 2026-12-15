@@ -1,5 +1,14 @@
 export type { OfflineNoticeView } from "./notices";
 export type { BranchAuditEvent, BranchStaffMember } from "./administration";
+export interface SimulatedWhatsAppEnquiry {
+  eventId: string;
+  phone: string;
+  text: string;
+}
+export interface WhatsAppIntakeReceipt {
+  conversationId: string;
+  messageId: string;
+}
 export interface StaffPrincipal {
   id: string;
   email: string;
