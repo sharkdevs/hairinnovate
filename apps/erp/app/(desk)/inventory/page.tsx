@@ -1,47 +1,60 @@
 import { randomUUID } from "node:crypto";
 import { Empty, Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
-import { call, has, requirePerm, type List } from "@/lib/api";
+import type {
+  Balance,
+  GoodsReceipt,
+  Movement,
+  ReconciledBalance,
+} from "@hair/contracts/stockroom";
+import { has, requirePerm } from "@/lib/api";
 import { postStock } from "@/lib/stock-actions";
-import { SelectField, stockOptions } from "@/components/stock-fields";
+import { SelectField } from "@/components/stock-fields";
 import { ReceiptForm } from "@/components/receipt-form";
+import {
+  entryOptions,
+  ReceiptHistory,
+  StockFilters,
+  stockQuery,
+  type StockSearchParams,
+} from "@/components/stock-registers";
 
-type Movement = {
-  id: string;
-  sku: string;
-  locationId: string;
-  type: string;
-  quantityDelta: number;
-  reason: string;
-  createdAt: string;
-};
 export default async function Inventory({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: StockSearchParams;
 }) {
   const user = await requirePerm("inventory.read");
-  const raw = (await searchParams).q,
-    q = typeof raw === "string" ? raw.slice(0, 120) : "";
-  const [{ balances, locations, variants }, events, recon] = await Promise.all([
-    stockOptions(user, q),
-    call<List<Movement>>("admin/inventory/movements"),
-    call<List<{ matches: boolean; sku: string; locationId: string }>>(
-      "admin/inventory/reconciliation?limit=200",
+  const query = stockQuery("/inventory", await searchParams);
+  const [options, stock, events, recon, receipts] = await Promise.all([
+    entryOptions(user, query),
+    query.load<Balance>("balances", "admin/inventory"),
+    query.load<Movement>("movements", "admin/inventory/movements"),
+    query.load<ReconciledBalance>(
+      "reconciliation",
+      "admin/inventory/reconciliation",
     ),
+    query.load<GoodsReceipt>("receipts", "admin/inventory/receipts"),
   ]);
-  const loc = (id: string) => locations.find((l) => l.id === id)?.name ?? id;
-  const suppliers = has(user, "inventory.receive")
-    ? await call<List<{ id: string; name: string }>>(
-        "admin/inventory/receipt-suppliers",
-      )
-    : null;
+  const { locations, suppliers } = options;
+  const balances = stock.items;
+  const variants =
+    options.variants?.items ??
+    balances.map((b) => ({ id: b.variantId, name: b.sku }));
+  const mismatches = recon.items.filter((r) => !r.matches);
   return (
     <>
       <Heading eyebrow="Stockroom / Operations" title="Inventory">
         Available units exclude current reservations and unavailable stock.
       </Heading>
       <div className="stack">
+        <StockFilters query={query} options={options} />
+        <nav className="actions" aria-label="Stock registers">
+          <a href="#balances">Balances</a>
+          <a href="#movements">Movements</a>
+          <a href="#receipts">Receipts</a>
+          <a href="#reconciliation">Reconciliation</a>
+        </nav>
         {suppliers && (
           <ReceiptForm
             suppliers={suppliers.items}
@@ -50,13 +63,7 @@ export default async function Inventory({
             costs={has(user, "cost.read")}
           />
         )}
-        <form action="/inventory" className="row">
-          <Field label="Find a product for stock entry">
-            <input type="search" name="q" defaultValue={q} maxLength={120} />
-          </Field>
-          <button className="button secondary">Find product options</button>
-        </form>
-        <section className="panel stack">
+        <section className="panel stack" id="balances">
           <h2>Stock by location</h2>
           {balances.length ? (
             <div className="scroll-table">
@@ -79,7 +86,7 @@ export default async function Inventory({
                   {balances.map((b) => (
                     <tr key={b.variantId + b.locationId}>
                       <td>{b.sku}</td>
-                      <td>{loc(b.locationId)}</td>
+                      <td>{b.locationName}</td>
                       <td>{b.onHand}</td>
                       <td>{b.reserved}</td>
                       <td>{b.unavailable}</td>
@@ -91,9 +98,10 @@ export default async function Inventory({
             </div>
           ) : (
             <Empty title="No stock balances">
-              Balances appear when stock is recorded.
+              Check the filters or record stock for this location.
             </Empty>
           )}
+          {query.pager("balances", stock)}
         </section>
         {has(user, "inventory.adjust") && (
           <details className="panel">
@@ -138,7 +146,7 @@ export default async function Inventory({
             {balances.map((b) => (
               <details key={b.variantId + b.locationId}>
                 <summary>
-                  {b.sku} · {loc(b.locationId)} · {b.onHand} on hand
+                  {b.sku} · {b.locationName} · {b.onHand} on hand
                 </summary>
                 <ActionForm
                   action={postStock.bind(null, "count", randomUUID())}
@@ -201,7 +209,7 @@ export default async function Inventory({
             </ActionForm>
           </details>
         )}
-        <section className="panel stack">
+        <section className="panel stack" id="movements">
           <h2>Movement history</h2>
           {events.items.length ? (
             <div className="scroll-table">
@@ -210,8 +218,11 @@ export default async function Inventory({
                   <tr>
                     <th>SKU & location</th>
                     <th>Movement</th>
-                    <th>Change</th>
+                    <th>On hand change</th>
+                    <th>Unavailable change</th>
                     <th>Reason</th>
+                    <th>Source</th>
+                    <th>Actor</th>
                     <th>Time (Nairobi)</th>
                   </tr>
                 </thead>
@@ -219,11 +230,21 @@ export default async function Inventory({
                   {events.items.map((e) => (
                     <tr key={e.id}>
                       <td>
-                        {e.sku} · {loc(e.locationId)}
+                        {e.sku} · {e.locationName}
                       </td>
                       <td>{statusLabel(e.type)}</td>
                       <td>{e.quantityDelta}</td>
+                      <td>{e.unavailableDelta}</td>
                       <td>{e.reason}</td>
+                      <td>
+                        {statusLabel(e.referenceType)}
+                        {e.source && ` · ${e.source}`}
+                        <details>
+                          <summary>Reference</summary>
+                          {e.referenceId}
+                        </details>
+                      </td>
+                      <td>{e.actorName ?? "No staff actor"}</td>
                       <td>{localDate(e.createdAt)}</td>
                     </tr>
                   ))}
@@ -233,20 +254,54 @@ export default async function Inventory({
           ) : (
             <Empty title="No movements">Posted changes appear here.</Empty>
           )}
+          {query.pager("movements", events)}
         </section>
-        <section className="panel stack">
+        <ReceiptHistory query={query} receipts={receipts} />
+        <section className="panel stack" id="reconciliation">
           <h2>Ledger reconciliation</h2>
-          <p>
-            {recon.items.filter((x) => x.matches).length} of{" "}
-            {recon.items.length} checked balances match the ledger.
-          </p>
-          {recon.items
-            .filter((x) => !x.matches)
-            .map((x) => (
-              <p key={x.sku + x.locationId} className="notice error">
-                Review {x.sku} at {loc(x.locationId)}.
+          {recon.items.length ? (
+            <>
+              <p>
+                {recon.items.length - mismatches.length} of {recon.items.length}{" "}
+                match on this reconciliation page only. The SKU and location
+                filters apply; other pages are not included.
               </p>
-            ))}
+              {mismatches.map((x) => (
+                <div key={x.variantId + x.locationId} className="notice error">
+                  <strong>
+                    Review {x.sku} at {x.locationName}
+                  </strong>
+                  {x.missingBalance && (
+                    <p>Missing balance. No physical quantity is implied.</p>
+                  )}
+                  <p>
+                    On hand: {x.missingBalance ? "missing" : x.onHand} · Ledger:{" "}
+                    {x.ledgerOnHand}
+                  </p>
+                  <p>
+                    Reserved: {x.missingBalance ? "missing" : x.reserved} ·
+                    Active holds: {x.activeReserved}
+                  </p>
+                  <p>
+                    Unavailable: {x.missingBalance ? "missing" : x.unavailable}{" "}
+                    · Ledger: {x.ledgerUnavailable}
+                  </p>
+                </div>
+              ))}
+              <details>
+                <summary>Balances checked on this page</summary>
+                {recon.items.map((x) => (
+                  <p key={x.variantId + x.locationId}>
+                    {x.sku} · {x.locationName} ·{" "}
+                    {x.matches ? "Matches" : "Review"}
+                  </p>
+                ))}
+              </details>
+            </>
+          ) : (
+            <p>No matching balances, movements or holds on this page.</p>
+          )}
+          {query.pager("reconciliation", recon)}
         </section>
       </div>
     </>

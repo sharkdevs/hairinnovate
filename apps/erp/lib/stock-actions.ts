@@ -88,10 +88,12 @@ export async function postStock(
   } catch (e) {
     return { error: issue(e) };
   }
+  if (op === "supplier")
+    redirect(
+      `/procurement?supplier=${encodeURIComponent(get("name").slice(0, 120))}`,
+    );
   redirect(
-    op === "supplier" ||
-      op === "purchase" ||
-      (op === "receipt" && f.has("orderId"))
+    op === "purchase" || (op === "receipt" && f.has("orderId"))
       ? "/procurement"
       : "/inventory",
   );
