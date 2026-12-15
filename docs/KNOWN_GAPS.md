@@ -1,10 +1,34 @@
 # Release gates and unresolved decisions
 
-| Gate                        | Owner / required decision                                                                                        | Safe path meanwhile                                                 |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Data and branding           | Client: approved images, catalogue, prices, sellable units, opening counts, locations, migration sources         | Clearly synthetic fixtures; never publish them as client inventory  |
-| Payments and invoicing      | Finance: merchant eligibility, provider, callback verification, reconciliation, tax/invoice/refund rules         | Isolated test adapter; no capture, refund or tax claim              |
-| Delivery and services       | Operations: delivery zones/fees, pickup terms, custody, deposits, collector verification and returns disposition | Test scenarios only, no implied contractual promises                |
-| Wholesale and messaging     | Owner: approved trade terms, credit, opt-ins, Meta onboarding and templates                                      | Disabled credit/live messaging; manual attribution                  |
-| Production privacy/security | Responsible lead: MFA enrolment, retention, privacy notice, access/export policy, secrets and incident contact   | Restrict internal routes, synthetic non-production data             |
-| Release                     | Sponsor: staging/production infrastructure, RPO/RTO, offsite backups, restore drill, policy sign-off and UAT     | Run local/CI checks only; never equate them to production readiness |
+| Gate                        | Owner / required decision                                                                                        | Safe path meanwhile                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Data and branding           | Client: approved images, catalogue, prices, sellable units, opening counts, locations, migration sources         | Clearly synthetic fixtures; never publish them as client inventory         |
+| Payments and invoicing      | Finance: merchant eligibility, provider, callback verification, reconciliation, tax/invoice/refund rules         | Isolated test adapter; no capture, refund or tax claim                     |
+| Delivery and services       | Operations: delivery zones/fees, pickup terms, custody, deposits, collector verification and returns disposition | Test scenarios only, no implied contractual promises                       |
+| Wholesale and messaging     | Owner: approved trade terms, credit, opt-ins, Meta onboarding and templates                                      | Disabled credit/live messaging; manual attribution                         |
+| Production privacy/security | Responsible lead: MFA enrolment, retention, privacy notice, access/export policy, secrets and incident contact   | Restrict internal routes, synthetic non-production data                    |
+| Release                     | Sponsor: staging/production infrastructure, RPO/RTO, offsite backups, restore drill, policy sign-off and UAT     | Run local/CI checks only; never equate them to production readiness        |
+| Local pilot data store      | Owner: whether to move `hair_local` (WIN1252) to a UTF-8 cluster, and where protected backups may be kept        | Synthetic Latin-script text only; user-only local backups, never published |
+
+## Connected local pilot: release notes
+
+The pilot database is at migration 009 (see the [status log](IMPLEMENTATION_STATUS.md)). Since the 007 baseline, the integrated candidate adds, on synthetic data only:
+
+- **Shop:** review-bound checkout and delivery choice, campaign context on orders (008), a 1,000-unit bag limit with trade minimum guidance, stale-category recovery, recovery of a lost checkout confirmation that never places a second order, pilot-only notices before details are entered, and distinct pilot support and sign-in contacts.
+- **Staff:** worker expiry of unpaid holds, order status/deadline/charge filters, payment review with late-success exceptions, Nairobi-date sales and CSV, POS whole-catalogue search and a warning when a register sale may already be recorded, damaged-unit adjustment, stock transfers and counts, assisted CRM and trade terms, a manual WhatsApp inbox with product links, and custom specification revisions with re-approval.
+- **Database:** posted orders, receipts, payments, movements and job records are append-only, and amounts are checked (009).
+
+## Pilot approval checklist
+
+None of these is implied by a green run or the local preview:
+
+- [ ] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects
+- [ ] Business review of the preview journeys by the owner and a branch lead (UAT sign-off per scenario)
+- [ ] Approved catalogue, prices, images and opening stock counts (current records are synthetic)
+- [ ] Delivery zones and fees, pickup and return terms (none configured; tests pin a synthetic fee)
+- [ ] Payment provider, reconciliation and refund policy (only the isolated test adapter exists)
+- [ ] Trade terms and any credit policy (credit stays disabled)
+- [ ] Messaging opt-in wording and channel onboarding (no live WhatsApp, SMS or email)
+- [ ] Named staff accounts, roles and MFA enrolment; privacy notice and retention
+- [ ] Hosting, TLS, secrets, offsite backups, monitoring, RPO/RTO and a restore drill on the real environment
+- [ ] Decision on the pilot data store gate above
