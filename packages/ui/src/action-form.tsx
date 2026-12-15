@@ -35,10 +35,12 @@ export function ActionForm({
   action,
   children,
   className = "form",
+  afterReceipt,
 }: {
   action: FormAction;
   children: ReactNode;
   className?: string;
+  afterReceipt?: ReactNode;
 }) {
   const [state, dispatch] = useActionState(action, {});
   return (
@@ -72,7 +74,7 @@ export function ActionForm({
           ))}
         </dl>
       )}
-      {children}
+      {state.receipt && afterReceipt ? afterReceipt : children}
     </form>
   );
 }

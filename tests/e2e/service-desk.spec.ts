@@ -70,6 +70,9 @@ async function recordIntake(page: Page, label: string, verifiedPhone: string) {
     .getByRole("button", { name: "Create job and issue receipt" })
     .click();
   await expect(page.getByRole("status")).toContainText("Intake recorded");
+  await expect(
+    page.getByRole("button", { name: "Create job and issue receipt" }),
+  ).toHaveCount(0);
   const jobId = await page
     .getByText("Job ID", { exact: true })
     .locator("..")
@@ -107,6 +110,14 @@ test("an older service request beyond the first page is found, received and neve
     page.getByText("This request was already received"),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: /^JOB-/ })).toBeVisible();
+  await expect(page.getByText("Reveal private code")).toHaveCount(0);
+  await page.goto(`${erp}/services`);
+  const jobs = page.getByRole("search", { name: "Find job cards" });
+  await jobs
+    .getByLabel("Job number, item, customer name or phone")
+    .fill(`Synthetic ${tag} 00`);
+  await jobs.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByRole("link", { name: /^JOB-/ })).toHaveCount(1);
   await page.goto(`${erp}/services/intake?request=${randomUUID()}`);
   await expect(page.getByText("Request not available")).toBeVisible();
 });
@@ -170,7 +181,14 @@ test("service types can be priced, repriced, cleared and retired from the public
     .filter({ has: page.getByRole("heading", { name, exact: true }) });
   await expect(section).toContainText("KES 1,500");
   await page.goto(`${shop}/services`);
-  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  const offering = page.locator("aside").getByText(name, { exact: true });
+  await expect(offering).toBeVisible();
+  await expect(offering.locator("..")).toContainText("KES 1,500");
+  await expect(
+    page
+      .getByLabel("Service", { exact: true })
+      .getByRole("option", { name, exact: true }),
+  ).toHaveCount(1);
 
   await page.goto(`${erp}/services/types`);
   await section.getByText(`Edit ${name}`, { exact: true }).click();
@@ -232,6 +250,9 @@ test("a two-line quote keeps its entries on error and reaches the customer with 
     "Synthetic labour",
   );
   await expect(page.getByLabel("Price for line 2 (KES)")).toHaveValue("15.05");
+  await expect(page.getByLabel("Work scope")).toHaveValue(
+    "Synthetic edge repair with trim",
+  );
   await page.getByLabel("Agreed deposit (KES, optional)").fill("20");
   await page.getByRole("button", { name: "Issue quote", exact: true }).click();
   await expect(page.getByText("KES 135.45").first()).toBeVisible();

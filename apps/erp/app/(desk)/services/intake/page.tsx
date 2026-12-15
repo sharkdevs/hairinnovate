@@ -8,6 +8,7 @@ import type { Paged, RequestRow, Service } from "@/lib/jobs";
 import { SelectField } from "@/components/stock-fields";
 
 type Customer = { id: string; name: string; phone: string };
+const afterReceipt = <Link href="/services">Return to the service desk</Link>;
 const one = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.trim().slice(0, 80) ?? "";
 
@@ -128,7 +129,11 @@ async function RequestIntake({ id }: { id: string }) {
       </Unavailable>
     );
   return (
-    <ActionForm action={intake} className="panel form">
+    <ActionForm
+      action={intake}
+      className="panel form"
+      afterReceipt={afterReceipt}
+    >
       <IntakeFields>
         <input name="requestId" type="hidden" value={r.id} />
         <p className="callout">
@@ -251,7 +256,11 @@ async function WalkIn({
       </section>
       {!!matches.length &&
         (types.items.length ? (
-          <ActionForm action={intake} className="panel form">
+          <ActionForm
+            action={intake}
+            className="panel form"
+            afterReceipt={afterReceipt}
+          >
             <IntakeFields>
               <SelectField
                 label="Customer"

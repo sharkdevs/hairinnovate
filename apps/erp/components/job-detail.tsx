@@ -4,7 +4,7 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, requirePerm, seg, type List } from "@/lib/api";
 import type { Job } from "@/lib/jobs";
 import { updateJob } from "@/lib/service-actions";
-import { QuoteLines } from "./quote-lines";
+import { QuoteFields } from "./quote-lines";
 import { SelectField, stockOptions, type Option } from "./stock-fields";
 
 export async function JobDetail({
@@ -299,16 +299,7 @@ export async function JobDetail({
               <details className="panel">
                 <summary>Issue a quote revision</summary>
                 <ActionForm action={action("quotes")}>
-                  <Field label="Work scope">
-                    <textarea name="scope" maxLength={1500} required />
-                  </Field>
-                  <QuoteLines />
-                  <Field label="Agreed deposit (KES, optional)">
-                    <input type="number" name="deposit" min={0} step=".01" />
-                  </Field>
-                  <Field label="Proposed due time (Nairobi, optional)">
-                    <input type="datetime-local" name="due" />
-                  </Field>
+                  <QuoteFields />
                   <p className="muted">
                     Any change to price or scope needs a fresh approval. The
                     customer approves this revision using their receipt.

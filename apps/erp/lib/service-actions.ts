@@ -63,7 +63,8 @@ export async function intake(_: Result, f: FormData): Promise<Result> {
       jobNumber: string;
       accessToken: string;
     }>("admin/service-jobs", "POST", data);
-    revalidatePath("/services");
+    // Re-rendering a now-received request here would unmount its one-time
+    // receipt. The desk and subsequent visits already fetch with no-store.
     return {
       message:
         "Intake recorded. Give these receipt details to the customer in person; the private code is shown only here.",
