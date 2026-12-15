@@ -235,6 +235,39 @@ test("manager reconciles the Nairobi sales CSV with branch tenders without expor
       ]);
       csv.push(["KES", channel, sales.length, ...amounts, 0].join(","));
     }
+    // Keyboard users reach the populated results straight after the form and can bring every column into view.
+    const results = page.getByRole("region", { name: "Sales by channel" });
+    await page.getByRole("button", { name: "View report" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(results).toBeFocused();
+    expect(
+      await results.evaluate(
+        (el) =>
+          el.matches(":focus-visible") &&
+          getComputedStyle(el).outlineStyle !== "none" &&
+          parseFloat(getComputedStyle(el).outlineWidth) > 0,
+      ),
+      "visible focus on the report results",
+    ).toBe(true);
+    const lastColumn = results.getByRole("columnheader", { name: "Margin" });
+    if (test.info().project.name === "mobile") {
+      expect(
+        await results.evaluate((el) => el.scrollWidth - el.clientWidth),
+        "a phone shows the results in a horizontal scroller",
+      ).toBeGreaterThan(0);
+      await expect(lastColumn).not.toBeInViewport();
+    }
+    for (let presses = 0; presses < 60; presses++) {
+      if (
+        await results.evaluate(
+          (el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1,
+        )
+      )
+        break;
+      await page.keyboard.press("ArrowRight");
+    }
+    await expect(results).toBeFocused();
+    await expect(lastColumn).toBeInViewport({ ratio: 0.9 });
     const link = page.getByRole("link", {
       name: "Download sales CSV (no cost data)",
     });

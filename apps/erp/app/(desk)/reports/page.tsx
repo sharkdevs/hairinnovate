@@ -74,9 +74,15 @@ export default async function Reports({
                 ? `through ${q.to} (Nairobi, inclusive)`
                 : `until ${localDate(r.to)} (Nairobi, end exclusive)`}
             </p>
-            <h2>Sales by channel</h2>
+            <h2 id="sales-by-channel">Sales by channel</h2>
             {r.rows.length ? (
-              <div className="scroll-table">
+              // Focusable so keyboard users can scroll the wide table on narrow screens.
+              <div
+                className="scroll-table"
+                tabIndex={0}
+                role="region"
+                aria-labelledby="sales-by-channel"
+              >
                 <table>
                   <thead>
                     <tr>
