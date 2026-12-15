@@ -29,8 +29,11 @@ jobs:
       - run: corepack enable && pnpm install --frozen-lockfile
       - name: Configure disposable fixtures
         run: |
-          echo "SEED_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          echo "COMMERCE_TEST_CALLBACK_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          for name in SEED_PASSWORD COMMERCE_TEST_CALLBACK_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm verify
       - name: Require desktop and mobile browser outcomes

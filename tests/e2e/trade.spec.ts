@@ -4,6 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../../apps/api/src/auth/password";
 import { resolveOfflineIntent } from "../../scripts/offline-provider";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { takeStaffLoginSlot } from "./staff-login-window";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
   erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
@@ -60,6 +61,7 @@ test("approved wholesale order connects a manual conversation and reconciles int
   await page.goto(`${erp}/login`);
   await page.getByLabel("Email address").fill("manager@example.test");
   await page.getByLabel("Password", { exact: true }).fill(password);
+  await takeStaffLoginSlot();
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await page.goto(`${erp}/trade`);
@@ -164,6 +166,9 @@ test("approved wholesale order connects a manual conversation and reconciles int
   await page.getByRole("button", { name: "Open contact record" }).click();
   await page.getByLabel("Team member").selectOption({ label: "Demo admin" });
   await page.getByRole("button", { name: "Assign record" }).click();
+  await expect(
+    page.locator("section.panel > p").filter({ hasText: /^Demo admin$/ }),
+  ).toBeVisible();
   await page
     .getByLabel("New internal note")
     .fill(`Synthetic manual enquiry ${key}`);

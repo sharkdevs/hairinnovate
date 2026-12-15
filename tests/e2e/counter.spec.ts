@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { takeStaffLoginSlot } from "./staff-login-window";
 
 const erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
 const api = process.env.API_BASE_URL ?? "http://127.0.0.1:4100/api/v1";
@@ -19,6 +20,7 @@ async function signIn(
   await page.goto(`${erp}/login`);
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
+  await takeStaffLoginSlot();
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.locator(".staff-top .account")).toContainText(name);
@@ -33,6 +35,7 @@ async function authorized(
   role: string,
   password: string,
 ) {
+  await takeStaffLoginSlot();
   const login = await request.post(`${api}/auth/login`, {
     data: { email: `${role}@example.test`, password },
   });

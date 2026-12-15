@@ -4,6 +4,7 @@ import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { hashPassword } from "../../apps/api/src/auth/password";
 import { processOfflineNotice } from "../../apps/api/src/operations/notice-delivery";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { takeStaffLoginSlot } from "./staff-login-window";
 
 test("staff can withdraw consent before a service notice is recorded and inspect the suppressed outcome", async ({
   page,
@@ -40,6 +41,7 @@ test("staff can withdraw consent before a service notice is recorded and inspect
     await page.goto(`${erp}/login`);
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
+    await takeStaffLoginSlot();
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(
       page.getByRole("heading", { name: "Dashboard" }),

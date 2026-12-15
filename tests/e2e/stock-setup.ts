@@ -6,11 +6,16 @@ import {
   postMovement,
 } from "../../apps/api/src/inventory/ledger";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import type { FullConfig } from "@playwright/test";
+import { beginStaffLoginWindow } from "./staff-login-window";
 
 // Keep repeated browser runs independent of previously consumed units, without
 // resetting an order or rewriting a ledger balance. Never called by the dev seed.
-export default async function prepareBrowserStock() {
+export default async function prepareBrowserStock(config: FullConfig) {
   assertTestEnvironment(process.env);
+  if (config.workers !== 1)
+    throw new Error("Run shared database browser journeys with one worker.");
+  await beginStaffLoginWindow();
   const db = new PrismaClient();
   try {
     await db.$transaction(
