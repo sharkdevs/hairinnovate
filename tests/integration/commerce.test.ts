@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
+import { HttpException } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 import { roles } from "../../apps/api/src/auth/roles";
@@ -15,6 +16,11 @@ import {
   signTestCallback,
   type TestCallback,
 } from "../../apps/api/src/commerce/rules";
+import {
+  tenderAlreadyRecorded,
+  tenderFailure,
+  tenderNotRecorded,
+} from "../../apps/erp/lib/tender-outcome";
 
 const db = new PrismaClient();
 const service = new CommerceService(db);
@@ -657,12 +663,23 @@ test("POS scopes location, discount and customer; split collection retains a rec
   assert.equal(partial.paid, "85.50");
   assert.equal(partial.balance, "90.00");
   assert.equal(partial.paymentStatus, "PARTIALLY_PAID");
-  await assert.rejects(
-    service.tender(staff(), receipt.id, later, {
-      method: "CASH",
-      amount: "61.00",
-    }),
-    /Conflicting idempotency key/,
+  // The ERP's guidance depends on these exact API outcomes; a reworded rollback reason stays "unconfirmed".
+  const guidance = (attempt: Promise<unknown>) =>
+    attempt.then(
+      () => assert.fail("Expected the tender to be refused"),
+      (e: unknown) => {
+        assert.ok(e instanceof HttpException);
+        return tenderFailure(e.getStatus(), e.message);
+      },
+    );
+  assert.equal(
+    await guidance(
+      service.tender(staff(), receipt.id, later, {
+        method: "CASH",
+        amount: "61.00",
+      }),
+    ),
+    tenderAlreadyRecorded,
   );
   assert.deepEqual(
     await service.tender(staff(), receipt.id, later, part),
@@ -682,11 +699,14 @@ test("POS scopes location, discount and customer; split collection retains a rec
     balance: "90.00",
   });
 
-  await assert.rejects(
-    service.tender(staff(), receipt.id, randomUUID(), {
-      method: "CASH",
-      amount: "90.01",
-    }),
+  assert.equal(
+    await guidance(
+      service.tender(staff(), receipt.id, randomUUID(), {
+        method: "CASH",
+        amount: "90.01",
+      }),
+    ),
+    undefined,
   );
   const settled = await service.tender(staff(), receipt.id, randomUUID(), {
     method: "CASH",
@@ -699,16 +719,18 @@ test("POS scopes location, discount and customer; split collection retains a rec
     await service.tender(staff(), receipt.id, later, part),
     partial,
   );
-  await assert.rejects(
-    service.tender(staff(), receipt.id, later, {
-      method: "CASH",
-      amount: "90.00",
-    }),
-    /Conflicting idempotency key/,
+  assert.equal(
+    await guidance(
+      service.tender(staff(), receipt.id, later, {
+        method: "CASH",
+        amount: "90.00",
+      }),
+    ),
+    tenderAlreadyRecorded,
   );
-  await assert.rejects(
-    service.tender(staff(), receipt.id, randomUUID(), part),
-    /not awaiting a branch balance payment/,
+  assert.equal(
+    await guidance(service.tender(staff(), receipt.id, randomUUID(), part)),
+    tenderNotRecorded,
   );
   assert.deepEqual(await recorded(), {
     ...atSale,

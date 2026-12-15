@@ -256,7 +256,12 @@ export default async function OrderPage({
             has(u, "sales.create") && (
               <section className="panel stack">
                 <h2>Balance payment</h2>
-                <ActionForm action={action("", "tender")}>
+                {/* A recorded payment changes this key and remounts the form, so a recovered retry
+                    cannot keep its old error or ticked confirmation beside the new balance. */}
+                <ActionForm
+                  key={`${o.payments.length}:${o.paid}`}
+                  action={action("", "tender")}
+                >
                   <Field label="Additional cash tender">
                     <input
                       name="amount"

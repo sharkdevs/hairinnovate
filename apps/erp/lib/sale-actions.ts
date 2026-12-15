@@ -18,6 +18,7 @@ import {
 } from "./api";
 import { saleChoices, type SaleSearch } from "./sale-choices";
 import { saleFailure } from "./sale-outcome";
+import { tenderFailure } from "./tender-outcome";
 
 // Finds register options without navigating, so a basket in progress is kept. An empty term returns the
 // first page, as when the register opens.
@@ -195,30 +196,13 @@ export async function changeOrder(
   try {
     await call(path, method, data, true, key);
   } catch (e) {
-    if (op === "tender") return { error: tenderFailure(e) };
+    if (op === "tender") {
+      const failure = e instanceof StaffError ? e : new StaffError(503);
+      return {
+        error: tenderFailure(failure.status, failure.reason) ?? issue(failure),
+      };
+    }
     return { error: issue(e) };
   }
   redirect(`/orders/${seg(id)}`);
-}
-
-// This form's key is fixed until the order page reloads, and the API records a tender together with
-// that key (commerce `once`): an exact resubmission returns the recorded payment instead of adding
-// cash, and changed details are refused only after a payment from this form was recorded. Reloading
-// issues a new key, so an amount that still fits the balance would be recorded again.
-const reusedTenderKey = "Conflicting idempotency key";
-const tenderAlreadyRecorded =
-  "A payment was already recorded from this form, so this changed amount was not saved. This is not a failed payment: do not take or record more cash for it. Check this order's Payments, and View receipt → Since issue, for the recorded amount and the balance still due. To record a further payment, reload the order and use its new form.";
-const tenderUnconfirmed =
-  "The register could not confirm this payment. Do not take more cash or record it on another form. Keep this form open and, in a separate tab, check this order's Payments and View receipt → Since issue. Only if the payment is not there, enter the same amount here, confirm and choose Record payment again: a payment already recorded from this form then opens instead of being added twice.";
-const tenderNotRecorded =
-  "This payment was not recorded: the order cannot take it now, for example because it is already settled, a refund is under review or it changed at the same time. Reload the order and check its balance and Payments before recording cash.";
-
-function tenderFailure(e: unknown) {
-  const failure = e instanceof StaffError ? e : new StaffError(503);
-  if (failure.status === 409) {
-    if (failure.reason === reusedTenderKey) return tenderAlreadyRecorded;
-    // A stated order, refund-review or concurrency conflict rolled this attempt back.
-    return failure.reason ? tenderNotRecorded : tenderUnconfirmed;
-  }
-  return failure.status >= 500 ? tenderUnconfirmed : issue(failure);
 }

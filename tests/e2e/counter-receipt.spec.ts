@@ -220,7 +220,24 @@ test("cashier recovers an unconfirmed balance payment without taking cash twice,
       cash: 1,
     });
 
-    await page.reload();
+    // The recovered order shows a fresh form: no earlier error, nothing confirmed, the new balance.
+    const confirm = page.getByLabel("I confirm this test cash tender.");
+    await expect(form.getByRole("alert")).toHaveCount(0);
+    await expect(confirm).not.toBeChecked();
+    await expect(amount).toHaveValue("");
+    await expect(amount).toHaveAttribute("max", "47.00");
+    await amount.fill("47.00");
+    await page.getByRole("button", { name: "Record payment" }).click();
+    expect(
+      await confirm.evaluate(
+        (box) => (box as HTMLInputElement).validity.valueMissing,
+      ),
+    ).toBe(true);
+    await expect(
+      page.getByRole("button", { name: "Record payment" }),
+    ).toBeEnabled();
+    await expect(form.getByRole("alert")).toHaveCount(0);
+    expect((await recorded()).payments).toEqual(["CASH 20.25", "CASH 30.00"]);
     await record("47.00");
     await expect(page.getByText("Payment status").locator("..")).toContainText(
       "Succeeded",
