@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { assertTestEnvironment } from "./scripts/test-environment";
 if (existsSync(".env.test")) process.loadEnvFile(".env.test");
 assertTestEnvironment(process.env);
+const startupTimeout = process.env.CI ? 90_000 : 240_000;
 export default defineConfig({
   testDir: "./tests/e2e",
   globalSetup: "./tests/e2e/stock-setup.ts",
@@ -31,23 +32,23 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "node --import tsx apps/api/src/main.ts",
+      command: "node apps/api/dist/main.js",
       url: "http://127.0.0.1:4100/api/v1/health",
-      timeout: 90000,
+      timeout: startupTimeout,
     },
     {
       command:
         "node ../../node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100",
       cwd: "apps/storefront",
       url: "http://127.0.0.1:3100",
-      timeout: 90000,
+      timeout: startupTimeout,
     },
     {
       command:
         "node ../../node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3101",
       cwd: "apps/erp",
       url: "http://127.0.0.1:3101/login",
-      timeout: 90000,
+      timeout: startupTimeout,
     },
   ],
 });
