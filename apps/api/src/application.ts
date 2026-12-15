@@ -1,11 +1,9 @@
 import "reflect-metadata";
-import { randomUUID } from "node:crypto";
 import { Module } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import helmet from "helmet";
-import type { Request, Response, NextFunction } from "express";
 import { DatabaseModule } from "./db";
 import { StaffGuard } from "./auth/access";
 import { AuthController } from "./auth/auth.controller";
@@ -15,6 +13,7 @@ import { InventoryModule } from "./inventory/inventory.module";
 import { OperationsModule } from "./operations/operations.module";
 import { PlatformController } from "./platform.controller";
 import { ApiErrors } from "./errors";
+import { requestTelemetry } from "./request-telemetry";
 
 @Module({
   imports: [
@@ -43,11 +42,7 @@ export async function makeApp() {
     rawBody: true,
   });
   app.use(helmet());
-  app.use((_req: Request, res: Response, next: NextFunction) => {
-    res.set("X-Request-ID", randomUUID());
-    res.set("Cache-Control", "no-store");
-    next();
-  });
+  app.use(requestTelemetry);
   app.setGlobalPrefix("api/v1");
   app.useGlobalFilters(new ApiErrors());
   const spec = new DocumentBuilder()
