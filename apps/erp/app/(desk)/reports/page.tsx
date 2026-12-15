@@ -83,7 +83,7 @@ export default async function Reports({
                 role="region"
                 aria-labelledby="sales-by-channel"
               >
-                <table>
+                <table className="report-table">
                   <thead>
                     <tr>
                       {[

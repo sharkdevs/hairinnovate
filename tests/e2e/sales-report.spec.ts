@@ -11,6 +11,50 @@ const erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
 const from = "2024-02-28",
   to = "2024-02-29";
 const period = `from=${from}&to=${to}`;
+const salesColumns = [
+  "Channel",
+  "Orders",
+  "Gross",
+  "Paid",
+  "Refunded",
+  "Net sales",
+  "Collected",
+  "Balance",
+  "Exceptions",
+];
+
+// Rendered layout: every label, count, amount and fallback in the table occupies one line; only the labelled region scrolls.
+async function expectLegibleTable(
+  page: Page,
+  name: string,
+  columns: string[],
+  values: string[],
+) {
+  const region = page.getByRole("region", { name });
+  await expect(region.getByRole("columnheader")).toHaveText(columns);
+  const cells = await region.evaluate((el) =>
+    [...el.querySelectorAll("th, td")].map((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const tops = new Set(
+        [...range.getClientRects()].map((r) => Math.round(r.top)),
+      );
+      return [cell.textContent ?? "", tops.size] as [string, number];
+    }),
+  );
+  expect(cells.map(([text]) => text)).toEqual(expect.arrayContaining(values));
+  expect(cells, `each ${name} cell on a single line`).toEqual(
+    cells.map(([text]) => [text, 1]),
+  );
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+    "no page-wide horizontal scroll",
+  ).toBeLessThanOrEqual(0);
+}
 
 async function signIn(page: Page, email: string, password: string) {
   await page.goto(`${erp}/login`);
@@ -235,6 +279,12 @@ test("manager reconciles the Nairobi sales CSV with branch tenders without expor
       ]);
       csv.push(["KES", channel, sales.length, ...amounts, 0].join(","));
     }
+    await expectLegibleTable(
+      page,
+      "Sales by channel",
+      [...salesColumns, "Cost", "Margin"],
+      ["Pos", "Trade", "Not available"],
+    );
     // Keyboard users reach the populated results straight after the form and can bring every column into view.
     const results = page.getByRole("region", { name: "Sales by channel" });
     await page.getByRole("button", { name: "View report" }).focus();
@@ -280,6 +330,38 @@ test("manager reconciles the Nairobi sales CSV with branch tenders without expor
     // Exact header and rows exclude cost, margin, customer data and private references.
     expect(await text(await file.createReadStream())).toBe(
       csv.join("\r\n") + "\r\n",
+    );
+
+    // Without the restricted option the same labels stay legible and no cost columns appear.
+    await page.goto(`${erp}/reports?${period}`);
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+    await expectLegibleTable(page, "Sales by channel", salesColumns, [
+      "Pos",
+      "Trade",
+    ]);
+    // The branch's cash closing for the first business day uses the tender date, not the later refund approval.
+    await page.goto(`${erp}/reports/payments?date=${from}`);
+    const closing = page.getByRole("region", {
+      name: "Closing by method and currency",
+    });
+    await expect(
+      closing
+        .getByRole("row")
+        .filter({ has: page.getByRole("rowheader", { name: "Cash / KES" }) })
+        .getByRole("cell"),
+    ).toHaveText(["2", "KES 70.50", "0", "KES 0.00", "KES 70.50"]);
+    await expectLegibleTable(
+      page,
+      "Closing by method and currency",
+      [
+        "Method",
+        "Payments",
+        "Captured",
+        "Approved refunds",
+        "Refunded",
+        "Net collected",
+      ],
+      ["Cash / KES"],
     );
 
     const invalid = "from=2024-02-30&to=2024-03-05";

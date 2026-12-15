@@ -129,6 +129,10 @@
   padding: 1rem 1.25rem;
   border-inline-start: 0.2rem solid var(--gold);
 }
+/* Report labels, counts and fallbacks are short; keep them whole and let the focusable region scroll. */
+.report-table :is(th, td) {
+  white-space: nowrap;
+}
 @media (min-width: 54rem) {
   .login-wrap {
     grid-template-columns: 0.9fr 1.1fr;

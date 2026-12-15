@@ -110,7 +110,7 @@ export default async function Payments({
               role="region"
               aria-label="Closing by method and currency"
             >
-              <table>
+              <table className="report-table">
                 <thead>
                   <tr>
                     {[
