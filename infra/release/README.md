@@ -43,9 +43,29 @@ The smoke script requires a full local `sha256:` ID and uses a random Compose
 project, no published ports, only internal networks and an empty tmpfs
 PostgreSQL 16. Trust authentication is confined to that disposable network.
 It migrates, checks database-backed API health and request ID, empty catalogue,
-shop rendering and SVG, staff login page, anonymous dashboard rejection and a
-worker reservation scan. Exit tears down only that smoke project. Never use the
+shop rendering and SVG, staff login page and anonymous dashboard rejection.
+It then proves the packaged worker's real expiry effect (below). Exit tears
+down only that smoke project. Never use the
 smoke overlay with real data. This is not a checkout, settlement or UAT test.
+
+**Worker expiry evidence.** After migration the smoke adds one hidden synthetic
+product (unpublished, archived, inactive variant, five units) under the
+sentinel organisation, so the public catalogue stays empty. In every phase,
+while the worker is stopped, it inserts a fresh unpaid online order with a
+pending test payment and attempt and a two-unit hold that expired one minute
+earlier, in one transaction. A read-only scan of `StockReservation` must be
+observed in `pg_stat_user_tables` and still not count. The new worker must then,
+within 60 seconds, leave all of these:
+
+- order and payment `CANCELLED`, nothing captured or paid, attempt resolved;
+- history exactly `PENDING_PAYMENT>CANCELLED`, `PENDING>CANCELLED` and hold
+  `ACTIVE>EXPIRED`, plus one `OrderCancelled` and one
+  `StockReservationExpired` outbox event;
+- balance back to 5 on hand, 0 reserved, 0 unavailable and no inventory
+  movement, so no sale.
+
+Earlier phases' orders must still satisfy the same check. Table scans, worker
+heartbeat or a running container are not accepted as proof.
 
 **Rehearse application rollback.** CI builds the candidate and the verified
 same-repository revision `15ded4511c770e5be2dec2bb870ea5fde0fd0960` once
@@ -58,8 +78,9 @@ command above only checks that candidate. The paired run:
 2. Stops only the applications, applies the candidate migrations on that same
    database and checks the candidate applications.
 3. Restarts the previous applications **without migrating**. Each phase reports
-   the revision and image ID, checks all four running images, repeats the probes
-   and verifies the same database container and sentinel. The final applied
+   the revision and image ID, checks all four running images, repeats the probes,
+   expires its own fresh overdue hold through that phase's worker and verifies
+   the same database container and sentinel. The final applied
    Prisma migration IDs and checksums must still match the candidate's.
 
 An incompatible release fails the check. Do not reset the database or silently
@@ -166,13 +187,26 @@ servers or browser journeys.
 
 **Integrated baseline `15ded45`:** the [Linux image run](https://github.com/sharkdevs/hairinnovate/actions/runs/49539912320)
 built one image, applied six migrations, passed the shop and ERP probes and
-observed the worker sweep. The [platform run](https://github.com/sharkdevs/hairinnovate/actions/runs/49539912243)
+observed a worker reservation scan. That scan-only check is no longer accepted:
+the worker heartbeat added after it also reads `StockReservation`. The [platform run](https://github.com/sharkdevs/hairinnovate/actions/runs/49539912243)
 passed all five builds and 24 browser cases; the production audit reported no
 known vulnerabilities. Neither run exercised two images.
 
 **Paired rehearsal:** on a fresh local PostgreSQL 16.16 cluster, two Prisma
 deploys of the baseline retained the sentinel and all six migration IDs and
 checksums. A simulated Docker CLI verified the switch order and rejection of
-a stale worker image, missing sentinel and changed history. The actual paired
-Linux run is **pending integration**. No staging or production verification is
-claimed.
+a stale worker image, missing sentinel and changed history.
+
+**Expiry proof:** the fixture and assertion SQL were extracted unchanged from
+`smoke.sh` and run on a fresh embedded PostgreSQL 16 cluster with all six
+migrations applied directly. For the previous, candidate and rollback holds,
+the check returned false before the sweep. A read-only scan was observed
+(9→10, 12→13, 22→23) and still returned false. The compiled `sweepExpired` from
+`apps/api/dist/worker.js` made each check true and kept earlier ones true. Manual
+order cancellation without hold release returned false. Visible public products
+and inventory movements both stayed 0. Expiry code and schema are unchanged
+between `15ded45` and heartbeat `86ffe39`. Simulated Docker runs passed in
+order, failed at once when a scan was accepted and failed after the 60-second
+bound with a stale worker; each tore down the project. Docker and Next were not
+started locally. The paired Linux run with real images is **pending
+integration**. No staging or production verification is claimed.
