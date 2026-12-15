@@ -69,7 +69,10 @@ export default async function Reports({
         {r ? (
           <section className="panel stack">
             <p className="kicker">
-              {localDate(r.from)} to {localDate(r.to)} (Nairobi)
+              From {q.from || localDate(r.from)}{" "}
+              {q.to
+                ? `through ${q.to} (Nairobi, inclusive)`
+                : `until ${localDate(r.to)} (Nairobi, end exclusive)`}
             </p>
             <h2>Sales by channel</h2>
             {r.rows.length ? (
