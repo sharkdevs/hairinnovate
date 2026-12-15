@@ -619,25 +619,115 @@ test("POS scopes location, discount and customer; split collection retains a rec
   assert.equal(receipt.paymentStatus, "PARTIALLY_PAID");
   const stillDue = await service.detail(staff(), receipt.id);
   assert.ok(stillDue.receipt?.amountPaid.equals("25.50"));
+  const recorded = async () => {
+    const stock = await db.inventoryBalance.findUniqueOrThrow({
+      where: { variantId_locationId: { variantId: v.id, locationId } },
+    });
+    return {
+      payments: await db.payment.count({ where: { orderId: receipt.id } }),
+      cash: await db.auditEvent.count({
+        where: {
+          action: "POS_TENDER_RECORDED",
+          details: { path: ["orderId"], equals: receipt.id },
+        },
+      }),
+      movements: await db.inventoryMovement.count({
+        where: { variantId: v.id },
+      }),
+      stock: [stock.onHand, stock.reserved, stock.unavailable],
+    };
+  };
+  const atSale = await recorded();
+  assert.deepEqual(atSale, {
+    payments: 1,
+    cash: 1,
+    movements: 2,
+    stock: [1, 0, 0],
+  });
+
+  // A later balance payment is keyed by its form: resending it unchanged returns the recorded payment,
+  // and changed details under that key are refused because the payment was already recorded.
+  const later = randomUUID();
+  const part = { method: "CASH", amount: "60.00" };
+  const [partial, resent] = await Promise.all([
+    service.tender(staff(), receipt.id, later, part),
+    service.tender(staff(), receipt.id, later, part),
+  ]);
+  assert.deepEqual(resent, partial);
+  assert.equal(partial.paid, "85.50");
+  assert.equal(partial.balance, "90.00");
+  assert.equal(partial.paymentStatus, "PARTIALLY_PAID");
+  await assert.rejects(
+    service.tender(staff(), receipt.id, later, {
+      method: "CASH",
+      amount: "61.00",
+    }),
+    /Conflicting idempotency key/,
+  );
+  assert.deepEqual(
+    await service.tender(staff(), receipt.id, later, part),
+    partial,
+  );
+  assert.deepEqual(await recorded(), {
+    ...atSale,
+    payments: 2,
+    cash: 2,
+  });
+  const issued = await service.receipt(staff(), receipt.id);
+  assert.equal(issued.original.amountPaid, "25.50");
+  assert.equal(issued.original.balance, "150.00");
+  assert.deepEqual(issued.current, {
+    laterPayments: "60.00",
+    refunded: "0.00",
+    balance: "90.00",
+  });
+
   await assert.rejects(
     service.tender(staff(), receipt.id, randomUUID(), {
       method: "CASH",
-      amount: "150.01",
+      amount: "90.01",
     }),
   );
   const settled = await service.tender(staff(), receipt.id, randomUUID(), {
     method: "CASH",
-    amount: "150.00",
+    amount: "90.00",
   });
   assert.equal(settled.balance, "0.00");
   assert.equal(settled.status, "COMPLETED");
+  // After completion the earlier form still replays its own payment and records nothing new.
+  assert.deepEqual(
+    await service.tender(staff(), receipt.id, later, part),
+    partial,
+  );
+  await assert.rejects(
+    service.tender(staff(), receipt.id, later, {
+      method: "CASH",
+      amount: "90.00",
+    }),
+    /Conflicting idempotency key/,
+  );
+  await assert.rejects(
+    service.tender(staff(), receipt.id, randomUUID(), part),
+    /not awaiting a branch balance payment/,
+  );
+  assert.deepEqual(await recorded(), {
+    ...atSale,
+    payments: 3,
+    cash: 3,
+  });
+  const closed = await service.receipt(staff(), receipt.id);
+  assert.deepEqual(closed.original, issued.original);
+  assert.deepEqual(closed.current, {
+    laterPayments: "150.00",
+    refunded: "0.00",
+    balance: "0.00",
+  });
   assert.equal(
     await db.inventoryMovement.count({
       where: { variantId: v.id, type: "SALE" },
     }),
     1,
   );
-  assert.equal(await db.payment.count({ where: { orderId: receipt.id } }), 2);
 });
 
 test("refund approval independently authorizes, caps money and units, quarantines once and reconciles reports", async () => {
