@@ -231,6 +231,14 @@ export class CommerceController {
     return this.commerce.detail(a, id);
   }
 
+  @Requires("orders.read")
+  @ApiBearerAuth()
+  @Get("admin/orders/:id/receipt")
+  @PrivateResponse()
+  receipt(@Actor() a: Staff, @Param("id") id: string) {
+    return this.commerce.receipt(a, id);
+  }
+
   @Requires("orders.manage")
   @ApiBearerAuth()
   @Patch("admin/orders/:id/status")

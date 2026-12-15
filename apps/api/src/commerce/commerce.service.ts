@@ -1,3 +1,4 @@
+import type { CounterReceipt } from "@hair/contracts/counter";
 import { Inject, Injectable } from "@nestjs/common";
 import { type PrismaClient } from "@prisma/client";
 import { Db } from "../db";
@@ -240,6 +241,77 @@ export class CommerceService {
         refunds: p.refunds,
       })),
     };
+  }
+  receipt(actor: Staff, id: string): Promise<CounterReceipt> {
+    const branchId = requireStaff(actor, "orders.read");
+    const orderId = dto.read(dto.uuid, id);
+    return commerceTx(
+      this.db,
+      async (tx) => {
+        const receipt = await tx.saleReceipt.findFirst({
+          where: { orderId, order: { branchId } },
+          select: {
+            receiptNumber: true,
+            issuedAt: true,
+            currency: true,
+            amountPaid: true,
+            balance: true,
+            order: {
+              select: {
+                orderNumber: true,
+                subtotal: true,
+                discountTotal: true,
+                total: true,
+                paid: true,
+                refunded: true,
+                items: {
+                  orderBy: { sku: "asc" },
+                  select: {
+                    sku: true,
+                    selection: true,
+                    quantity: true,
+                    unitPrice: true,
+                    lineTotal: true,
+                  },
+                },
+              },
+            },
+          },
+        });
+        if (!receipt) throw missing();
+        const { order } = receipt;
+        return {
+          original: {
+            receiptNumber: receipt.receiptNumber,
+            orderNumber: order.orderNumber,
+            issuedAt: receipt.issuedAt.toISOString(),
+            currency: receipt.currency,
+            items: order.items.map((item) => {
+              const selection = purchasedSelection(item.selection);
+              return {
+                name: selection?.name ?? null,
+                attributes: selection?.attributes ?? {},
+                sku: item.sku,
+                quantity: item.quantity,
+                unitPrice: fixed(item.unitPrice),
+                lineTotal: fixed(item.lineTotal),
+              };
+            }),
+            subtotal: fixed(order.subtotal),
+            discount: fixed(order.discountTotal),
+            total: fixed(order.total),
+            amountPaid: fixed(receipt.amountPaid),
+            balance: fixed(receipt.balance),
+          },
+          current: {
+            laterPayments: fixed(order.paid.minus(receipt.amountPaid)),
+            refunded: fixed(order.refunded),
+            balance: fixed(order.total.minus(order.paid)),
+          },
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
   }
   advance(actor: Staff, id: string, key: string | undefined, body: unknown) {
     requireStaff(actor, "orders.manage");

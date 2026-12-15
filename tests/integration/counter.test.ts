@@ -12,9 +12,14 @@ let manager: string, cashier: string, inventory: string, otherCashier: string;
 let branchId: string, locationId: string, emptyId: string, outsideId: string;
 let customerId: string, variantId: string, sku: string;
 
-function request(path: string, token: string, data?: unknown) {
+function request(
+  path: string,
+  token: string,
+  data?: unknown,
+  method = data === undefined ? "GET" : "POST",
+) {
   return fetch(`${base}/${path}`, {
-    method: data === undefined ? "GET" : "POST",
+    method,
     headers: {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
@@ -268,5 +273,138 @@ test("cashier finds a posted sale by either exact reference without finding anot
     (await (await request("admin/orders?reference=RCT-%25", cashier)).json())
       .items,
     [],
+  );
+});
+
+test("counter reprints preserve the purchase and original tender through settlement and an approved refund", async () => {
+  const key = randomUUID();
+  const item = await db.productVariant.create({
+    data: {
+      sku: `RCT-${key}`,
+      price: "50.25",
+      attributes: { Texture: "Curly" },
+      product: {
+        create: {
+          name: "Synthetic receipt item",
+          description: "Disposable fixture",
+          slug: `receipt-${key}`,
+          published: true,
+          category: { create: { name: "Receipt", slug: `receipt-${key}` } },
+        },
+      },
+    },
+  });
+  await db.$transaction((tx) =>
+    postMovement(tx, {
+      locationId,
+      variantId: item.id,
+      quantityDelta: 2,
+      type: "OPENING",
+      reason: "Synthetic opening",
+      referenceId: key,
+    }),
+  );
+  const sale = await request("pos/sales", manager, {
+    locationId,
+    customerId,
+    items: [{ variantId: item.id, quantity: 2 }],
+    discount: { amount: "3.25", reason: "Internal approval" },
+    tender: { amount: "20.25", method: "CASH" },
+  });
+  assert.equal(sale.status, 201);
+  const { id, orderNumber, receiptNumber, paymentId } = await sale.json();
+  const route = `admin/orders/${id}/receipt`;
+  const read = async () => {
+    const r = await request(route, cashier);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("cache-control")!, /no-store/);
+    return r.json();
+  };
+  const { issuedAt } = await db.saleReceipt.findUniqueOrThrow({
+    where: { orderId: id },
+  });
+  const original = {
+    receiptNumber,
+    orderNumber,
+    issuedAt: issuedAt.toISOString(),
+    currency: "KES",
+    subtotal: "100.50",
+    discount: "3.25",
+    total: "97.25",
+    amountPaid: "20.25",
+    balance: "77.00",
+    items: [
+      {
+        name: "Synthetic receipt item",
+        attributes: { Texture: "Curly" },
+        sku: item.sku,
+        quantity: 2,
+        unitPrice: "50.25",
+        lineTotal: "100.50",
+      },
+    ],
+  };
+  assert.deepEqual(await read(), {
+    original,
+    current: { laterPayments: "0.00", refunded: "0.00", balance: "77.00" },
+  });
+  assert.equal((await request(route, inventory)).status, 403);
+  assert.equal((await request(route, otherCashier)).status, 404);
+  const web = await db.order.create({
+    data: {
+      orderNumber: `HI-${key.replaceAll("-", "").slice(0, 24)}`,
+      branchId,
+      locationId,
+      channel: "ONLINE",
+      status: "PENDING_PAYMENT",
+      currency: "KES",
+      subtotal: "10",
+      total: "10",
+    },
+  });
+  assert.equal(
+    (await request(`admin/orders/${web.id}/receipt`, cashier)).status,
+    404,
+  );
+  await db.productVariant.update({
+    where: { id: item.id },
+    data: {
+      sku: `NEW-${key}`,
+      price: "200.00",
+      attributes: { Texture: "Straight" },
+      product: { update: { name: "New description" } },
+    },
+  });
+  const paid = await request(`pos/sales/${id}/tenders`, cashier, {
+    method: "CASH",
+    amount: "77.00",
+  });
+  assert.equal(paid.status, 201);
+  const refund = await request(`admin/payments/${paymentId}/refunds`, manager, {
+    amount: "5.25",
+    reason: "Internal review",
+  });
+  assert.equal(refund.status, 201);
+  assert.deepEqual(await read(), {
+    original,
+    current: { laterPayments: "77.00", refunded: "0.00", balance: "0.00" },
+  });
+  const decision = await request(
+    `admin/refunds/${(await refund.json()).id}`,
+    await login("admin@example.test"),
+    { decision: "APPROVED", reason: "Internal decision" },
+    "PATCH",
+  );
+  assert.equal(decision.status, 200);
+  assert.deepEqual(await read(), {
+    original,
+    current: { laterPayments: "77.00", refunded: "5.25", balance: "0.00" },
+  });
+  assert.equal(await db.payment.count({ where: { orderId: id } }), 2);
+  assert.equal(
+    await db.inventoryMovement.count({
+      where: { variantId: item.id, type: "SALE" },
+    }),
+    1,
   );
 });

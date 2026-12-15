@@ -26,3 +26,29 @@ export interface CounterQuote {
   issue: string | null;
   pricingKey: string;
 }
+export interface CounterReceipt {
+  original: {
+    receiptNumber: string;
+    orderNumber: string;
+    issuedAt: string;
+    currency: string;
+    items: {
+      name: string | null;
+      attributes: Record<string, string>;
+      sku: string;
+      quantity: number;
+      unitPrice: string;
+      lineTotal: string;
+    }[];
+    subtotal: string;
+    discount: string;
+    total: string;
+    amountPaid: string;
+    balance: string;
+  };
+  current: {
+    laterPayments: string;
+    refunded: string;
+    balance: string;
+  };
+}

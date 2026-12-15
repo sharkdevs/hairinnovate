@@ -1,0 +1,41 @@
+.receipt-page {
+  max-width: 65rem;
+  overflow-wrap: anywhere;
+}
+.receipt-page .actions {
+  justify-content: space-between;
+}
+.original-receipt h1 {
+  margin-block: 0.5rem 1rem;
+}
+@media print {
+  .receipt-page .actions,
+  .receipt-page section {
+    display: none;
+  }
+  body:has(.receipt-page) > .skip,
+  body:has(.receipt-page) > next-route-announcer {
+    display: none;
+  }
+  .receipt-page,
+  .receipt-page .split,
+  .original-receipt {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: white;
+    color: black;
+  }
+  .original-receipt h1 {
+    font-size: 1.5rem;
+  }
+  .original-receipt header,
+  .original-receipt li,
+  .original-receipt dl {
+    break-inside: avoid;
+  }
+  .original-receipt header {
+    margin-bottom: 1rem;
+  }
+}

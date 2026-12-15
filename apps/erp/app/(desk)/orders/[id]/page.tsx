@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Link from "next/link";
 import { Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm, seg } from "@/lib/api";
@@ -45,6 +46,15 @@ export default async function OrderPage({
         <div className="stack">
           <section className="panel stack">
             <h2>Order summary</h2>
+            {o.receipt && (
+              <Link
+                className="button secondary"
+                href={`/receipts/${seg(id)}`}
+                prefetch={false}
+              >
+                View receipt
+              </Link>
+            )}
             <dl className="summary">
               {Object.entries({
                 Total: o.total,
