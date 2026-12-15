@@ -41,6 +41,13 @@ export async function saveProduct(
     categoryId = text(f, "categoryId", 100);
   if (!name || !slug || !categoryId)
     return { error: "Product name, slug and category are required." };
+  if (
+    f.has("published") &&
+    description.toLowerCase().includes("unverified research draft")
+  )
+    return {
+      error: "Replace the research draft description before publishing.",
+    };
   const variants = [],
     media = [];
   const rows = f.getAll("variantRow"),
@@ -85,6 +92,15 @@ export async function saveProduct(
       return {
         error:
           "Each variant needs a non-negative decimal price and a three-letter currency.",
+      };
+    if (
+      prices &&
+      f.has("published") &&
+      f.has(`active-${row}`) &&
+      Number(price) <= 0
+    )
+      return {
+        error: "Set a positive price for each active option before publishing.",
       };
     variants.push({
       ...(variantId ? { id: variantId } : {}),

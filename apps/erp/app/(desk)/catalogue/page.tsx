@@ -34,6 +34,11 @@ export default async function Catalogue({
           <Link className="button secondary" href="/catalogue/categories">
             Categories
           </Link>
+          {has(user, "catalogue.manage") && (
+            <Link className="button secondary" href="/catalogue/research">
+              Research review
+            </Link>
+          )}
         </div>
         <form className="row" action="/catalogue">
           <Field label="Search catalogue">

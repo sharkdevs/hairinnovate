@@ -34,6 +34,17 @@ export default async function ProductPage({
       </Heading>
       {cats ? (
         <div className="stack">
+          {product.slug.startsWith("review-") && (
+            <p className="notice">
+              Before publishing, confirm the name and category, replace the
+              review slug and draft description, and use only approved images,
+              SKUs and prices. Stock is recorded separately.
+            </p>
+          )}
+          <p className="muted">
+            To publish, keep at least one option active and set a positive KES
+            price for every active option.
+          </p>
           <ProductEditor
             product={product}
             categories={cats.items}
