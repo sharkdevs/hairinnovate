@@ -71,11 +71,16 @@ async function quotedJob(staff: Page, label: string) {
   return { jobNumber, jobId, code, line: `1 × Labour ${label}` };
 }
 
-async function lookup(page: Page, reference: string, code: string) {
-  await page.goto(`${shop}/services/status`);
+async function submitLookup(page: Page, reference: string, code: string) {
   await page.getByLabel("Job number or job ID from receipt").fill(reference);
   await page.getByLabel("Private service code").fill(code);
   await page.getByRole("button", { name: "Open job card" }).click();
+}
+
+// Only for a device with no job open: the status page shows the lookup form only then.
+async function lookup(page: Page, reference: string, code: string) {
+  await page.goto(`${shop}/services/status`);
+  await submitLookup(page, reference, code);
 }
 
 async function decide(page: Page) {
@@ -109,10 +114,20 @@ test("a job card left open in another tab can't decide or close the job that rep
     await lookup(first, a.jobNumber.toLowerCase(), a.code);
     await expect(first.getByText(a.jobNumber, { exact: true })).toBeVisible();
     await expect(first.getByText(a.line)).toBeVisible();
-    // A second tab on the same device opens a different job from an earlier receipt's job ID.
+    // A second tab on the same device shares the open job, so it shows card A. The shopper closes A
+    // there and opens a different job from an earlier receipt's job ID; the first tab still shows A.
     const second = await shopper.context.newPage();
-    await lookup(second, b.jobId, b.code);
+    await second.goto(`${shop}/services/status`);
+    await expect(second.getByText(a.jobNumber, { exact: true })).toBeVisible();
+    await second
+      .getByRole("button", { name: "Close job on this device" })
+      .click();
+    await expect(
+      second.getByLabel("Job number or job ID from receipt"),
+    ).toBeVisible();
+    await submitLookup(second, b.jobId, b.code);
     await expect(second.getByText(b.jobNumber, { exact: true })).toBeVisible();
+    await expect(first.getByText(a.jobNumber, { exact: true })).toBeVisible();
 
     // The first tab still shows job A; neither of its buttons may act on job B.
     await decide(first);
