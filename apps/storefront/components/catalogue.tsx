@@ -2,6 +2,7 @@ import { Empty } from "@hair/ui";
 import { mediaForTexture } from "@hair/shared";
 import Link from "next/link";
 import type { Product } from "@/lib/api";
+import { catalogueCard } from "@/lib/catalogue-selection";
 import { Plate } from "./product-plate";
 import { Icon } from "./studio-icons";
 import { productTexture } from "./texture-studies";
@@ -12,10 +13,6 @@ export function demoProduct(product: Product) {
     product.slug.startsWith("sample-") &&
     product.variants.some((v) => v.sku.startsWith("SYN-"))
   );
-}
-
-export function detailHref(product: Product, texture?: string) {
-  return `/shop/${encodeURIComponent(product.slug)}${texture ? `?${new URLSearchParams({ texture })}` : ""}`;
 }
 
 function options(product: Product, texture?: string) {
@@ -72,9 +69,11 @@ export function ProductPrice({
 export function ProductList({
   items,
   texture,
+  search,
 }: {
   items: Product[];
   texture?: string;
+  search?: string;
 }) {
   if (!items.length)
     return (
@@ -84,13 +83,15 @@ export function ProductList({
     );
   return (
     <div className="product-grid">
-      {items.map((product, index) => {
+      {items.map((item, index) => {
+        const { product, href, exact } = catalogueCard(item, texture, search);
         const name = productTexture(product, texture);
         return (
           <Link
             key={product.id}
             className="product-link"
-            href={detailHref(product, texture)}
+            href={href}
+            prefetch={exact ? false : undefined}
           >
             <div className="product-frame">
               <Plate
@@ -113,6 +114,7 @@ export function ProductList({
               )}
             </p>
             <h3>{product.name}</h3>
+            {exact && <p>SKU: {exact.sku}</p>}
             <div className="card-meta">
               <strong>
                 <ProductPrice product={product} texture={texture} />

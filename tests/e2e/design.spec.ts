@@ -152,7 +152,7 @@ test("customer links explain showrooms, fulfilment and pilot limits", async ({
   ).toBeVisible();
 });
 
-test("copying an exact option opens it on another device and never substitutes after a catalogue edit", async ({
+test("exact SKU search and sharing preserve the option through the bag and never substitute after a catalogue edit", async ({
   page,
   browser,
 }) => {
@@ -202,6 +202,11 @@ test("copying an exact option opens it on another device and never substitutes a
                   price: "30.00",
                 },
                 {
+                  sku: `SYN-A2-${key}`,
+                  attributes: { Texture: "Curly", Length: "12 in" },
+                  price: "35.00",
+                },
+                {
                   sku: `SYN-B-${key}`,
                   attributes: { Texture: "Curly", Length: "18 in" },
                   price: "48.50",
@@ -249,10 +254,10 @@ test("copying an exact option opens it on another device and never substitutes a
     await expect(
       page.getByRole("radio", { name: /Texture: Straight/ }),
     ).toBeChecked();
-    await page.getByRole("radio", { name: /Texture: Curly/ }).check();
+    await page.getByRole("radio", { name: new RegExp(variant.sku) }).check();
     const checkCurly = async (viewer: Page) => {
       await expect(
-        viewer.getByRole("radio", { name: /Texture: Curly/ }),
+        viewer.getByRole("radio", { name: new RegExp(variant.sku) }),
       ).toBeChecked();
       await expect(
         viewer.getByRole("img", { name: /texture illustration.*Curly/i }),
@@ -287,6 +292,19 @@ test("copying an exact option opens it on another device and never substitutes a
     ])
       expect(writes[1]).toContain(text);
     expect(writes[1]).not.toMatch(/fixture-referrer|fixture-fragment|wa\.me/);
+    await page.goto(`${shop}/shop?q=${variant.sku}&texture=Curly`);
+    const card = page.getByRole("link").filter({
+      has: page.getByRole("heading", { name, exact: true }),
+    });
+    await expect(card).toContainText(`SKU: ${variant.sku}`);
+    await expect(card).toContainText("KSh 48.50");
+    await card.click();
+    await expect(page).toHaveURL(href);
+    await checkCurly(page);
+    await page.getByRole("button", { name: "Add to bag" }).click();
+    const line = page.getByRole("article").filter({ hasText: variant.sku });
+    await expect(line).toContainText("Length: 18 in");
+    await expect(line).toContainText("KSh 48.50 each");
     await recipient.goto(href);
     await checkCurly(recipient);
     await db.productVariant.update({

@@ -86,7 +86,11 @@ export default async function Shop({
             </Link>
           )}
         </div>
-        <ProductList items={products.items} texture={texture || undefined} />
+        <ProductList
+          items={products.items}
+          texture={texture || undefined}
+          search={q}
+        />
       </section>
       <nav className="actions mt-6" aria-label="Product pages">
         {page > 1 && (

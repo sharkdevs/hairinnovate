@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { withRevision } from "@/lib/catalogue-selection";
 import { notFound } from "next/navigation";
 import { api, segment, ShopError, type Product } from "@/lib/api";
 import { demoProduct } from "@/components/catalogue";
@@ -19,22 +19,7 @@ export default async function ProductDetail({
       throw e;
     },
   );
-  const variants = product.variants.map((v) => ({
-    ...v,
-    // Detect catalogue edits without embedding a stale price or description in a shared URL.
-    revision: createHash("sha256")
-      .update(
-        JSON.stringify([
-          product.name,
-          v.sku,
-          Object.entries(v.attributes).sort(([a], [b]) => a.localeCompare(b)),
-          v.price,
-          v.currency,
-        ]),
-      )
-      .digest("hex")
-      .slice(0, 16),
-  }));
+  const variants = product.variants.map((v) => withRevision(product.name, v));
   const initial = initialChoice(variants, await searchParams);
   return (
     <ProductOptions

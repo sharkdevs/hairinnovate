@@ -1,6 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
+  catalogueCard,
+  withRevision,
+} from "../../apps/storefront/lib/catalogue-selection";
+import {
   initialChoice,
   shareText,
 } from "../../apps/storefront/lib/variant-sharing";
@@ -21,6 +25,52 @@ const second = {
   revision: "b",
   attributes: { Texture: "Curly", Length: "18 in" },
 };
+test("exact SKU cards carry the displayed option to detail, even with a cheaper option of the same texture", () => {
+  const variants = [
+    {
+      ...first,
+      sku: "SYN-B-SHORT",
+      attributes: { Texture: "Curly", Length: "10 in" },
+    },
+    { ...second, price: "48.50" },
+  ];
+  const product = {
+    id: "piece",
+    slug: "studio-piece",
+    name: "Studio piece",
+    description: "",
+    category: { id: "cat", name: "Wigs", slug: "wigs" },
+    media: [],
+    variants,
+  };
+  const card = catalogueCard(product, "Curly", " syn-b ");
+  assert.deepEqual(card.product.variants, [variants[1]]);
+  const url = new URL(card.href, "https://example.test");
+  const query = Object.fromEntries(url.searchParams);
+  const options = variants.map((v) => withRevision(product.name, v));
+  assert.equal(
+    shareText(url.origin, product.slug, product.name, options[1]!).link,
+    url.href,
+  );
+  assert.deepEqual(initialChoice(options, query), {
+    id: second.id,
+    notice: "",
+  });
+  const repriced = withRevision(product.name, {
+    ...variants[1]!,
+    price: "60.00",
+  });
+  assert.equal(initialChoice([options[0]!, repriced], query).id, undefined);
+  assert.match(
+    initialChoice([options[0]!], query).notice,
+    /no longer available/i,
+  );
+  assert.equal(
+    catalogueCard(product, "Curly", "studio").href,
+    "/shop/studio-piece?texture=Curly",
+  );
+  assert.equal(catalogueCard(product).href, "/shop/studio-piece");
+});
 test("shared variant wins over texture suggestions; missing, changed and sold-out selections never select a substitute", () => {
   const options = [first, second];
   assert.equal(

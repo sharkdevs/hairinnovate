@@ -45,20 +45,20 @@ export function initialChoice(options: ShareOption[], query: SelectionQuery) {
   };
 }
 
+export function optionHref(slug: string, option: ShareOption) {
+  return `/shop/${encodeURIComponent(slug)}?${new URLSearchParams({
+    variant: option.id,
+    v: option.revision,
+  })}`;
+}
+
 export function shareText(
   origin: string,
   slug: string,
   name: string,
   option: ShareOption,
 ) {
-  const url = new URL(
-    `/shop/${encodeURIComponent(slug)}`,
-    new URL(origin).origin,
-  );
-  url.search = new URLSearchParams({
-    variant: option.id,
-    v: option.revision,
-  }).toString();
+  const url = new URL(optionHref(slug, option), new URL(origin).origin);
   const description = describeOptions(option.attributes);
   const link = url.href;
   return {

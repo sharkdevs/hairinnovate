@@ -1,12 +1,8 @@
 import Link from "next/link";
 import { mediaForTexture } from "@hair/shared";
 import type { Product } from "@/lib/api";
-import {
-  demoProduct,
-  detailHref,
-  ProductPrice,
-  ProductStock,
-} from "./catalogue";
+import { demoProduct, ProductPrice, ProductStock } from "./catalogue";
+import { detailHref } from "@/lib/catalogue-selection";
 import { Plate } from "./product-plate";
 import { Icon } from "./studio-icons";
 import {
