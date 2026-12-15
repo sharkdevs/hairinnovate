@@ -1,4 +1,9 @@
 import { z } from "zod";
+export const branchAdminQuery = z.strictObject({
+  q: z.string().trim().max(80).default(""),
+  offset: z.coerce.number().int().min(0).max(100000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+});
 export const slug = z
   .string()
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)

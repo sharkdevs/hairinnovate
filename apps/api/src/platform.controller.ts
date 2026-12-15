@@ -1,4 +1,6 @@
-import { Controller, Get, Inject } from "@nestjs/common";
+import { Controller, Get, Inject, Query } from "@nestjs/common";
+import { branchAdminQuery } from "@hair/validation";
+import { z } from "zod";
 import { Db } from "./db";
 import { Actor, Public, Requires } from "./auth/access";
 import type { StaffPrincipal } from "@hair/contracts";
@@ -47,21 +49,48 @@ export class PlatformController {
   }
   @Requires("audit.read") @Get("admin/audit") async history(
     @Actor() actor: StaffPrincipal,
+    @Query() query: unknown,
   ) {
-    return {
-      items: await this.db.auditEvent.findMany({
-        where: { actor: { branchId: actor.branchId } },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-        select: {
-          id: true,
-          action: true,
-          entityType: true,
-          entityId: true,
-          createdAt: true,
-          actorId: true,
-        },
+    const { q, offset, limit } = branchAdminQuery.parse(query);
+    const text = { contains: q, mode: "insensitive" as const };
+    const where = {
+      actor: { branchId: actor.branchId },
+      ...(q && {
+        OR: [
+          { actor: { name: text } },
+          { action: text },
+          { entityType: text },
+          ...(z.uuid().safeParse(q).success ? [{ entityId: q }] : []),
+        ],
       }),
+    };
+    const [items, total] = await this.db.$transaction(
+      [
+        this.db.auditEvent.findMany({
+          where,
+          skip: offset,
+          take: limit,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            action: true,
+            entityType: true,
+            entityId: true,
+            createdAt: true,
+            actorId: true,
+            actor: { select: { name: true } },
+          },
+        }),
+        this.db.auditEvent.count({ where }),
+      ],
+      { isolationLevel: "RepeatableRead" },
+    );
+    return {
+      items,
+      total,
+      offset,
+      limit,
+      hasMore: offset + items.length < total,
     };
   }
 }

@@ -1,23 +1,34 @@
 import { Empty, Heading, localDate } from "@hair/ui";
-import { call, requirePerm, type List } from "@/lib/api";
-type Event = {
-  id: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  createdAt: string;
-  actorId: string;
-};
-export default async function Audit() {
+import type { BranchAuditEvent } from "@hair/contracts";
+import {
+  AdminPager,
+  AdminSearch,
+  adminListState,
+} from "@/components/administration-list";
+import { call, requirePerm } from "@/lib/api";
+import { queueQuery, type Paged, type Params } from "@/lib/queue";
+export default async function Audit({
+  searchParams,
+}: {
+  searchParams: Promise<Params>;
+}) {
   await requirePerm("audit.read");
-  const r = await call<List<Event>>("admin/audit");
+  const state = adminListState(await searchParams);
+  const r = await call<Paged<BranchAuditEvent>>(
+    `admin/audit?${queueQuery(state)}`,
+  );
   return (
     <>
       <Heading eyebrow="Administration / History" title="Audit log">
         Latest recorded changes by branch staff. Times are shown in Nairobi.
       </Heading>
       <section className="panel stack">
-        <h2>Recent events</h2>
+        <h2>Branch events</h2>
+        <AdminSearch
+          path="/audit"
+          label="Search by staff name, action, record type or record ID"
+          q={state.q}
+        />
         {r.items.length ? (
           <div className="scroll-table">
             <table>
@@ -26,7 +37,7 @@ export default async function Audit() {
                   <th>When</th>
                   <th>Action</th>
                   <th>Record</th>
-                  <th>Staff ID</th>
+                  <th>Staff member</th>
                 </tr>
               </thead>
               <tbody>
@@ -37,7 +48,7 @@ export default async function Audit() {
                     <td>
                       {e.entityType} · {e.entityId}
                     </td>
-                    <td>{e.actorId}</td>
+                    <td>{e.actor?.name ?? "Unknown staff member"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -45,9 +56,12 @@ export default async function Audit() {
           </div>
         ) : (
           <Empty title="No audit events">
-            Recorded staff changes will appear here.
+            {state.q
+              ? "Try another staff name, action or record."
+              : "Recorded staff changes will appear here."}
           </Empty>
         )}
+        <AdminPager path="/audit" q={state.q} page={r} noun="audit events" />
       </section>
     </>
   );

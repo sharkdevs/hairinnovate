@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Param,
+  Query,
   Req,
   UnauthorizedException,
   ForbiddenException,
@@ -18,7 +19,7 @@ import { randomBytes } from "node:crypto";
 import type { Request } from "express";
 import type { StaffPrincipal } from "@hair/contracts";
 import { canonicalPhone } from "@hair/shared";
-import { login } from "@hair/validation";
+import { branchAdminQuery, login } from "@hair/validation";
 import { z } from "zod";
 import { Db } from "../db";
 import {
@@ -36,6 +37,9 @@ import {
   verifyPassword,
 } from "./password";
 const throttle = { default: { limit: 8, ttl: 60000 } };
+const assignableTo = (actor: StaffPrincipal) => ({
+  permissions: { every: { permission: { code: { in: actor.permissions } } } },
+});
 function issued() {
   const token = randomBytes(32).toString("base64url");
   return {
@@ -168,13 +172,58 @@ export class AuthController {
   }
   @Requires("users.manage")
   @Get("admin/users")
-  async users(@Actor() staff: StaffPrincipal) {
-    return {
-      items: await this.db.user.findMany({
-        where: { branchId: staff.branchId },
-        take: 100,
-        select: { id: true, name: true, email: true, active: true },
+  async users(@Actor() staff: StaffPrincipal, @Query() query: unknown) {
+    const { q, offset, limit } = branchAdminQuery.parse(query);
+    const text = { contains: q, mode: "insensitive" as const };
+    const where = {
+      branchId: staff.branchId,
+      ...(q && {
+        OR: [
+          { name: text },
+          { email: text },
+          { roles: { some: { role: { code: text } } } },
+        ],
       }),
+    };
+    const [rows, total, roles] = await this.db.$transaction(
+      [
+        this.db.user.findMany({
+          where,
+          skip: offset,
+          take: limit,
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            active: true,
+            roles: {
+              orderBy: { role: { code: "asc" } },
+              select: { role: { select: { code: true } } },
+            },
+          },
+        }),
+        this.db.user.count({ where }),
+        this.db.role.findMany({
+          where: assignableTo(staff),
+          orderBy: { code: "asc" },
+          select: { code: true },
+        }),
+      ],
+      { isolationLevel: "RepeatableRead" },
+    );
+    return {
+      items: rows.map(({ roles, ...person }) => ({
+        ...person,
+        roles: roles.map(({ role }) => role.code),
+      })),
+      assignableRoles: roles
+        .map(({ code }) => code)
+        .filter((code) => code.length > 0 && code.length <= 50),
+      total,
+      offset,
+      limit,
+      hasMore: offset + rows.length < total,
     };
   }
   @Requires("users.manage")
@@ -188,17 +237,11 @@ export class AuthController {
         role: z.string().min(1).max(50),
       })
       .parse(body);
-    const role = await this.db.role.findUnique({
-      where: { code: data.role },
-      include: { permissions: { include: { permission: true } } },
+    const role = await this.db.role.findFirst({
+      where: { code: data.role, ...assignableTo(actor) },
+      select: { id: true, code: true },
     });
-    if (
-      !role ||
-      role.permissions.some(
-        (r) => !actor.permissions.includes(r.permission.code),
-      )
-    )
-      throw new ForbiddenException();
+    if (!role) throw new ForbiddenException();
     const passwordHash = await hashPassword(data.password);
     return this.db.$transaction(async (tx) => {
       const { id } = await tx.user.create({

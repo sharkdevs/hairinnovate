@@ -1,4 +1,5 @@
 export type { OfflineNoticeView } from "./notices";
+export type { BranchAuditEvent, BranchStaffMember } from "./administration";
 export interface StaffPrincipal {
   id: string;
   email: string;

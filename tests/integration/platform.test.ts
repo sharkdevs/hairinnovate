@@ -82,6 +82,151 @@ test("disabled staff lose active access, including after reactivation", async ()
   await request(`admin/users/${id}`, admin, "PATCH", { active: true });
   assert.equal((await request("me", token)).status, 401);
 });
+test("branch staff and audit searches page through ties beyond 100 without exposing private fields", async () => {
+  const tag = randomUUID();
+  const { branchId } = await (await request("me", admin)).json();
+  const { organisationId } = await db.branch.findUniqueOrThrow({
+    where: { id: branchId },
+  });
+  const other = await db.branch.create({
+    data: { code: tag, name: "Synthetic other branch", organisationId },
+  });
+  const ids = Array.from({ length: 102 }, () => randomUUID()).sort();
+  const name = `Directory ${tag}`;
+  await db.user.createMany({
+    data: ids.map((id, i) => ({
+      id,
+      branchId: i === 101 ? other.id : branchId,
+      name,
+      email: `${id}@example.test`,
+      passwordHash: "synthetic-no-login",
+    })),
+  });
+  const createdAt = new Date("2025-01-01T12:00:00Z");
+  await db.auditEvent.createMany({
+    data: ids.map((id) => ({
+      id,
+      actorId: id,
+      action: "DirectoryChecked",
+      entityType: "User",
+      entityId: id,
+      createdAt,
+      details: { privateNote: "Not for the audit list" },
+    })),
+  });
+  for (const [path, expected] of [
+    ["admin/users", ids.slice(0, 101)],
+    ["admin/audit", ids.slice(0, 101).reverse()],
+  ] as const) {
+    const url = `${path}?q=${encodeURIComponent(name.toLowerCase())}`;
+    const first = await (await request(url, admin)).json();
+    assert.equal(first.total, 101);
+    assert.equal(first.items.length, 100);
+    assert.equal(first.hasMore, true);
+    assert.deepEqual(
+      first.items.map((row: { id: string }) => row.id),
+      expected.slice(0, 100),
+    );
+    const last = await (await request(`${url}&offset=100`, admin)).json();
+    assert.equal(last.hasMore, false);
+    assert.deepEqual(
+      last.items.map((row: { id: string }) => row.id),
+      expected.slice(100),
+    );
+    assert.equal((await request(`${url}&limit=101`, admin)).status, 400);
+    assert.equal((await request(url, sales)).status, 403);
+  }
+  const event = await (await request(`admin/audit?q=${ids[0]}`, admin)).json();
+  assert.deepEqual(event.items, [
+    {
+      id: ids[0],
+      actorId: ids[0],
+      actor: { name },
+      action: "DirectoryChecked",
+      entityType: "User",
+      entityId: ids[0],
+      createdAt: createdAt.toISOString(),
+    },
+  ]);
+  assert.equal(
+    (
+      await request(`admin/users/${ids[101]}`, admin, "PATCH", {
+        active: false,
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (await db.user.findUniqueOrThrow({ where: { id: ids[101] } })).active,
+    true,
+  );
+});
+
+test("staff creation offers only assignable roles and rejects direct higher-role and self-change requests", async () => {
+  const tag = randomUUID();
+  const { branchId } = await (await request("me", admin)).json();
+  const role = await db.role.create({
+    data: {
+      code: `limited-${tag}`,
+      permissions: {
+        create: { permission: { connect: { code: "users.manage" } } },
+      },
+    },
+  });
+  const seeded = await db.user.findUniqueOrThrow({
+    where: { email: "admin@example.test" },
+    select: { passwordHash: true },
+  });
+  const user = await db.user.create({
+    data: {
+      ...seeded,
+      email: `${tag}@example.test`,
+      name: "Limited directory manager",
+      branchId,
+      roles: { create: { roleId: role.id } },
+    },
+  });
+  const token = await login(user.email);
+  const directory = await (
+    await request(`admin/users?q=${user.email}`, token)
+  ).json();
+  assert.ok(directory.assignableRoles.includes(role.code));
+  assert.ok(!directory.assignableRoles.includes("admin"));
+  assert.deepEqual(directory.items, [
+    {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      active: true,
+      roles: [role.code],
+    },
+  ]);
+  const payload = {
+    name: "Synthetic new staff",
+    email: `new-${tag}@example.test`,
+    password: process.env.SEED_PASSWORD,
+  };
+  assert.equal(
+    (await request("admin/users", token, "POST", { ...payload, role: "admin" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await request("admin/users", token, "POST", {
+        ...payload,
+        role: role.code,
+      })
+    ).status,
+    201,
+  );
+  assert.equal(
+    (await request(`admin/users/${user.id}`, token, "PATCH", { active: false }))
+      .status,
+    400,
+  );
+});
+
 test("catalogue draft, publication, repricing, archiving and audit cross the actual HTTP boundary", async () => {
   const key = randomUUID();
   const cat = await request("admin/categories", admin, "POST", {
