@@ -76,6 +76,7 @@ model CustomerConsent {
   actor      User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
   sequence   BigInt         @unique @default(autoincrement())
   createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  notices    Notification[]
 
   @@index([customerId, channel, purpose, sequence])
 }
@@ -413,11 +414,28 @@ model Notification {
   template   NotificationTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
   reference  String               @db.VarChar(80)
   status     String               @default("SIMULATED")
-  actorId    String               @db.Uuid
-  actor      User                 @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actorId    String?              @db.Uuid
+  actor      User?                @relation(fields: [actorId], references: [id], onDelete: Restrict)
   createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  branchId   String?              @db.Uuid
+  branch     Branch?              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  consentId  String?              @db.Uuid
+  consent    CustomerConsent?     @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  sourceEventId String?           @unique @db.Uuid
+  sourceEvent OutboxEvent?        @relation(fields: [sourceEventId], references: [id], onDelete: Restrict)
+  attempts   Int                  @default(0)
+  nextAttemptAt DateTime?         @db.Timestamptz(3)
+  reasonCode String?              @db.VarChar(40)
+  receipt    OfflineNoticeReceipt?
 
   @@unique([customerId, templateId, reference])
+  @@index([branchId, status, createdAt])
+}
+
+model OfflineNoticeReceipt {
+  notificationId String       @id @db.Uuid
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Restrict)
+  recordedAt     DateTime     @default(now()) @db.Timestamptz(3)
 }
 
 model AttributionTouchpoint {
