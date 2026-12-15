@@ -101,6 +101,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 2. **Already sent to checkout:** the bag is read-only. Choose **Check with the same details** (retail: original name and phone) or **Check a trade order** (same signed-in buyer). If checkout instead shows **Find your order**, choose **Check your order**. The check opens in place without new totals or a purchase button.
 3. Match the original pickup or delivery choice and any address. Confirm and choose **Show my order**. This retrieves the existing order, never places another. Correct a typo once. Changed prices or options can prevent a match even with correct details; after a second mismatch the form closes.
 4. **Stop if the bag changed or disappeared, the original fulfilment is unavailable or the check fails.** A stale check or **Start a new bag** in an old tab must leave a replacement bag untouched. Check the other tab or tracking, then ask the pilot operator if unresolved. A missing match is not proof that no order exists.
+5. **Old tab:** after a newer bag or order opens on the device, an old tab's bag edit, **Initiate test payment** or **Close order on this device** stops and changes nothing. Use the current bag, or **Refresh status** and check the `HI-…` reference before paying (`bag-quantity-limit.spec.ts`).
 
 ### UAT-06 — Counter (assisted) retail sale with partial payment
 
@@ -113,7 +114,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 
 #### Missing counter reply: sale or balance payment?
 
-If a sale or payment is unconfirmed or already recorded, **keep the original tab open. Do not reload, take more cash or use another form for the same payment.** Check **Orders** in a separate tab. If the original form is lost or the match is uncertain, stop and escalate.
+If a sale or payment is unconfirmed or already recorded, **keep the original tab open. Do not reload, take more cash or use another form for the same payment.** Check **Orders** in a separate tab. If the original form is lost or the match is uncertain, stop and escalate. Only the cashier who opened the form, still signed in at the same branch, can safely repeat it.
 
 **Record sale — initial sale.** Clear filters and check newest first. Match time, items and total, then **View receipt** to verify the receipt number and initial tender.
 
@@ -123,9 +124,11 @@ If a sale or payment is unconfirmed or already recorded, **keep the original tab
 
 **Record payment — later collection.** Open the same order and compare **Payments** with **View receipt → Since issue**. For example, one KES 30.00 payment against KES 77.00 at issue gives **Later payments** KES 30.00 and **Current balance** KES 47.00. The printed receipt still shows KES 77.00 due at issue.
 
-- **The register could not confirm this payment:** if the payment is present, stop. Only if absent, enter the same amount on the original form, tick **I confirm this test cash tender.** and choose **Record payment** again. Verify one entry for that collection.
+- **The register could not confirm this payment:** if the payment is present, stop. Only if absent, re-enter the amount exactly as first entered on the original form, tick **I confirm this test cash tender.** and choose **Record payment** again. Verify one entry for that collection.
 - **A payment was already recorded from this form:** the changed amount was rejected, not the original payment. For a genuinely new collection only, reload the order, check the remaining balance and use the fresh, unticked form.
 - **This payment was not recorded:** reload the order and check **Payments** and **Balance** before proceeding. A missing reply alone does not mean this.
+
+**Shift change — _opened under a different staff sign-in or branch_.** The previous cashier's sale or payment was not sent. Never continue that form or collect or re-enter the same payment. In a separate tab, reconcile **Orders** and the order's **Payments** and **View receipt → Since issue**. Escalate anything unclear to the branch manager. Reload for a fresh form only for a clearly new transaction under your own sign-in (`register-shift.spec.ts`).
 
 ### Approved wholesale (trade) sale
 
