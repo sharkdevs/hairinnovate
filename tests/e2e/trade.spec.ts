@@ -1,9 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../../apps/api/src/auth/password";
 import { resolveOfflineIntent } from "../../scripts/offline-provider";
-import { assertTestEnvironment } from "../../scripts/test-environment";
+import { interruptCheckout, withDb } from "./checkout-interruption";
 import { takeStaffLoginSlot } from "./staff-login-window";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
@@ -11,25 +10,105 @@ const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
 
 // Provision only a synthetic buyer credential. The trade account, approvals, order, stock and attribution go through the real interfaces.
 async function provisionBuyer(name: string, phone: string, password: string) {
-  assertTestEnvironment(process.env);
-  const db = new PrismaClient();
-  try {
+  return withDb(async (db) => {
     const branch = await db.branch.findUniqueOrThrow({
       where: { code: "NBO" },
       select: { id: true },
     });
-    await db.customer.create({
+    return db.customer.create({
       data: {
         name,
         phone,
         passwordHash: await hashPassword(password),
         branches: { create: { branchId: branch.id } },
       },
+      select: { id: true },
     });
-  } finally {
-    await db.$disconnect();
-  }
+  });
 }
+
+const sampleBags = () =>
+  withDb((db) =>
+    db.cartItem.findMany({
+      where: { variant: { sku: "SYN-WIG-01" }, cart: { order: null } },
+      select: { cartId: true },
+    }),
+  );
+
+const sampleStock = () =>
+  withDb((db) =>
+    db.inventoryBalance.findFirstOrThrow({
+      where: {
+        variant: { sku: "SYN-WIG-01" },
+        location: { code: process.env.PILOT_LOCATION_CODE || "NBO-SHOP" },
+      },
+      select: {
+        variantId: true,
+        locationId: true,
+        onHand: true,
+        reserved: true,
+      },
+    }),
+  );
+
+// Compare the committed order and its side effects before and after the browser check.
+const tradeOrder = (customerId: string, cartId: string) =>
+  withDb(async (db) => {
+    const orders = await db.order.findMany({
+      where: { OR: [{ customerId }, { cartId }] },
+      select: {
+        id: true,
+        orderNumber: true,
+        customerId: true,
+        cartId: true,
+        channel: true,
+        status: true,
+        paymentStatus: true,
+        total: true,
+        currency: true,
+        fulfilment: { select: { method: true } },
+        items: {
+          select: {
+            variantId: true,
+            quantity: true,
+            unitPrice: true,
+            lineTotal: true,
+          },
+        },
+        reservations: {
+          select: {
+            id: true,
+            variantId: true,
+            locationId: true,
+            quantity: true,
+            status: true,
+            expiresAt: true,
+          },
+        },
+        history: { select: { toStatus: true } },
+        payments: { select: { status: true } },
+      },
+    });
+    expect(orders).toHaveLength(1);
+    const order = orders[0]!;
+    expect(order.reservations).toHaveLength(1);
+    const events = await db.outboxEvent.findMany({
+      where: { aggregateId: { in: [order.id, order.reservations[0]!.id] } },
+      select: { id: true, type: true },
+      orderBy: { type: "asc" },
+    });
+    return {
+      ...order,
+      total: order.total.toFixed(2),
+      items: order.items.map((item) => ({
+        ...item,
+        unitPrice: item.unitPrice.toFixed(2),
+        lineTotal: item.lineTotal.toFixed(2),
+      })),
+      events,
+    };
+  });
+
 async function metrics(page: Page) {
   await page.goto(`${erp}/reports`);
   await expect(
@@ -45,7 +124,7 @@ async function metrics(page: Page) {
     Number(cells[i]!.replace(/^KES\s*/, "").replaceAll(",", ""));
   return { orders: num(0), gross: num(1), paid: num(2), exceptions: num(7) };
 }
-test("approved wholesale order connects a manual conversation and reconciles into the branch sales report", async ({
+test("approved wholesale order is recovered after a lost confirmation, linked to a manual conversation and reconciled into the branch sales report", async ({
   page,
   browser,
 }) => {
@@ -57,7 +136,7 @@ test("approved wholesale order connects a manual conversation and reconciles int
   const list = `E2E list ${key}`,
     business = `E2E business ${key}`,
     campaign = `assisted-${key}`;
-  await provisionBuyer(name, phone, password);
+  const buyer = await provisionBuyer(name, phone, password);
   await page.goto(`${erp}/login`);
   await page.getByLabel("Email address").fill("manager@example.test");
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -125,6 +204,8 @@ test("approved wholesale order connects a manual conversation and reconciles int
       shopper.getByRole("heading", { name: "Your account" }),
     ).toBeVisible();
     await shopper.goto(`${shop}/shop/sample-studio-wig`);
+    // Shared sample SKU: identify only the bag added by this fresh shopper, never a previous run's.
+    const existing = new Set((await sampleBags()).map((line) => line.cartId));
     await shopper.getByRole("button", { name: "Add to bag" }).click();
     await shopper
       .getByRole("link", { name: "Review approved trade pricing" })
@@ -167,13 +248,85 @@ test("approved wholesale order connects a manual conversation and reconciles int
         );
       }),
     ).toBe(true);
+    const added = (await sampleBags()).filter(
+      (line) => !existing.has(line.cartId),
+    );
+    expect(added).toHaveLength(1);
+    const { cartId } = added[0]!;
+    const stock = await sampleStock();
+    const pickup = shopper.getByRole("radio", { name: /^Pickup/ });
+    await expect(pickup).toBeChecked();
     await shopper.getByRole("checkbox").check();
+    await interruptCheckout(shopper, cartId, "Place test trade order");
+    const placed = await tradeOrder(buyer.id, cartId);
+    expect(placed).toMatchObject({
+      customerId: buyer.id,
+      cartId,
+      channel: "TRADE",
+      status: "PENDING_PAYMENT",
+      paymentStatus: "UNPAID",
+      currency: "KES",
+      total: "50.00",
+      fulfilment: { method: "PICKUP" },
+      items: [
+        {
+          variantId: stock.variantId,
+          quantity: 2,
+          unitPrice: "25.00",
+          lineTotal: "50.00",
+        },
+      ],
+      reservations: [
+        {
+          variantId: stock.variantId,
+          locationId: stock.locationId,
+          quantity: 2,
+          status: "ACTIVE",
+        },
+      ],
+      history: [{ toStatus: "PENDING_PAYMENT" }],
+      payments: [],
+      events: [{ type: "OrderCreated" }, { type: "StockReserved" }],
+    });
+    const held = { ...stock, reserved: stock.reserved + 2 };
+    expect(await sampleStock()).toEqual(held);
+
+    await shopper.getByRole("link", { name: "Review updated bag" }).click();
+    await expect(
+      shopper.getByRole("heading", { name: /This bag can.t be ordered again/ }),
+    ).toBeVisible();
+    await expect(
+      shopper.getByText("2 in this bag", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      shopper.getByRole("link", { name: "Continue to checkout" }),
+    ).toHaveCount(0);
+    await shopper.getByRole("button", { name: "Check a trade order" }).click();
+    await expect(
+      shopper.getByRole("heading", { name: "Check your order" }),
+    ).toBeVisible();
+    await expect(
+      shopper.getByRole("button", { name: /Place test/ }),
+    ).toHaveCount(0);
+    await expect(shopper.getByLabel("Full name")).toHaveCount(0);
+    await expect(
+      shopper.getByText(/Trade quote|Items subtotal|Order total/),
+    ).toHaveCount(0);
+    await expect(pickup).toBeChecked();
     await shopper
-      .getByRole("button", { name: "Place test trade order" })
-      .click();
+      .getByRole("checkbox", { name: /exactly the details I used/ })
+      .check();
+    await shopper.getByRole("button", { name: "Show my order" }).click();
+    await expect(shopper).toHaveURL(`${shop}/track`);
     reference = await shopper
       .getByRole("heading", { name: /^HI-/ })
       .innerText();
+    expect(reference).toBe(placed.orderNumber);
+    await expect(
+      shopper.getByText("2 × KES 25.00 · KES 50.00", { exact: true }),
+    ).toBeVisible();
+    expect(await tradeOrder(buyer.id, cartId)).toEqual(placed);
+    expect(await sampleStock()).toEqual(held);
     await shopper
       .getByRole("button", { name: "Initiate test payment" })
       .click();
@@ -183,6 +336,15 @@ test("approved wholesale order connects a manual conversation and reconciles int
     await resolveOfflineIntent("test", reference, "SUCCEEDED");
     await shopper.getByRole("link", { name: "Refresh status" }).click();
     await expect(shopper.getByText("Confirmed", { exact: true })).toBeVisible();
+    const paid = await tradeOrder(buyer.id, cartId);
+    expect(paid).toMatchObject({
+      id: placed.id,
+      payments: [{ status: "SUCCEEDED" }],
+      reservations: [
+        { id: placed.reservations[0]!.id, quantity: 2, status: "COMMITTED" },
+      ],
+    });
+    expect(await sampleStock()).toEqual({ ...stock, onHand: stock.onHand - 2 });
   } finally {
     await shopper.close();
   }

@@ -1,21 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { PrismaClient } from "@prisma/client";
 import { randomInt, randomUUID } from "node:crypto";
 import { postMovement } from "../../apps/api/src/inventory/ledger";
-import { assertTestEnvironment } from "../../scripts/test-environment";
+import { interruptCheckout, withDb } from "./checkout-interruption";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
 
-async function withDb<T>(work: (db: PrismaClient) => Promise<T>) {
-  assertTestEnvironment(process.env);
-  const db = new PrismaClient();
-  try {
-    return await work(db);
-  } finally {
-    await db.$disconnect();
-  }
-}
 // One disposable published option with known stock at the active pilot location.
 const fixture = () =>
   withDb((db) =>
@@ -123,48 +113,15 @@ const panel = (page: Page) => page.locator(".checkout-form");
 const submittedPanel = (page: Page) =>
   page.getByRole("heading", { name: /This bag can.t be ordered again/ });
 
-/**
- * A real interrupted response, with the browser's cookies untouched: the disposable database holds
- * this bag's own checkout lock, so the storefront's 12 s API timeout reports an unknown outcome;
- * the lock is then released and the API commits the order the browser never heard about.
- */
-async function loseConfirmation(f: Fixture, place: () => Promise<void>) {
+async function loseConfirmation(f: Fixture, page: Page) {
   const { cartId } = await withDb((db) =>
     db.cartItem.findFirstOrThrow({
       where: { variantId: f.variantId, cart: { order: { is: null } } },
       select: { cartId: true },
     }),
   );
-  let release!: () => void, held!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const locked = new Promise<void>((resolve) => (held = resolve));
-  const holding = withDb((db) =>
-    db.$transaction(
-      async (tx) => {
-        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`cart:${cartId}`}, 0))`;
-        held();
-        await released;
-      },
-      { maxWait: 5000, timeout: 60000 },
-    ),
-  );
-  await Promise.race([locked, holding]);
-  try {
-    await place();
-  } finally {
-    release();
-    await holding;
-  }
-  await expect
-    .poll(async () => (await placedFor(f)).length, { timeout: 30000 })
-    .toBe(1);
-}
-async function placeUnconfirmed(page: Page) {
-  await page.getByRole("button", { name: "Place test order" }).click();
-  await expect(alertOf(page)).toContainText(
-    /couldn.t confirm whether your order was placed/,
-    { timeout: 30000 },
-  );
+  await interruptCheckout(page, cartId, "Place test order");
+  expect(await placedFor(f)).toHaveLength(1);
 }
 
 test("a lost confirmation is retrieved once with the same details, and a changed second tab never orders again", async ({
@@ -206,7 +163,7 @@ test("a lost confirmation is retrieved once with the same details, and a changed
     await other.goto(`${shop}/checkout`);
     await fill(page, name, phone);
     await fill(other, changed, phone);
-    await loseConfirmation(f, () => placeUnconfirmed(page));
+    await loseConfirmation(f, page);
 
     // The timed-out attempt may have committed, so a blanked field is corrected for this attempt only.
     await page.getByLabel("Phone number").fill("");
@@ -359,7 +316,7 @@ test("a changed catalogue ends in tracking guidance, and stale tabs never order 
     await fill(page, name, phone);
     await staleConflict.goto(`${shop}/checkout`);
     await fill(staleConflict, "Synthetic changed details", phone);
-    await loseConfirmation(f, () => placeUnconfirmed(page));
+    await loseConfirmation(f, page);
     await staleConflict
       .getByRole("button", { name: "Place test order" })
       .click();
