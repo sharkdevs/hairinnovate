@@ -450,6 +450,110 @@ test("partial supplier receipts quarantine damage, retain shortages, and reject 
   );
 });
 
+test("removing a damaged unit lowers on-hand and unavailable together and leaves one audit event for the movement", async () => {
+  const { variantId } = await stockFixture();
+  const supplier = await procurement.supplier(
+    staff(),
+    { name: `Synthetic supplier ${randomUUID()}` },
+    randomUUID(),
+  );
+  await inventory.receive(
+    staff(),
+    {
+      locationId,
+      supplierId: supplier.id,
+      deliveryReference: "DAMAGED-1",
+      lines: [{ variantId, accepted: 3, damaged: 1, short: 0 }],
+    },
+    randomUUID(),
+  );
+  const levels = async () => {
+    const [row] = (await inventory.list(staff(), { variantId, locationId }))
+      .items;
+    return [row!.onHand, row!.unavailable, row!.available];
+  };
+  assert.deepEqual(await levels(), [4, 1, 3]);
+  const reason = "Damaged unit returned to supplier";
+  const removal = {
+    variantId,
+    locationId,
+    bucket: "UNAVAILABLE",
+    quantityDelta: -1,
+    reason,
+  };
+  const key = randomUUID();
+  const { id } = await inventory.adjust(staff(), removal, key);
+  assert.equal((await inventory.adjust(staff(), removal, key)).id, id);
+  assert.deepEqual(await levels(), [3, 0, 3]);
+  const movement = await db.inventoryMovement.findUniqueOrThrow({
+    where: { id },
+  });
+  assert.equal(movement.type, "ADJUSTMENT");
+  assert.equal(movement.quantityDelta, -1);
+  assert.equal(movement.unavailableDelta, -1);
+  assert.equal(movement.reason, reason);
+  assert.equal(movement.actorId, actorId);
+  const audit = await db.auditEvent.findMany({ where: { entityId: id } });
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0]!.action, "inventory.adjust");
+  assert.equal(audit[0]!.entityType, "InventoryMovement");
+  assert.equal(audit[0]!.actorId, actorId);
+  assert.notEqual(movement.referenceId, id);
+  assert.equal(
+    await db.auditEvent.count({ where: { entityId: movement.referenceId } }),
+    0,
+  );
+  const shown = (await inventory.movements(staff(), { variantId })).items.find(
+    (m) => m.id === id,
+  );
+  assert.equal(shown?.type, "ADJUSTMENT");
+  assert.equal(shown?.unavailableDelta, -1);
+  assert.equal(shown?.reason, reason);
+  assert.equal(shown?.actorName, "Inventory tester");
+
+  const snapshot = async () => [
+    await levels(),
+    await db.inventoryMovement.count({ where: { variantId } }),
+    await db.auditEvent.count({
+      where: { action: "inventory.adjust", actorId },
+    }),
+    await db.inventoryCommand.count({
+      where: { actorId, operation: "inventory.adjust" },
+    }),
+  ];
+  const settled = await snapshot();
+  const attempt = (change: Record<string, unknown>) =>
+    inventory.adjust(staff(), { ...removal, ...change }, randomUUID());
+  for (const change of [
+    { bucket: "SOLD" },
+    { reason: " " },
+    { quantityDelta: 0 },
+    { quantityDelta: 0.5 },
+  ])
+    assert.throws(() => attempt(change), /invalid/i);
+  await assert.rejects(attempt({}), /stock/i);
+  await assert.rejects(attempt({ locationId: foreignLocation }), /location/i);
+  await assert.rejects(inventory.adjust(staff(), removal), /idempotency-key/i);
+  assert.deepEqual(await snapshot(), settled);
+
+  const plain = await inventory.adjust(
+    staff(),
+    { variantId, locationId, quantityDelta: -1, reason: "Synthetic shrinkage" },
+    randomUUID(),
+  );
+  assert.deepEqual(await levels(), [2, 0, 2]);
+  assert.equal(
+    (await db.inventoryMovement.findUniqueOrThrow({ where: { id: plain.id } }))
+      .unavailableDelta,
+    0,
+  );
+  assert.ok(
+    (await inventory.reconcile(staff(), { variantId })).items.every(
+      (b) => b.matches,
+    ),
+  );
+});
+
 test("transfers pair movements, counts check their expected balance, and branch scope covers both ends", async () => {
   const { variantId } = await stockFixture(4);
   const transfer = {
@@ -976,12 +1080,25 @@ test("HTTP staff guard enforces specific permission, branch and revocation for e
         }),
       });
     assert.equal((await fetch(base)).status, 401);
+    const correct = (site: string, bucket: string, quantityDelta: number) =>
+      fetch(`${base}/adjustments`, {
+        method: "POST",
+        headers: { ...headers, "Idempotency-Key": randomUUID() },
+        body: JSON.stringify({
+          locationId: site,
+          variantId,
+          bucket,
+          quantityDelta,
+          reason: "Damaged unit returned to supplier",
+        }),
+      });
     assert.equal(
       (await fetch(`${base}?variantId=${variantId}`, { headers })).status,
       200,
     );
     const key = randomUUID();
     assert.equal((await post(locationId, key)).status, 403);
+    assert.equal((await correct(locationId, "UNAVAILABLE", -1)).status, 403);
     const setThreshold = (site: string) =>
       fetch(`${base}/thresholds`, {
         method: "POST",
@@ -1051,6 +1168,12 @@ test("HTTP staff guard enforces specific permission, branch and revocation for e
     await grant("inventory.adjust");
     assert.equal((await setThreshold(foreignLocation)).status, 404);
     assert.equal((await setThreshold(locationId)).status, 201);
+    assert.equal((await correct(locationId, "SOLD", -1)).status, 400);
+    assert.equal((await correct(locationId, "UNAVAILABLE", -1)).status, 409);
+    assert.equal(
+      (await correct(foreignLocation, "UNAVAILABLE", -1)).status,
+      404,
+    );
     assert.equal((await post(foreignLocation, key)).status, 404);
     for (const invalid of [undefined, "", "not-a-uuid"]) {
       assert.equal((await post(locationId, invalid)).status, 400);

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Link from "next/link";
 import { Empty, Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import type {
@@ -186,6 +187,23 @@ export default async function Inventory({
                   options={locations}
                 />
               </div>
+              <Field label="Stock affected">
+                <select name="bucket" defaultValue="AVAILABLE">
+                  <option value="AVAILABLE">
+                    Available stock (on hand and available change together)
+                  </option>
+                  <option value="UNAVAILABLE">
+                    Unavailable stock, such as damaged units (on hand and
+                    unavailable change together)
+                  </option>
+                </select>
+              </Field>
+              <p className="muted">
+                Choose unavailable stock to remove or add a damaged or
+                quarantined unit, for example one returned to the supplier.
+                Total on hand and unavailable change together, so sellable units
+                stay the same. A reason is always recorded with your name.
+              </p>
               <Field label="Quantity change (positive or negative)">
                 <input
                   name="quantity"
@@ -310,6 +328,11 @@ export default async function Inventory({
                           <summary>Reference</summary>
                           {e.referenceId}
                         </details>
+                        {e.type === "ADJUSTMENT" && has(user, "audit.read") && (
+                          <Link prefetch={false} href={`/audit?q=${e.id}`}>
+                            View audit event
+                          </Link>
+                        )}
                       </td>
                       <td>{e.actorName ?? "No staff actor"}</td>
                       <td>{localDate(e.createdAt)}</td>

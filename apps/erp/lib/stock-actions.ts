@@ -55,9 +55,19 @@ export async function postStock(
       };
       break;
     }
-    case "adjust":
-      data = { variantId, locationId, reason, quantityDelta: quantity };
+    case "adjust": {
+      const bucket = get("bucket");
+      if (bucket && bucket !== "AVAILABLE" && bucket !== "UNAVAILABLE")
+        return { error: "Choose which stock this change affects." };
+      data = {
+        variantId,
+        locationId,
+        reason,
+        quantityDelta: quantity,
+        ...(bucket === "UNAVAILABLE" ? { bucket } : {}),
+      };
       break;
+    }
     case "transfer":
       data = {
         variantId,
