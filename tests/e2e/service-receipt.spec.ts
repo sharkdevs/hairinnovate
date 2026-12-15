@@ -93,11 +93,16 @@ test("a walk-in submitted twice records one job, and the customer follows it by 
   ).toBeVisible();
 
   // The customer sees the number, never needs the job ID, and a wrong code or receipt is refused.
+  // Scoped to the page's own rejection: Next's route announcer is also role=alert once hydrated.
+  const refused = page.getByRole("main").getByRole("alert").filter({
+    hasText:
+      "We couldn’t open that record. Check your reference and private access code.",
+  });
   await lookup(page, jobNumber, "not-the-private-code");
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(refused).toBeVisible();
   await expect(page.getByLabel("Private service code")).toBeVisible();
   await lookup(page, "JOB-0000000000000000", code);
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(refused).toBeVisible();
   await expect(page.getByRole("main")).not.toContainText(jobId);
   await lookup(page, jobNumber.toLowerCase(), code);
   await expect(page.getByText(jobNumber, { exact: true })).toBeVisible();
