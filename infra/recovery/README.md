@@ -24,10 +24,16 @@ pwsh -NoProfile -File .\infra\recovery\test-drill.ps1 $bin -Migrations .\prisma\
 The source database owner applies each child directory's `migration.sql` in
 name order, with one transaction per file. Confirm the `Applied migration:`
 lines match the intended revision. Only supply a trusted, complete local
-checkout: SQL is executable. The drill rejects an empty directory, missing or
-empty scripts and backslashes (including psql client commands). It runs the
-SQL directly; it does not populate or test Prisma's migration history. The
-restore target receives **only the dump**, not a second migration or seed.
+checkout: SQL is executable. The drill rejects an empty directory and missing
+or empty scripts. psql parses only a fixed wrapper: it imports each file as a
+temporary large object, sends its text to the server verbatim with `\gexec`
+and unlinks the object before commit. Migration text therefore cannot run psql
+client commands such as `\connect`, `\o` or `\!`; one is a server syntax error.
+Legitimate SQL backslashes, such as the referral-domain regex in 008, are
+preserved. The drill runs the SQL directly; it does not populate or test
+Prisma's migration history. The cluster uses UTF-8 and the `C` locale
+regardless of the host's Windows locale. The restore target receives **only
+the dump**, not a second migration or seed.
 
 The commerce fixture links a synthetic branch and location to one SKU, a
 completed POS order, its line, cash payment and receipt. After restore the
@@ -49,8 +55,9 @@ not validate the commerce schema.
 
 The test intentionally supplies an invalid inherited `PGHOST` to prove the
 drill does not use it, and checks that the original environment is restored.
-Expect eight `PASS` lines for commerce with 009, six for earlier commerce
-snapshots, or four for smoke. A nonzero exit, missing line or cleanup error
+Expect ten `PASS` lines for the full 001–009 set, one fewer for each of 007
+and 008 when absent (eight for 001–006 plus 009), six for commerce without
+007–009, or four for smoke. A nonzero exit, missing line or cleanup error
 is a failure. Run one cluster at a time on a busy host.
 The drill creates a random temporary directory with a user-only Windows ACL,
 separate random role passwords, SCRAM authentication and a loopback-only
@@ -71,10 +78,15 @@ the directory for an operator to investigate; do not delete a running cluster.
 ## Posted-facts upgrade (009)
 
 For a migration set containing `202612150009_posted_facts`, the drill issues
-the synthetic sale and service records **before** applying 009. It first
-tries the migration with a negative refund in an uncommitted transaction.
-Only an `order_amounts` check failure counts as success for that probe. The
-connection closes without committing and the drill upgrades the valid data.
+the synthetic sale, service, threshold and campaign records **before**
+applying 009. It then copies that populated source into a disposable
+`drill_dirty` database, commits a negative refund there, and applies the real
+009 exactly as a normal migration. Only an `order_amounts` check failure
+counts. A catalogue fingerprint of public columns, constraints, triggers and
+functions, plus the refund value, must be identical before and after the
+failed attempt. This proves that the function 009 creates before its first
+check was rolled back and the invalid row was neither accepted nor repaired.
+The copy is then dropped and the valid source is upgraded.
 After restore it verifies rejected and approved quote revisions, two dated
 settlements and handover, and probes money checks, updates, deletes and
 truncation inside a rolled-back transaction.
@@ -114,7 +126,83 @@ An adjustment requires a compensating record or new revision. Restrict DDL
 and trigger administration separately: these guards do not protect against
 an owner disabling triggers or dropping tables.
 
+## Stock threshold (007) and campaign context (008)
+
+When `202612150007_stock_threshold` is present, the synthetic balance gets a
+reorder threshold of 6. After restore the drill requires that value and the
+stock register's low-stock result (`onHand - reserved - unavailable` = 5, at
+or below 6). It also requires rejection of -1 and 1,000,001, and allows
+1,000,000 and clearing to null.
+
+When `202612150008_campaign_context` is present, it adds `DRILL-WEB`, an
+expired online checkout for one KES 125.25 unit. It has no tender or stock
+movement, only synthetic sanitized context: `instagram` / `social` /
+`drill-launch`, content `carousel-2`, term `body wave`, landing page
+`product` and referral host `l.instagram.com`. After restore the drill
+requires those exact values and confirms the POS sale has no landing context.
+It also requires rejection of an unknown landing page, URLs, paths, uppercase
+or dotless referral hosts, and an 81-character term. The POS reconciliation
+counts only POS orders, so this second order does not change its totals.
+Probes run in a rolled-back transaction on the restore target.
+
 ## Recorded synthetic rehearsals
+
+### Integrated 001–009 rehearsal (`1c39af8`)
+
+PostgreSQL 17.12 for Windows (server, `psql`, `pg_dump` and `pg_restore`).
+Input: a `git archive` snapshot of `prisma/schema/migrations` and
+`infra/recovery` from local integration commit
+`1c39af8c035c76807054dc93f2bdcb6747e43efe`, extracted to private scratch
+storage outside the repository. All 17 files matched their Git blob hashes
+byte for byte.
+
+The **unchanged** drill from that commit stopped before seeding with exit 1.
+Its former blanket backslash ban rejected the legitimate regex in 008:
+`Expected nonempty, backslash-free migration SQL in
+202612150008_campaign_context`. Using the revised drill in this guide, the
+same snapshot passed all ten checks:
+
+```text
+Applied migration: 202612150001_initial
+Applied migration: 202612150002_invariants
+Applied migration: 202612150003_research_and_attribution
+Applied migration: 202612150004_access_version
+Applied migration: 202612150005_line_snapshot
+Applied migration: 202612150006_offline_notices
+Applied migration: 202612150007_stock_threshold
+Applied migration: 202612150008_campaign_context
+PASS: invalid existing order blocked 009 without partial changes
+Applied migration: 202612150009_posted_facts
+PASS: backup role is read-only
+PASS: populated upgrade preserved posted facts and money bounds after restore
+PASS: restored reorder threshold flags low stock within bounds
+PASS: restored sanitized campaign landing context
+PASS: restored POS tender and stock ledger reconcile
+PASS: restored ledger rejects updates and deletes
+PASS: restored records and constraints
+PASS: truncated archive rejected
+PASS: isolated recovery drill completed
+```
+
+Controls on the same PostgreSQL build, each in a fresh cluster. Tampered
+inputs were scratch copies only:
+
+| Migration input | Outcome |
+|---|---|
+| 009 without the `JobHandover` guard | Exit 1: `Destructive statement accepted: DELETE FROM "JobHandover"` |
+| 008 without the referral-domain check | Exit 1: `Unsanitized landing context accepted` for a URL referral |
+| One migration containing psql `\o <file>` | Exit 1: server syntax error `42601` at `\`; the output file was never created |
+| 001–006 | Exit 0, six checks |
+| 001–008 | Exit 0, eight checks |
+| No migrations (smoke) | Exit 0, four checks |
+
+Every run removed its cluster and scratch files. Elapsed times of 197–615 s
+reflect a saturated shared host and are not a recovery-time measurement.
+The obsolete 001–006 plus 009 combination was not repeated with the revised
+drill. Prisma's migration history, application code and integration tests
+were not exercised.
+
+### Earlier rehearsals
 
 On PostgreSQL 17.12, the isolated 009 rehearsal on platform baseline
 `2bab202` ran 001 through 006 plus 009, **not** the independently reserved 007/008.

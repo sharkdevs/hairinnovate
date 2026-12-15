@@ -81,7 +81,8 @@ try {
     )
     [System.IO.File]::WriteAllText($passfile, (($credentials -join "`n") + "`n"))
 
-    Invoke-Pg 'initdb' @('-D', $data, '-U', 'drill_admin', '--auth', 'scram-sha-256', '--pwfile', $pwfile, '--no-instructions')
+    Invoke-Pg 'initdb' @('-D', $data, '-U', 'drill_admin', '--auth', 'scram-sha-256', '--pwfile', $pwfile,
+        '--encoding', 'UTF8', '--locale', 'C', '--no-instructions')
     $serverLog = Join-Path $root 'server.log'
     $startArgs = @('-D', "`"$data`"", '-l', "`"$serverLog`"", '-o', "`"-h 127.0.0.1 -p $port`"", '-w', '-t', '180', 'start')
     $startAttempted = $true
@@ -115,36 +116,89 @@ CREATE ROLE drill_restore LOGIN PASSWORD '$restorePassword';
     $env:PGDATABASE = 'drill_source'
     $psql = @('-X', '-v', 'ON_ERROR_STOP=1', '-q')
     if ($Migrations) {
+        function Invoke-Migration([System.IO.DirectoryInfo] $Step) {
+            $file = (Join-Path $Step.FullName 'migration.sql').Replace('\', '/')
+            if ($file.Contains("'")) { throw "Unsupported migration path: $($Step.Name)" }
+            # psql parses only this fixed wrapper. \gexec sends the file to the server verbatim, so
+            # migration text (including regex backslashes) can never run psql client commands.
+            @"
+\lo_import '$file'
+\set migration_lo :LASTOID
+SELECT ltrim(convert_from(lo_get(:migration_lo), 'UTF8'), chr(65279)) \gexec
+\lo_unlink :migration_lo
+"@ | & (Join-Path $bin 'psql.exe') @psql -v VERBOSITY=verbose --single-transaction -f - 2>&1
+        }
+        $catalogSql = @'
+SELECT md5(string_agg(item, ',' ORDER BY item)) || ' refunded=' ||
+       (SELECT refunded FROM "Order" WHERE "orderNumber" = 'DRILL-ORDER')
+FROM (
+    SELECT 'a:' || a.attrelid::regclass || '.' || a.attname FROM pg_attribute a
+    JOIN pg_class r ON r.oid = a.attrelid
+    WHERE r.relnamespace = 'public'::regnamespace AND a.attnum > 0 AND NOT a.attisdropped
+    UNION ALL
+    SELECT 'c:' || conrelid::regclass || '.' || conname FROM pg_constraint
+    WHERE connamespace = 'public'::regnamespace
+    UNION ALL
+    SELECT 't:' || t.tgrelid::regclass || '.' || t.tgname FROM pg_trigger t
+    JOIN pg_class r ON r.oid = t.tgrelid WHERE r.relnamespace = 'public'::regnamespace
+    UNION ALL
+    SELECT 'f:' || oid::regprocedure FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+) catalogue(item);
+'@
+        function Get-CatalogState {
+            $state = $catalogSql | & (Join-Path $bin 'psql.exe') @psql -At -f -
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the catalogue state' }
+            "$state"
+        }
+        $names = @($steps.Name)
+        $threshold = $names -contains '202612150007_stock_threshold'
+        $campaign = $names -contains '202612150008_campaign_context'
+        $contextArgs = @('-v', "threshold=$(if ($threshold) { 'on' } else { 'off' })",
+            '-v', "campaign=$(if ($campaign) { 'on' } else { 'off' })")
+        function Add-Fixtures([switch] $Service) {
+            Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-commerce.sql"))
+            if ($Service) { Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-service.sql")) }
+            if ($threshold -or $campaign) {
+                Invoke-Pg 'psql' ($psql + $contextArgs + @('-f', "$PSScriptRoot\seed-context.sql"))
+            }
+        }
+
         $postedFacts = $false
         foreach ($step in $steps) {
             $sql = Get-Content -LiteralPath (Join-Path $step.FullName 'migration.sql') -Raw -Encoding utf8
-            # Only reviewed, plain SQL: never let psql process client commands such as \connect.
-            if ([string]::IsNullOrWhiteSpace($sql) -or $sql.Contains('\')) {
-                throw "Expected nonempty, backslash-free migration SQL in $($step.Name)"
-            }
+            if ([string]::IsNullOrWhiteSpace($sql)) { throw "Expected nonempty migration SQL in $($step.Name)" }
             if ($step.Name -eq '202612150009_posted_facts') {
-                Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-commerce.sql"))
-                Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-service.sql"))
-                # A failed preflight must reject dirty data, not silently repair it.
-                $invalidUpgrade = @"
-BEGIN;
-UPDATE "Order" SET refunded = -1 WHERE "orderNumber" = 'DRILL-ORDER';
-$sql
-ROLLBACK;
-"@
-                $failure = $invalidUpgrade | & (Join-Path $bin 'psql.exe') @psql -v VERBOSITY=verbose 2>&1
+                Add-Fixtures -Service
+                # Commit invalid data in a disposable copy. The real migration must fail without
+                # leaving any of its objects behind and without silently repairing the row.
+                $env:PGUSER = 'drill_admin'
+                $env:PGDATABASE = 'postgres'
+                Invoke-Pg 'createdb' @('-O', 'drill_source', '-T', 'drill_source', 'drill_dirty')
+                $env:PGUSER = 'drill_source'
+                $env:PGDATABASE = 'drill_dirty'
+                Invoke-Pg 'psql' $psql 'UPDATE "Order" SET refunded = -1 WHERE "orderNumber" = ''DRILL-ORDER'';'
+                $before = Get-CatalogState
+                $failure = Invoke-Migration $step
                 if ($LASTEXITCODE -ne 3 -or ($failure -join "`n") -notmatch '23514:.*order_amounts') {
                     throw "Expected invalid existing order to block migration 009: $failure"
                 }
-                Write-Output 'PASS: migration refused an invalid existing order'
+                $after = Get-CatalogState
+                if ($after -ne $before -or $after -notmatch ' refunded=-1\.00$') {
+                    throw "Failed migration changed the catalogue or data: $before -> $after"
+                }
+                $env:PGUSER = 'drill_admin'
+                $env:PGDATABASE = 'postgres'
+                Invoke-Pg 'psql' $psql 'DROP DATABASE drill_dirty WITH (FORCE);'
+                $env:PGUSER = 'drill_source'
+                $env:PGDATABASE = 'drill_source'
+                Write-Output 'PASS: invalid existing order blocked 009 without partial changes'
                 $postedFacts = $true
             }
-            Invoke-Pg 'psql' ($psql + @('--single-transaction', '-f', '-')) $sql
+            $result = Invoke-Migration $step
+            if ($LASTEXITCODE -ne 0) { throw "Migration $($step.Name) failed: $result" }
             Write-Output "Applied migration: $($step.Name)"
         }
-        if (-not $postedFacts) {
-            Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-commerce.sql"))
-        }
+        if (-not $postedFacts) { Add-Fixtures }
         $writeProbe = 'UPDATE "InventoryBalance" SET "onHand" = "onHand" + 1;'
     } else {
         $seed = @'
@@ -187,6 +241,11 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO drill_backup;
         if ($postedFacts) {
             Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\verify-posted-facts.sql"))
             Write-Output 'PASS: populated upgrade preserved posted facts and money bounds after restore'
+        }
+        if ($threshold -or $campaign) {
+            Invoke-Pg 'psql' ($psql + $contextArgs + @('-f', "$PSScriptRoot\verify-context.sql"))
+            if ($threshold) { Write-Output 'PASS: restored reorder threshold flags low stock within bounds' }
+            if ($campaign) { Write-Output 'PASS: restored sanitized campaign landing context' }
         }
         Write-Output 'PASS: restored POS tender and stock ledger reconcile'
         Write-Output 'PASS: restored ledger rejects updates and deletes'
@@ -265,7 +324,16 @@ END $$;
     }
     try {
         if ($canRemove -and $rootCreated -and (Test-Path -LiteralPath $root)) {
-            Remove-Item -LiteralPath $root -Recurse -Force
+            # The exiting postmaster can briefly keep its inherited startup log handles open.
+            for ($attempt = 1; ; $attempt++) {
+                try {
+                    Remove-Item -LiteralPath $root -Recurse -Force
+                    break
+                } catch [System.IO.IOException] {
+                    if ($attempt -ge 20) { throw }
+                    Start-Sleep -Seconds 3
+                }
+            }
         }
     } finally {
         Get-ChildItem Env: | Where-Object Name -Like 'PG*' | ForEach-Object {

@@ -84,14 +84,14 @@ BEGIN
     FROM "Order" WHERE "orderNumber" = 'DRILL-ORDER';
     BEGIN
         INSERT INTO "OrderItem" (id, "orderId", "variantId", sku, quantity, "unitPrice", "lineTotal")
-        SELECT gen_random_uuid(), order_id, "variantId", sku, 2, 50, 99 FROM "OrderItem";
+        SELECT gen_random_uuid(), order_id, "variantId", sku, 2, 50, 99 FROM "OrderItem" LIMIT 1;
         RAISE EXCEPTION 'Mismatched issued line total accepted';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     UPDATE "Order" SET subtotal = 100, "discountTotal" = 10, "deliveryFee" = 2, "taxTotal" = 1,
         total = 93, paid = 20, "paymentStatus" = 'PARTIALLY_PAID' WHERE id = order_id;
     INSERT INTO "OrderItem" (id, "orderId", "variantId", sku, quantity, "unitPrice", "lineTotal")
-    SELECT gen_random_uuid(), order_id, "variantId", sku, 2, 50, 100 FROM "OrderItem";
+    SELECT gen_random_uuid(), order_id, "variantId", sku, 2, 50, 100 FROM "OrderItem" LIMIT 1;
     INSERT INTO "Payment" (id, "orderId", method, amount, captured, currency, status, "createdAt")
     VALUES (tender_id, order_id, 'CASH', 20, 20, 'KES', 'SUCCEEDED', '2026-04-10 00:00+03'),
            (gen_random_uuid(), order_id, 'CASH', 73, 73, 'KES', 'SUCCEEDED', '2026-04-10 01:00+03');

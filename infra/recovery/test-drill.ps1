@@ -27,8 +27,14 @@ $expected = @(
 if ($Migrations) {
     $expected += 'PASS: restored POS tender and stock ledger reconcile'
     $expected += 'PASS: restored ledger rejects updates and deletes'
+    if (Test-Path -LiteralPath (Join-Path $Migrations '202612150007_stock_threshold')) {
+        $expected += 'PASS: restored reorder threshold flags low stock within bounds'
+    }
+    if (Test-Path -LiteralPath (Join-Path $Migrations '202612150008_campaign_context')) {
+        $expected += 'PASS: restored sanitized campaign landing context'
+    }
     if (Test-Path -LiteralPath (Join-Path $Migrations '202612150009_posted_facts')) {
-        $expected += 'PASS: migration refused an invalid existing order'
+        $expected += 'PASS: invalid existing order blocked 009 without partial changes'
         $expected += 'PASS: populated upgrade preserved posted facts and money bounds after restore'
     }
 }

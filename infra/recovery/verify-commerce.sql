@@ -1,6 +1,7 @@
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM "Order") <> 1 OR (SELECT count(*) FROM "OrderItem") <> 1
+    IF (SELECT count(*) FROM "Order" WHERE channel = 'POS') <> 1
+       OR (SELECT count(*) FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId" WHERE o.channel = 'POS') <> 1
        OR (SELECT count(*) FROM "Payment") <> 1 OR (SELECT count(*) FROM "SaleReceipt") <> 1
        OR NOT EXISTS (
         SELECT 1
@@ -34,7 +35,7 @@ BEGIN
         SELECT 1
         FROM "InventoryBalance" b
         JOIN "InventoryMovement" m USING ("locationId", "variantId")
-        JOIN "Order" o ON o."locationId" = b."locationId"
+        JOIN "Order" o ON o."locationId" = b."locationId" AND o.channel = 'POS'
         JOIN "OrderItem" i ON i."orderId" = o.id AND i."variantId" = b."variantId"
         WHERE b."onHand" = 5 AND b.reserved = 0 AND b.unavailable = 0
         GROUP BY b.id
