@@ -93,8 +93,9 @@ SELECT coalesce(o.status = 'CANCELLED' AND o."paymentStatus" = 'CANCELLED' AND o
   AND (SELECT string_agg(r.status || ':' || (SELECT string_agg(h.status::text, '>' ORDER BY h."createdAt", h.id)
       FROM "StockReservationHistory" h WHERE h."reservationId" = r.id), ',')
     FROM "StockReservation" r WHERE r."orderId" = o.id) = 'EXPIRED:ACTIVE>EXPIRED'
-  AND (SELECT count(*) FROM "OutboxEvent" e WHERE (e.type, e."aggregateId") IN (('OrderCancelled', o.id),
-    ('StockReservationExpired', (SELECT id FROM "StockReservation" WHERE "orderId" = o.id)))) = 2
+  AND (SELECT count(*) FROM "OutboxEvent" e WHERE e.type = 'OrderCancelled' AND e."aggregateId" = o.id) = 1
+  AND (SELECT count(*) FROM "OutboxEvent" e JOIN "StockReservation" r ON r.id = e."aggregateId"
+    WHERE e.type = 'StockReservationExpired' AND r."orderId" = o.id) = 1
   AND NOT EXISTS (SELECT 1 FROM "InventoryMovement" m JOIN "ProductVariant" v ON v.id = m."variantId" WHERE v.sku = 'RELEASE-SMOKE')
   AND (SELECT b."onHand" || ':' || b.reserved || ':' || b.unavailable FROM "InventoryBalance" b
     JOIN "ProductVariant" v ON v.id = b."variantId" WHERE v.sku = 'RELEASE-SMOKE') = '5:0:0', false)
