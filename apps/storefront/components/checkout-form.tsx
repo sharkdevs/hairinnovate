@@ -133,6 +133,14 @@ export function CheckoutForm({
   const form = (
     <form action={dispatch} className="panel form checkout-form" noValidate>
       {alert}
+      {!check && (
+        // Plain content ahead of the first field, so it never competes with the form's own alerts.
+        <p id="checkout-pilot-notice" className="notice">
+          Pilot test: use fictional details only. A test order is recorded in
+          the pilot only. It takes no real payment, dispatches nothing and sends
+          no message.
+        </p>
+      )}
       {!trade && (
         <>
           <p className="eyebrow">Your details</p>

@@ -210,7 +210,8 @@ async function checkout(
       errors,
       error: check
         ? checkMessages.invalid
-        : "Check the highlighted details. Nothing has been ordered yet.",
+        : // Unverified: an earlier, timed-out attempt from this bag may have committed.
+          "Check the highlighted details. This attempt wasn’t sent.",
     };
   const { name, phone, method, address } = values;
   try {

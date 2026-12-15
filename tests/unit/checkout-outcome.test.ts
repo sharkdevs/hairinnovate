@@ -70,6 +70,12 @@ test("an unknown outcome asks for the same details once more instead of a new or
     /couldn.t confirm whether your order was placed/,
   );
   assert.match(unknownOutcome, /Don.t start a new bag or change these details/);
+  // Recovery isn't promised: a changed catalogue can stop an exact retry from matching.
+  assert.doesNotMatch(unknownOutcome, /you.ll see it/);
+  assert.match(
+    unknownOutcome,
+    /prices or options have changed since, it may not be matched here: use Track your order/,
+  );
   assert.match(
     alreadySubmitted,
     /didn.t place another.*Check your order with exactly the details/,

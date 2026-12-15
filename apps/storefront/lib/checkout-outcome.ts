@@ -52,7 +52,7 @@ export const bagNotOpen =
 
 /** The request may have committed before the response was lost. Only an exact retry is safe. */
 export const unknownOutcome =
-  "We couldn’t confirm whether your order was placed. Don’t start a new bag or change these details: send them once more to check. If the order went through, you’ll see it, and the same bag can’t be ordered twice.";
+  "We couldn’t confirm whether your order was placed. Don’t start a new bag or change these details: send them once more to check. The same bag can’t be ordered twice. If the order went through, this usually shows it, but if this bag’s prices or options have changed since, it may not be matched here: use Track your order or contact the team.";
 
 /**
  * Explains a rejected (409) checkout from a fresh read of the bag. A 409 placed nothing, but only a

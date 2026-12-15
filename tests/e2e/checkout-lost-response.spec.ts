@@ -179,10 +179,50 @@ test("a lost confirmation is retrieved once with the same details, and a changed
       changed = "Synthetic other tab";
     await addOne(page, f);
     await page.getByRole("link", { name: "Continue to checkout" }).click();
+    // Before any entry the form says the details are fictional and the order is a pilot test.
+    const notice = page.locator("#checkout-pilot-notice");
+    await expect(notice).toContainText("use fictional details only");
+    await expect(notice).toContainText(
+      "takes no real payment, dispatches nothing and sends no message",
+    );
+    expect(
+      await page.evaluate(() => {
+        const note = document.getElementById("checkout-pilot-notice"),
+          first = document.getElementById("checkout-name");
+        return !!(
+          note &&
+          first &&
+          note.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING
+        );
+      }),
+    ).toBe(true);
+    expect(
+      await notice.evaluate(
+        (n) =>
+          n.querySelectorAll("[role]").length +
+          (n.hasAttribute("role") ? 1 : 0),
+      ),
+    ).toBe(0);
     await other.goto(`${shop}/checkout`);
     await fill(page, name, phone);
     await fill(other, changed, phone);
     await loseConfirmation(f, () => placeUnconfirmed(page));
+
+    // The timed-out attempt may have committed, so a blanked field is corrected for this attempt only.
+    await page.getByLabel("Phone number").fill("");
+    await page.getByRole("button", { name: "Place test order" }).click();
+    await expect(alertOf(page)).toContainText(
+      "Check the highlighted details. This attempt wasn’t sent.",
+    );
+    await expect(alertOf(page)).not.toContainText(
+      /Nothing (?:was|has been) ordered/,
+    );
+    await expect(alertOf(page)).toBeFocused();
+    await expect(page.getByLabel("Phone number")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(await placedFor(f)).toHaveLength(1);
 
     // Different details are refused; only ways to find the existing order remain.
     await other.getByRole("button", { name: "Place test order" }).click();

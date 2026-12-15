@@ -152,6 +152,21 @@ test("approved wholesale order connects a manual conversation and reconciles int
     await expect(
       shopper.getByText("Subtotal: KES 50.00", { exact: true }),
     ).toBeVisible();
+    // The trade form's first entry is fulfilment; the pilot notice precedes it.
+    await expect(shopper.locator("#checkout-pilot-notice")).toContainText(
+      "use fictional details only",
+    );
+    expect(
+      await shopper.evaluate(() => {
+        const note = document.getElementById("checkout-pilot-notice"),
+          first = document.getElementById("checkout-method");
+        return !!(
+          note &&
+          first &&
+          note.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING
+        );
+      }),
+    ).toBe(true);
     await shopper.getByRole("checkbox").check();
     await shopper
       .getByRole("button", { name: "Place test trade order" })
