@@ -212,12 +212,13 @@ between `15ded45` and heartbeat `86ffe39`. Simulated Docker runs passed in
 order, failed at once when a scan was accepted and failed after the 60-second
 bound with a stale worker; each tore down the project. Docker and Next were not
 started locally. The paired Linux run with real images has since passed on the
-observed revisions `e897183`, `c34836d`, `c7a5322`, `bffd340` and `c2caa90`.
+observed revisions `e897183`, `c34836d`, `c7a5322`, `bffd340`, `c2caa90` and
+`b6b2f69`.
 In each run the previous image `15ded45` applied migrations 001–006 to an empty
 database, and the candidate then applied 007, 008 and 009. (The persistent local
 pilot was already at 007 and received only 008 and 009.) For example,
-[`c2caa90`](https://github.com/sharkdevs/hairinnovate/actions/runs/49655264629)
-ran `15ded45`, `c2caa90` and `15ded45` again. Each phase logged the read-only negative control
+[`b6b2f69`](https://github.com/sharkdevs/hairinnovate/actions/runs/49664693458)
+ran `15ded45`, `b6b2f69` and `15ded45` again. Each phase logged the read-only negative control
 (`PENDING_PAYMENT/PENDING hold=ACTIVE balance=5:2`) and the worker expiry
 (`CANCELLED/CANCELLED hold=EXPIRED balance=5:0`), and the run ended
 “Application rollback passed with candidate migrations intact”. The

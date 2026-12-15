@@ -20,11 +20,13 @@ The pilot database is at migration 009 (see the [status log](IMPLEMENTATION_STAT
 
 **Image smoke versus the functional pilot.** The release image runs with `NODE_ENV=production` and `APP_ENV` set to staging or production. Its smoke proves migrations, start-up of the API, worker, shop and ERP, the anonymous boundary, web rendering, hold expiry and an application rollback, all on an empty database. In that mode the API refuses order placement, POS sales and tenders, return requests and decisions, workshop settlement and the WhatsApp simulation. These journeys run only on the local pilot and in disposable CI, against the isolated test adapter. Enabling them in a release needs an implemented and verified commercial payment and messaging adapter, not just credentials, as well as the gates above.
 
+**Domain events.** Orders, payments, stock and jobs record events in the same transaction as each change. Only notice requests have a consumer: the worker's offline notice drain. On the pilot at the `b6b2f69` refresh, all 5 notice requests were processed and 530 events of 23 other types were unprocessed. These are not undelivered messages. A relay, a retention period and any external integration for them need a decision before staging.
+
 ## Pilot approval checklist
 
 None of these is implied by a green run or the local preview:
 
-- [ ] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects
+- [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` (see the [status log](IMPLEMENTATION_STATUS.md)); repeat it for any later code candidate
 - [ ] Business review of the preview journeys by the owner and a branch lead (UAT sign-off per scenario)
 - [ ] Approved catalogue, prices, images and opening stock counts (current records are synthetic)
 - [ ] Delivery zones and fees, pickup and return terms (none configured; tests pin a synthetic fee)
