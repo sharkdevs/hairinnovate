@@ -1,4 +1,5 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, text } from "./api";
@@ -112,10 +113,12 @@ export async function postStock(
   } catch (e) {
     return { error: issue(e) };
   }
-  if (op === "threshold")
+  if (op === "threshold") {
+    revalidatePath("/inventory");
     redirect(
       `/inventory?${new URLSearchParams({ q: get("sku"), locationId })}#balances`,
     );
+  }
   if (op === "supplier")
     redirect(
       `/procurement?supplier=${encodeURIComponent(get("name").slice(0, 120))}`,

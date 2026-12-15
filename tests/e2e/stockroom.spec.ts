@@ -126,6 +126,17 @@ test("receiving against an older purchase order retains the source and reconcile
       .getByLabel("Threshold reason")
       .fill("Synthetic receiving review");
     await page.getByRole("button", { name: "Save threshold" }).click();
+    await expect
+      .poll(async () => {
+        const balance = await db.inventoryBalance.findUniqueOrThrow({
+          where: {
+            variantId_locationId: { variantId, locationId: location.id },
+          },
+          select: { reorderThreshold: true },
+        });
+        return balance.reorderThreshold;
+      })
+      .toBe(3);
     await expect(page.locator("#balances tbody strong")).toHaveText(
       "Low stock",
     );
