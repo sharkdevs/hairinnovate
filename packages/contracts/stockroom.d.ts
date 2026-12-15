@@ -10,7 +10,12 @@ export type StockKey = {
   locationName: string;
 };
 type Quantities = { onHand: number; reserved: number; unavailable: number };
-export type Balance = StockKey & Quantities & { available: number };
+export type Balance = StockKey &
+  Quantities & {
+    available: number;
+    reorderThreshold: number | null;
+    lowStock: boolean;
+  };
 export type ReconciledBalance = StockKey &
   Quantities & {
     ledgerOnHand: number;

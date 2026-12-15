@@ -8,7 +8,7 @@ import { takeStaffLoginSlot } from "./staff-login-window";
 test("receiving against an older purchase order retains the source and reconciles quarantine", async ({
   page,
 }, info) => {
-  test.setTimeout(180000);
+  test.setTimeout(Math.max(info.project.timeout, 180000));
   assertTestEnvironment(process.env);
   const erp = `http://127.0.0.1:${Number(info.project.metadata.erpPort ?? 3101)}`;
   const db = new PrismaClient();
@@ -117,7 +117,30 @@ test("receiving against an older purchase order retains the source and reconcile
       "0",
       "1",
       "3",
+      "Not set",
     ]);
+    await page.getByText("Edit reorder threshold", { exact: true }).click();
+    await page.getByText(`${sku} · Sample receiving · Level: Not set`).click();
+    await page.getByLabel("Reorder level (units)").fill("3");
+    await page
+      .getByLabel("Threshold reason")
+      .fill("Synthetic receiving review");
+    await page.getByRole("button", { name: "Save threshold" }).click();
+    await expect(page.locator("#balances tbody strong")).toHaveText(
+      "Low stock",
+    );
+    await page.getByLabel("Low stock only (balances)").check();
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(page).toHaveURL(/lowStock=true/);
+    await expect(page.locator("#balances tbody tr")).toContainText(sku);
+    await expect(page.locator("#movements")).toContainText(
+      "Damaged on receipt",
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
     expect(
       (await db.purchaseOrder.findUniqueOrThrow({ where: { id: oldest.id } }))
         .status,

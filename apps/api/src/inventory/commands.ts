@@ -12,6 +12,7 @@ import {
   orderInput,
   parse,
   receiptInput,
+  thresholdInput,
   transferInput,
 } from "./inputs";
 import { lockBalance, postMovement } from "./ledger";
@@ -49,7 +50,9 @@ export async function command(
   operation: string,
   keyHeader: unknown,
   body: unknown,
-  apply: (tx: Tx) => Promise<{ id: string }>,
+  apply: (
+    tx: Tx,
+  ) => Promise<{ id: string; auditDetails?: Prisma.InputJsonObject }>,
 ) {
   const branchId = staffBranch(actor);
   const key = parse(
@@ -76,7 +79,7 @@ export async function command(
             throw new ConflictException("Conflicting reuse of idempotency key");
           return { id: prior.resultId };
         }
-        const { id } = await apply(tx);
+        const { id, auditDetails } = await apply(tx);
         await tx.inventoryCommand.create({
           data: {
             actorId: actor.id,
@@ -94,6 +97,7 @@ export async function command(
             action: operation,
             entityType: event.entity,
             entityId: id,
+            details: auditDetails,
           },
         });
         await tx.outboxEvent.create({
@@ -122,6 +126,10 @@ const commandEvents: Record<string, { entity: string; name: string }> = {
     name: "InventoryAdjusted",
   },
   "inventory.count": { entity: "StockCount", name: "StockCountPosted" },
+  "inventory.threshold": {
+    entity: "InventoryBalance",
+    name: "StockThresholdChanged",
+  },
   "inventory.transfer": { entity: "StockTransfer", name: "StockTransferred" },
   "inventory.receive": { entity: "GoodsReceipt", name: "InventoryReceived" },
   "procurement.supplier": { entity: "Supplier", name: "SupplierCreated" },
@@ -130,6 +138,25 @@ const commandEvents: Record<string, { entity: string; name: string }> = {
     name: "PurchaseOrderCreated",
   },
 };
+
+export async function setThreshold(
+  tx: Tx,
+  actor: StockStaff,
+  input: z.infer<typeof thresholdInput>,
+) {
+  const { locationId, variantId, expectedThreshold, reorderThreshold } = input;
+  await assertLocations(tx, actor, locationId);
+  const balance = await lockBalance(tx, { locationId, variantId });
+  if (balance.reorderThreshold !== expectedThreshold)
+    throw new ConflictException(
+      "Reorder threshold changed; refresh and review",
+    );
+  await tx.inventoryBalance.update({
+    where: { id: balance.id },
+    data: { reorderThreshold },
+  });
+  return { id: balance.id, auditDetails: input };
+}
 
 export async function transfer(
   tx: Tx,

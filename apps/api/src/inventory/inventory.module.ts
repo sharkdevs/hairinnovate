@@ -21,12 +21,14 @@ import {
   purchaseOrder,
   receive,
   recordCount,
+  setThreshold,
   staffBranch,
   type StockStaff,
   transfer,
 } from "./commands";
 import {
   adjustmentInput,
+  balancePageInput,
   countInput,
   documentPageInput,
   identifier,
@@ -37,11 +39,12 @@ import {
   searchPageInput,
   stockPageInput,
   supplierInput,
+  thresholdInput,
   transferInput,
 } from "./inputs";
-import { available, postMovement } from "./ledger";
+import { postMovement } from "./ledger";
 import { reconciliation } from "./reconciliation";
-import { contains, movements, pageOf } from "./registers";
+import { balances, contains, movements, pageOf } from "./registers";
 
 const CommandHeader = () =>
   ApiHeader({
@@ -101,38 +104,24 @@ export class InventoryController {
   @Get()
   @Requires("inventory.read")
   async list(@Actor() actor: StockStaff, @Query() query: unknown) {
-    const { limit, offset, variantId, locationId, q } = parse(
-      stockPageInput,
-      query,
+    return balances(
+      this.db,
+      staffBranch(actor),
+      parse(balancePageInput, query),
     );
-    const rows = await this.db.inventoryBalance.findMany({
-      where: {
-        variantId,
-        variant: { sku: contains(q) },
-        locationId,
-        location: { branchId: staffBranch(actor) },
-      },
-      take: limit + 1,
-      skip: offset,
-      orderBy: [{ locationId: "asc" }, { variantId: "asc" }],
-      select: {
-        variantId: true,
-        locationId: true,
-        onHand: true,
-        reserved: true,
-        unavailable: true,
-        variant: { select: { sku: true } },
-        location: names.location,
-      },
-    });
-    return pageOf(
-      rows.map(({ variant, location, ...b }) => ({
-        ...b,
-        sku: variant.sku,
-        locationName: location.name,
-        available: available(b),
-      })),
-      limit,
+  }
+
+  @Post("thresholds")
+  @CommandHeader()
+  @Requires("inventory.adjust")
+  threshold(
+    @Actor() actor: StockStaff,
+    @Body() raw: unknown,
+    @Headers("idempotency-key") key?: string,
+  ) {
+    const input = parse(thresholdInput, raw);
+    return command(this.db, actor, "inventory.threshold", key, input, (tx) =>
+      setThreshold(tx, actor, input),
     );
   }
 

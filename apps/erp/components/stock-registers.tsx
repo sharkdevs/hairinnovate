@@ -46,6 +46,8 @@ export function stockQuery(
   const supplier = params.get("supplier") ?? "";
   const product = params.get("product") ?? q;
   const locationId = params.get("locationId") ?? "";
+  const lowStock = path === "/inventory" && raw.lowStock === "true";
+  if (lowStock) params.set("lowStock", "true");
   if (
     locationId &&
     !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(locationId)
@@ -62,6 +64,7 @@ export function stockQuery(
     else {
       query.set("q", q);
       if (locationId) query.set("locationId", locationId);
+      if (lowStock && key === "balances") query.set("lowStock", "true");
       if (key === "orders" || key === "receipts")
         query.set("supplier", supplier);
     }
@@ -95,7 +98,7 @@ export function stockQuery(
       </nav>
     );
   }
-  return { path, q, locationId, supplier, product, load, pager };
+  return { path, q, locationId, supplier, product, lowStock, load, pager };
 }
 
 type Query = ReturnType<typeof stockQuery>;
@@ -177,6 +180,17 @@ export function StockFilters({
           )}
         </div>
         <div className="actions">
+          {query.path === "/inventory" && (
+            <label className="row">
+              <input
+                type="checkbox"
+                name="lowStock"
+                value="true"
+                defaultChecked={query.lowStock}
+              />
+              Low stock only (balances)
+            </label>
+          )}
           <button className="button secondary">Apply filters</button>
           <Link href={query.path}>Clear filters</Link>
         </div>

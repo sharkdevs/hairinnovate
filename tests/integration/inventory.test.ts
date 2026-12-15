@@ -728,6 +728,161 @@ test("older suppliers, PO lines and receipts stay identifiable off the choice pa
   assert.equal(movement.source, `${name} B · ${receipt.deliveryReference}`);
 });
 
+test("thresholds compare available units, not on-hand, and zero is distinct from unset", async () => {
+  const { variantId } = await stockFixture(4);
+  const base = { variantId, locationId };
+  const low = { variantId, lowStock: "true" };
+  const reason = "Synthetic cycle review";
+  const adjust = (
+    site: string,
+    quantityDelta: number,
+    bucket: "AVAILABLE" | "UNAVAILABLE",
+  ) =>
+    inventory.adjust(
+      staff(),
+      { variantId, locationId: site, quantityDelta, bucket, reason },
+      randomUUID(),
+    );
+  await adjust(secondaryLocation, 1, "UNAVAILABLE");
+  await adjust(locationId, 2, "UNAVAILABLE");
+  assert.deepEqual((await inventory.list(staff(), low)).items, []);
+  const input = {
+    ...base,
+    expectedThreshold: null,
+    reorderThreshold: 3,
+    reason,
+  };
+  const key = randomUUID();
+  const [first, retry] = await Promise.all([
+    inventory.threshold(staff(), input, key),
+    inventory.threshold(staff(), input, key),
+  ]);
+  assert.equal(first.id, retry.id);
+  const audit = await db.auditEvent.findMany({
+    where: { action: "inventory.threshold", actorId, entityId: first.id },
+  });
+  assert.equal(audit.length, 1);
+  assert.deepEqual(audit[0].details, input);
+  assert.deepEqual((await inventory.list(staff(), low)).items, []);
+  const orderId = (await order()).id;
+  const hold = await db.$transaction((tx) =>
+    reserve(tx, {
+      ...base,
+      orderId,
+      quantity: 1,
+      expiresAt: new Date(Date.now() + 600000),
+    }),
+  );
+  const [row] = (await inventory.list(staff(), low)).items;
+  assert.equal(row.locationId, locationId);
+  assert.equal(row.available, 3);
+  assert.equal(row.onHand, 6);
+  assert.equal(row.lowStock, true);
+  assert.equal(row.reorderThreshold, 3);
+  await inventory.threshold(
+    staff(),
+    {
+      ...input,
+      locationId: secondaryLocation,
+      reorderThreshold: 0,
+    },
+    randomUUID(),
+  );
+  const page = await inventory.list(staff(), { ...low, limit: 1 });
+  assert.equal(page.hasMore, true);
+  assert.equal(
+    (await inventory.list(staff(), { ...low, limit: 1, offset: 1 })).items
+      .length,
+    1,
+  );
+  await db.$transaction((tx) => releaseReservation(tx, hold.id));
+  const [zero] = (await inventory.list(staff(), low)).items;
+  assert.equal(zero.reorderThreshold, 0);
+  assert.equal(zero.locationId, secondaryLocation);
+  await inventory.threshold(
+    staff(),
+    {
+      ...input,
+      locationId: secondaryLocation,
+      expectedThreshold: 0,
+      reorderThreshold: null,
+    },
+    randomUUID(),
+  );
+  assert.deepEqual((await inventory.list(staff(), low)).items, []);
+  assert.equal(await db.inventoryMovement.count({ where: { variantId } }), 3);
+  assert.ok(
+    (await inventory.reconcile(staff(), { variantId })).items.every(
+      (b) => b.matches,
+    ),
+  );
+});
+
+test("threshold rejects invalid, conflicting, stale and out-of-branch changes", async () => {
+  const { variantId } = await stockFixture(1);
+  const input = {
+    variantId,
+    locationId,
+    reason: "Synthetic review",
+    expectedThreshold: null,
+    reorderThreshold: 1,
+  };
+  for (const reorderThreshold of [-1, 1.1, "0", 1_000_001, undefined])
+    assert.throws(
+      () =>
+        inventory.threshold(
+          staff(),
+          { ...input, reorderThreshold },
+          randomUUID(),
+        ),
+      /invalid/i,
+    );
+  assert.throws(
+    () => inventory.threshold(staff(), { ...input, reason: " " }, randomUUID()),
+    /invalid/i,
+  );
+  await assert.rejects(
+    inventory.threshold(
+      staff(),
+      { ...input, locationId: foreignLocation },
+      randomUUID(),
+    ),
+    /location/i,
+  );
+  const key = randomUUID();
+  const result = await inventory.threshold(staff(), input, key);
+  await assert.rejects(
+    inventory.threshold(staff(), { ...input, reorderThreshold: 0 }, key),
+    /reuse/i,
+  );
+  await assert.rejects(
+    inventory.threshold(
+      staff(),
+      { ...input, reorderThreshold: 0 },
+      randomUUID(),
+    ),
+    /changed/i,
+  );
+  assert.equal(
+    await db.auditEvent.count({
+      where: { action: "inventory.threshold", entityId: result.id },
+    }),
+    1,
+  );
+  const otherBranch = await db.location.findUniqueOrThrow({
+    where: { id: foreignLocation },
+  });
+  assert.deepEqual(
+    (
+      await inventory.list(
+        { ...staff(), branchId: otherBranch.branchId },
+        { variantId, lowStock: "true" },
+      )
+    ).items,
+    [],
+  );
+});
+
 test("posted movement and reservation history reject rewrites in the database itself", async () => {
   const { variantId } = await stockFixture(1);
   const orderId = (await order()).id;
@@ -827,6 +982,19 @@ test("HTTP staff guard enforces specific permission, branch and revocation for e
     );
     const key = randomUUID();
     assert.equal((await post(locationId, key)).status, 403);
+    const setThreshold = (site: string) =>
+      fetch(`${base}/thresholds`, {
+        method: "POST",
+        headers: { ...headers, "Idempotency-Key": randomUUID() },
+        body: JSON.stringify({
+          variantId,
+          locationId: site,
+          expectedThreshold: null,
+          reorderThreshold: 0,
+          reason: "Synthetic opening review",
+        }),
+      });
+    assert.equal((await setThreshold(locationId)).status, 403);
     const costUrl = `${base.replace("/inventory", "/procurement")}/purchase-orders/${randomUUID()}/costs`;
     assert.equal((await fetch(costUrl, { headers })).status, 403);
     const suppliersUrl = `${base}/receipt-suppliers`;
@@ -881,6 +1049,8 @@ test("HTTP staff guard enforces specific permission, branch and revocation for e
       403,
     );
     await grant("inventory.adjust");
+    assert.equal((await setThreshold(foreignLocation)).status, 404);
+    assert.equal((await setThreshold(locationId)).status, 201);
     assert.equal((await post(foreignLocation, key)).status, 404);
     for (const invalid of [undefined, "", "not-a-uuid"]) {
       assert.equal((await post(locationId, invalid)).status, 400);

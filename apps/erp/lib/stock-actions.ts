@@ -3,11 +3,18 @@ import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, text } from "./api";
 export type StockOperation =
-  "adjust" | "transfer" | "count" | "supplier" | "purchase" | "receipt";
+  | "adjust"
+  | "transfer"
+  | "count"
+  | "supplier"
+  | "purchase"
+  | "receipt"
+  | "threshold";
 const operations = {
   adjust: ["inventory.adjust", "admin/inventory/adjustments"],
   transfer: ["inventory.transfer", "admin/inventory/transfers"],
   count: ["inventory.adjust", "admin/inventory/counts"],
+  threshold: ["inventory.adjust", "admin/inventory/thresholds"],
   supplier: ["procurement.manage", "admin/procurement/suppliers"],
   purchase: ["procurement.manage", "admin/procurement/purchase-orders"],
   receipt: ["inventory.receive", "admin/inventory/receipts"],
@@ -30,6 +37,23 @@ export async function postStock(
     unitCost = get("unitCost");
   let data;
   switch (op) {
+    case "threshold": {
+      const clear = f.has("clear");
+      const expectedThreshold = n("expected");
+      const reorderThreshold = n("threshold");
+      if (!clear && reorderThreshold === null)
+        return { error: "Enter a whole number or choose to clear the level." };
+      if (f.get("expected") !== "" && expectedThreshold === null)
+        return { error: "Refresh and review the current reorder level." };
+      data = {
+        variantId,
+        locationId,
+        reason,
+        expectedThreshold,
+        reorderThreshold: clear ? null : reorderThreshold,
+      };
+      break;
+    }
     case "adjust":
       data = { variantId, locationId, reason, quantityDelta: quantity };
       break;
@@ -88,6 +112,10 @@ export async function postStock(
   } catch (e) {
     return { error: issue(e) };
   }
+  if (op === "threshold")
+    redirect(
+      `/inventory?${new URLSearchParams({ q: get("sku"), locationId })}#balances`,
+    );
   if (op === "supplier")
     redirect(
       `/procurement?supplier=${encodeURIComponent(get("name").slice(0, 120))}`,

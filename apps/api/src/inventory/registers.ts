@@ -1,7 +1,11 @@
-import type { Movement, RegisterPage } from "@hair/contracts/stockroom";
+import type {
+  Balance,
+  Movement,
+  RegisterPage,
+} from "@hair/contracts/stockroom";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { z } from "zod";
-import type { stockPageInput } from "./inputs";
+import type { balancePageInput, stockPageInput } from "./inputs";
 
 export type StockPage = z.infer<typeof stockPageInput>;
 
@@ -21,6 +25,36 @@ export function skuFilter(q?: string) {
   return filter
     ? Prisma.sql`AND v.sku ILIKE ${`%${filter.contains}%`}`
     : Prisma.empty;
+}
+
+export async function balances(
+  db: PrismaClient,
+  branchId: string,
+  {
+    variantId,
+    locationId,
+    q,
+    lowStock,
+    limit,
+    offset,
+  }: z.infer<typeof balancePageInput>,
+) {
+  const rows = await db.$queryRaw<Balance[]>`
+    WITH stock AS (
+      SELECT b."variantId", v.sku, b."locationId", l.name AS "locationName",
+        b."onHand", b.reserved, b.unavailable, b."reorderThreshold",
+        b."onHand" - b.reserved - b.unavailable AS available
+      FROM "InventoryBalance" b
+      JOIN "Location" l ON l.id = b."locationId"
+      JOIN "ProductVariant" v ON v.id = b."variantId"
+      WHERE l."branchId" = ${branchId}::uuid ${skuFilter(q)}
+        ${variantId ? Prisma.sql`AND b."variantId" = ${variantId}::uuid` : Prisma.empty}
+        ${locationId ? Prisma.sql`AND b."locationId" = ${locationId}::uuid` : Prisma.empty}
+    )
+    SELECT *, COALESCE(available <= "reorderThreshold", false) AS "lowStock" FROM stock
+    ${lowStock === "true" ? Prisma.sql`WHERE available <= "reorderThreshold"` : Prisma.empty}
+    ORDER BY "locationId", "variantId" LIMIT ${limit + 1} OFFSET ${offset}`;
+  return pageOf(rows, limit);
 }
 
 export async function movements(

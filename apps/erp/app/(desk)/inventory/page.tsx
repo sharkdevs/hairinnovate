@@ -64,7 +64,13 @@ export default async function Inventory({
           />
         )}
         <section className="panel stack" id="balances">
-          <h2>Stock by location</h2>
+          <h2>
+            {query.lowStock ? "Low stock by location" : "Stock by location"}
+          </h2>
+          <p>
+            Low stock means available units are at or below the reorder level.
+            Unset levels are excluded from alerts.
+          </p>
           {balances.length ? (
             <div className="scroll-table">
               <table>
@@ -77,6 +83,7 @@ export default async function Inventory({
                       "Reserved",
                       "Unavailable",
                       "Available",
+                      "Reorder level",
                     ].map((v) => (
                       <th key={v}>{v}</th>
                     ))}
@@ -91,18 +98,78 @@ export default async function Inventory({
                       <td>{b.reserved}</td>
                       <td>{b.unavailable}</td>
                       <td>{b.available}</td>
+                      <td>
+                        {b.reorderThreshold ?? "Not set"}
+                        {b.lowStock && (
+                          <strong className="pill">Low stock</strong>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <Empty title="No stock balances">
-              Check the filters or record stock for this location.
+            <Empty
+              title={
+                query.lowStock ? "No matching low stock" : "No stock balances"
+              }
+            >
+              Check the filters or review the reorder levels for this location.
             </Empty>
           )}
           {query.pager("balances", stock)}
         </section>
+        {has(user, "inventory.adjust") && balances.length > 0 && (
+          <details className="panel">
+            <summary>Edit reorder threshold</summary>
+            <p>
+              Choose a balance on this page. Zero warns only when no units are
+              available. Changing a level never places an order.
+            </p>
+            {balances.map((b) => (
+              <details key={b.variantId + b.locationId}>
+                <summary>
+                  {b.sku} · {b.locationName} · Level:{" "}
+                  {b.reorderThreshold ?? "Not set"}
+                </summary>
+                <ActionForm
+                  action={postStock.bind(null, "threshold", randomUUID())}
+                >
+                  <input type="hidden" name="sku" value={b.sku} />
+                  <input type="hidden" name="variantId" value={b.variantId} />
+                  <input type="hidden" name="locationId" value={b.locationId} />
+                  <input
+                    type="hidden"
+                    name="expected"
+                    value={b.reorderThreshold ?? ""}
+                  />
+                  <Field label="Reorder level (units)">
+                    <input
+                      name="threshold"
+                      type="number"
+                      min={0}
+                      max={1000000}
+                      step={1}
+                      defaultValue={b.reorderThreshold ?? ""}
+                      required={b.reorderThreshold === null}
+                    />
+                  </Field>
+                  {b.reorderThreshold !== null && (
+                    <label className="row">
+                      <input type="checkbox" name="clear" /> Clear this reorder
+                      level instead
+                    </label>
+                  )}
+                  <Field label="Threshold reason">
+                    <input name="reason" maxLength={500} required />
+                  </Field>
+                  <Submit>Save threshold</Submit>
+                </ActionForm>
+              </details>
+            ))}
+          </details>
+        )}
         {has(user, "inventory.adjust") && (
           <details className="panel">
             <summary>Adjust stock</summary>

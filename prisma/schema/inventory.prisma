@@ -26,15 +26,16 @@ enum PurchaseOrderStatus {
 }
 
 model InventoryBalance {
-  id          String         @id @default(uuid()) @db.Uuid
-  variantId   String         @db.Uuid
-  locationId  String         @db.Uuid
-  onHand      Int            @default(0)
-  reserved    Int            @default(0)
-  unavailable Int            @default(0)
-  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
-  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
-  location    Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  id               String         @id @default(uuid()) @db.Uuid
+  variantId        String         @db.Uuid
+  locationId       String         @db.Uuid
+  onHand           Int            @default(0)
+  reserved         Int            @default(0)
+  unavailable      Int            @default(0)
+  reorderThreshold Int?
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+  variant          ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location         Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
 
   @@unique([variantId, locationId])
   @@index([locationId, id])

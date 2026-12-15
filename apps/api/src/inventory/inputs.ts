@@ -113,6 +113,16 @@ export const stockPageInput = searchPageInput.extend({
   locationId: identifier.optional(),
 });
 export const documentPageInput = stockPageInput.extend({ supplier: search });
+export const balancePageInput = stockPageInput.extend({
+  lowStock: z.enum(["true", "false"]).optional(),
+});
+export const thresholdInput = z.strictObject({
+  variantId: identifier,
+  locationId: identifier,
+  expectedThreshold: units.nullable(),
+  reorderThreshold: units.nullable(),
+  reason,
+});
 
 export function parse<T extends z.ZodTypeAny>(
   schema: T,
