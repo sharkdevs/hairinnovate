@@ -26,6 +26,10 @@ import * as dto from "./input";
 import type { Request } from "express";
 import { Actor, bearer, Public, Requires } from "../auth/access";
 import { CommerceService } from "./commerce.service";
+import {
+  PaymentReviewController,
+  PaymentReviewService,
+} from "./payment-review";
 import type { Staff } from "./shared";
 
 const CartSecret = () => Headers("x-cart-token");
@@ -308,8 +312,8 @@ export class CommerceController {
 }
 
 @Module({
-  providers: [CommerceService],
-  controllers: [CommerceController],
+  providers: [CommerceService, PaymentReviewService],
+  controllers: [CommerceController, PaymentReviewController],
   exports: [CommerceService],
 })
 export class CommerceModule {}

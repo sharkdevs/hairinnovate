@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Empty, Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { call, has, requirePerm } from "@/lib/api";
 import { reportRange } from "@/lib/reports";
@@ -38,6 +39,11 @@ export default async function Reports({
         cancelled orders are excluded.
       </Heading>
       <div className="stack">
+        {has(u, "orders.read") && (
+          <Link className="quiet-link" href="/reports/payments">
+            Payment review
+          </Link>
+        )}
         <form action="/reports" className="panel form">
           <div className="two">
             <Field label="From (Nairobi, inclusive)">

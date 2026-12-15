@@ -1,10 +1,8 @@
-import { ForbiddenException } from "@nestjs/common";
 import type { Order, PrismaClient } from "@prisma/client";
 import { commitReservation, releaseReservation } from "../inventory/ledger";
-import type { TestCallback } from "./rules";
-import { fingerprint, validCallbackSignature } from "./rules";
+import { paymentProvider } from "./payment-provider";
+import { fingerprint, type TestCallback } from "./rules";
 import {
-  callbackSecret,
   commerceTx,
   conflict,
   dbTime,
@@ -12,10 +10,8 @@ import {
   fixed,
   guestOrder,
   lock,
-  missing,
   once,
   paymentState,
-  reference,
   state,
   type Tx,
 } from "./shared";
@@ -89,7 +85,7 @@ export async function initiateTest(
   token: string | undefined,
   key: string | undefined,
 ) {
-  callbackSecret();
+  const adapter = paymentProvider("test");
   const order = await guestOrder(tx, orderNumber, token, true);
   return once(tx, `initiate:${order.id}`, key, { orderNumber }, async () => {
     if (
@@ -100,13 +96,13 @@ export async function initiateTest(
       throw conflict("Order is not awaiting payment or has expired");
     }
     let payment = await tx.payment.findFirst({
-      where: { orderId: order.id, method: "TEST" },
+      where: { orderId: order.id, method: adapter.method },
     });
     if (!payment) {
       payment = await tx.payment.create({
         data: {
           orderId: order.id,
-          method: "TEST",
+          method: adapter.method,
           amount: order.total,
           currency: order.currency,
           status: "PENDING",
@@ -125,8 +121,7 @@ export async function initiateTest(
       attempt = await tx.paymentAttempt.create({
         data: {
           paymentId: payment.id,
-          provider: "test",
-          providerReference: reference("test"),
+          ...adapter.initiate(),
         },
       });
       await tx.order.update({
@@ -153,9 +148,8 @@ export async function verifiedCallback(
   signature: string | undefined,
   input: TestCallback,
 ) {
-  if (provider !== "test") throw missing();
-  if (!validCallbackSignature(input, signature, callbackSecret()))
-    throw new ForbiddenException("Invalid provider signature");
+  const adapter = paymentProvider(provider);
+  adapter.verify(input, signature);
   const digest = fingerprint(input);
   const outcome = await commerceTx(db, async (tx) => {
     await lock(tx, `callback:${provider}:${input.eventId}`);
@@ -186,7 +180,7 @@ export async function verifiedCallback(
       attempt.providerReference !== input.providerReference ||
       attempt.paymentId !== input.paymentId ||
       attempt.payment.orderId !== order.id ||
-      attempt.payment.method !== "TEST" ||
+      attempt.payment.method !== adapter.method ||
       attempt.payment.currency !== input.currency ||
       order.currency !== input.currency ||
       fixed(attempt.payment.amount) !== input.amount ||
