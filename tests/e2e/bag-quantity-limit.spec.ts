@@ -165,10 +165,32 @@ async function addToBag(page: Page, line: Line, quantity: number) {
   await page.getByLabel("Quantity to add").fill(String(quantity));
   await page.getByRole("button", { name: "Add to bag" }).click();
 }
-async function setQuantity(page: Page, line: Line, quantity: number) {
+// The typed value proves nothing: wait for the bag update, then its stored quantity and recalculated line total.
+async function setQuantity(
+  page: Page,
+  f: Fixture,
+  line: Line,
+  quantity: number,
+) {
   const field = page.getByLabel(`Quantity for ${line.sku}`);
+  const article = page.locator("article").filter({ has: field });
   await field.fill(String(quantity));
-  await page.getByRole("button", { name: "Update quantity" }).click();
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && new URL(r.url()).pathname === "/cart",
+  );
+  await article.getByRole("button", { name: "Update quantity" }).click();
+  expect((await saved).status()).toBeLessThan(400);
+  await expect
+    .poll(async () =>
+      (await storedQuantities(f))
+        .filter((i) => i.variantId === line.variantId)
+        .map((i) => i.quantity),
+    )
+    .toEqual([quantity]);
+  await expect(article).toContainText(
+    `Line total: KSh ${(quantity * 30).toLocaleString("en-US")}.00`,
+  );
   await expect(field).toHaveValue(String(quantity));
 }
 
@@ -199,8 +221,8 @@ test("a bag line accepts 1,000 units, and an accumulated add above it is explain
       }, value);
     expect(await overflows("1001")).toBe(true);
     expect(await overflows("1000")).toBe(false);
-    await setQuantity(page, line, 400);
-    await setQuantity(page, line, 1000);
+    await setQuantity(page, f, line, 400);
+    await setQuantity(page, f, line, 1000);
 
     await addToBag(page, line, 1);
     const full = page.getByRole("main").getByRole("alert");
@@ -212,7 +234,7 @@ test("a bag line accepts 1,000 units, and an accumulated add above it is explain
     ]);
 
     await page.goto(`${shop}/cart`);
-    await setQuantity(page, line, 400);
+    await setQuantity(page, f, line, 400);
     await addToBag(page, line, 601);
     await expect(page.getByRole("main").getByRole("alert")).toContainText(
       "Your bag already has 400 of this option. One order can hold up to 1,000 of an option, so add 600 or fewer.",
