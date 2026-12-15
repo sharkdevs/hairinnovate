@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { optionHref } from "@hair/shared";
 import { withRevision } from "@hair/shared/option-revision";
 import { storefrontOrigin } from "../../packages/config";
+import { availableLinks } from "../../apps/erp/lib/product-links";
 import { catalogueCard } from "../../apps/storefront/lib/catalogue-selection";
 import {
   initialChoice,
@@ -80,6 +81,36 @@ test("exact links remain compatible across surfaces, stock changes and attribute
       Object.fromEntries(new URL(link).searchParams),
     ),
     { id: second.id, notice: "" },
+  );
+});
+test("the desk offers only in-stock options and copies the same public URL as the shop", () => {
+  const shop = "https://shop.example.test";
+  const product = {
+    id: "piece",
+    name: "Studio piece",
+    slug: "studio-piece",
+    description: "Not needed in the handoff",
+    category: { id: "cat", name: "Wigs", slug: "wigs" },
+    media: [],
+    variants: [{ ...first, available: 0 }, second],
+  };
+  const option = withRevision(product.name, second);
+  assert.deepEqual(availableLinks([product], shop), [
+    {
+      name: product.name,
+      sku: second.sku,
+      description: "Texture: Curly · Length: 18 in",
+      price: second.price,
+      currency: second.currency,
+      link: shareText(shop, product.slug, product.name, option).link,
+    },
+  ]);
+  assert.deepEqual(
+    availableLinks(
+      [{ ...product, variants: [{ ...second, available: -1 }] }],
+      shop,
+    ),
+    [],
   );
 });
 test("exact SKU cards carry the displayed option to detail, even with a cheaper option of the same texture", () => {

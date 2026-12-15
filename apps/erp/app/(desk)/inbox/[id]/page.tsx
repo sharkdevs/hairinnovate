@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm, seg, type List } from "@/lib/api";
@@ -7,6 +8,7 @@ import { Pager, QueueControls } from "@/components/queue-controls";
 import { threadChange } from "@/lib/relationships-actions";
 import { queueQuery, readQueue, type Paged, type Params } from "@/lib/queue";
 import { manualChannels } from "@hair/shared";
+import { ProductLinks } from "./product-links";
 type Thread = {
   channel: keyof typeof manualChannels;
   customer: { id: string; name: string; phone: string };
@@ -119,6 +121,9 @@ export default async function InboxRecord({
               <Submit>Assign record</Submit>
             </ActionForm>
           </section>
+          <Suspense fallback={<p role="status">Searching the shop…</p>}>
+            <ProductLinks path={path} params={query} />
+          </Suspense>
           <section className="panel stack">
             <h2>Order attribution</h2>
             {links.items.map((p) => (
