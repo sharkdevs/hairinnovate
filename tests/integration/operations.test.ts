@@ -184,7 +184,9 @@ test("phone deduplication never grants branch profile access without verified li
   );
   assert.deepEqual(guest, { id: c.id });
   await assert.rejects(crm.customer(other, submitted));
-  await assert.rejects(crm.openThread(other, submitted));
+  await assert.rejects(
+    crm.openThread(other, { ...submitted, channel: "PHONE_MANUAL" }),
+  );
   await assert.rejects(crm.profile(other, c.id));
   const r = await jobs.request({
     ...submitted,
@@ -506,7 +508,11 @@ test("one identity across channels, scoped order links, consent withdrawal and n
     phone = `+254${local.slice(1)}`;
   const [c, thread] = await Promise.all([
     crm.customer(manager, { name: "Synthetic inbox contact", phone: local }),
-    crm.openThread(manager, { name: "Synthetic inbox contact", phone }),
+    crm.openThread(manager, {
+      name: "Synthetic inbox contact",
+      phone,
+      channel: "WHATSAPP_MANUAL",
+    }),
   ]);
   assert.equal(c.id, thread.customerId);
   const matched = await crm.customer(manager, {
@@ -543,6 +549,26 @@ test("one identity across channels, scoped order links, consent withdrawal and n
   });
   const touch = await crm.link(manager, thread.id, { orderId: order.id });
   assert.equal(touch.source, "whatsapp");
+  const inboxContact = { name: "Synthetic inbox contact", phone: local };
+  assert.throws(
+    () => crm.openThread(manager, inboxContact),
+    /Invalid request fields/,
+  );
+  assert.throws(
+    () => crm.openThread(manager, { ...inboxContact, channel: "UNKNOWN" }),
+    /Invalid request fields/,
+  );
+  const instagram = await crm.openThread(manager, {
+    ...inboxContact,
+    channel: "INSTAGRAM_MANUAL",
+  });
+  assert.notEqual(instagram.id, thread.id);
+  assert.equal(instagram.customerId, thread.customerId);
+  assert.equal(
+    (await crm.link(manager, instagram.id, { orderId: order.id })).source,
+    "instagram",
+  );
+  assert.equal(await db.customer.count({ where: { phone } }), 1);
   assert.equal(
     (await crm.link(manager, thread.id, { orderId: order.id })).id,
     touch.id,
@@ -550,6 +576,7 @@ test("one identity across channels, scoped order links, consent withdrawal and n
   const other = await crm.openThread(manager, {
     name: "Another synthetic contact",
     phone: customerPhone(),
+    channel: "X_MANUAL",
   });
   await assert.rejects(
     crm.link(manager, other.id, { orderId: order.id }),
@@ -583,7 +610,7 @@ test("one identity across channels, scoped order links, consent withdrawal and n
     crm.notify(manager, notice),
     crm.notify(manager, notice),
   ]);
-  assert.equal(first?.status, "SIMULATED");
+  assert.equal(first?.status, "QUEUED");
   assert.equal(first?.id, again?.id);
   await crm.consent(manager, c.id, { ...pref, granted: false });
   await assert.rejects(
@@ -620,7 +647,7 @@ test("HTTP guards separate public requests, private receipt access, technician w
       data: {
         userId,
         tokenHash: tokenHash(raw),
-        expiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() + 3_600_000),
       },
     });
     return raw;
@@ -732,7 +759,7 @@ test("trade pricing requires an approved same-branch account, minimum, active SK
     data: {
       customerId: c.id,
       tokenHash: tokenHash(token),
-      expiresAt: new Date(Date.now() + 60_000),
+      expiresAt: new Date(Date.now() + 3_600_000),
     },
   });
   assert.equal(

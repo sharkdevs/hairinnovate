@@ -71,7 +71,7 @@ export async function threadChange(
   switch (op) {
     case "new":
       path = base;
-      data = { name: g("name"), phone: g("phone", 35) };
+      data = { name: g("name"), phone: g("phone", 35), channel: g("channel") };
       break;
     case "assign":
       path = `${base}/${seg(id)}/assignments`;

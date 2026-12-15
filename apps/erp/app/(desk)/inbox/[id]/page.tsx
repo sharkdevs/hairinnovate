@@ -3,7 +3,9 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm, seg, type List } from "@/lib/api";
 import { SelectField, type Option } from "@/components/stock-fields";
 import { threadChange } from "@/lib/relationships-actions";
+import { manualChannels } from "@hair/shared";
 type Thread = {
+  channel: keyof typeof manualChannels;
   customer: { id: string; name: string; phone: string };
   assignments: { id: string; userId: string; createdAt: string }[];
   messages: { id: string; text: string; createdAt: string }[];
@@ -35,7 +37,8 @@ export default async function InboxRecord({
   return (
     <>
       <Heading eyebrow="Manual inbox / Contact record" title={t.customer.name}>
-        {t.customer.phone} · No live messaging
+        {manualChannels[t.channel] ?? "Unrecognized channel"} ·{" "}
+        {t.customer.phone} · Manually recorded, no connected account
       </Heading>
       <div className="split">
         <section className="panel stack">

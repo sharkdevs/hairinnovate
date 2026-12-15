@@ -1,4 +1,6 @@
 import { ConflictException, Inject, Injectable } from "@nestjs/common";
+import { manualChannels } from "@hair/shared";
+import type { OfflineNoticeView } from "@hair/contracts";
 import { Db } from "../db";
 import {
   activeStaff,
@@ -431,7 +433,7 @@ export class RelationshipService {
   }
 
   openThread(actor: Staff, raw: unknown) {
-    const c = input.parse(input.contact, raw);
+    const { channel, ...c } = input.parse(input.openConversation, raw);
     return this.db.$transaction(async (tx) => {
       const branchId = branch(actor),
         customer = await matchContact(tx, branchId, c, {
@@ -441,7 +443,7 @@ export class RelationshipService {
       const key = {
         branchId,
         customerId: customer.id,
-        channel: "WHATSAPP_MANUAL",
+        channel,
       };
       await tx.conversation.createMany({ data: [key], skipDuplicates: true });
       return tx.conversation.findUniqueOrThrow({
@@ -497,6 +499,10 @@ export class RelationshipService {
     const d = input.parse(input.orderLink, raw);
     return this.db.$transaction(async (tx) => {
       const conversation = await thread(tx, actor, threadId);
+      if (!input.isManualChannel(conversation.channel))
+        throw new ConflictException(
+          "Cannot attribute an unknown conversation channel",
+        );
       const order = await tx.order.findFirst({
         where: {
           id: d.orderId,
@@ -512,7 +518,7 @@ export class RelationshipService {
           {
             ...key,
             customerId: conversation.customerId,
-            source: "whatsapp",
+            source: manualChannels[conversation.channel].toLowerCase(),
             medium: "staff-assisted",
             campaign: d.campaign,
             actorId: actor.id,
@@ -551,7 +557,49 @@ export class RelationshipService {
     const d = input.parse(input.notification, raw);
     return this.db.$transaction(async (tx) => {
       await scopedCustomer(tx, actor, d.customerId);
-      return simulate(tx, d.customerId, d.templateId, d.reference, actor.id);
+      return simulate(
+        tx,
+        { customerId: d.customerId, branchId: branch(actor) },
+        d.templateId,
+        d.reference,
+        actor.id,
+      );
     });
+  }
+
+  async notices(
+    actor: Staff,
+    query: unknown,
+  ): Promise<{ items: OfflineNoticeView[] }> {
+    const { offset, limit, status } = input.parse(input.noticeList, query);
+    const records = await this.db.notification.findMany({
+      where: { branchId: branch(actor), status },
+      skip: offset,
+      take: limit,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        status: true,
+        attempts: true,
+        reasonCode: true,
+        createdAt: true,
+        nextAttemptAt: true,
+        template: { select: { code: true, channel: true } },
+        receipt: { select: { recordedAt: true } },
+      },
+    });
+    return {
+      items: records.map((n) => ({
+        id: n.id,
+        template: n.template.code,
+        channel: n.template.channel,
+        status: n.status,
+        attempts: n.attempts,
+        reasonCode: n.reasonCode,
+        createdAt: n.createdAt.toISOString(),
+        nextAttemptAt: n.nextAttemptAt?.toISOString() ?? null,
+        recordedAt: n.receipt?.recordedAt.toISOString() ?? null,
+      })),
+    };
   }
 }

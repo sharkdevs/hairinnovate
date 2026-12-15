@@ -28,7 +28,7 @@ import {
 } from "./db-helpers";
 import * as input from "./input";
 import { canChangeStatus } from "./rules";
-import { simulate } from "./notifications";
+import { publishNoticeEvent } from "./notifications";
 import { beginCommand } from "./idempotency";
 
 const publicType = {
@@ -182,16 +182,12 @@ async function history(
       actorId,
     },
   });
-  await tx.outboxEvent.create({
-    data: {
-      type:
-        status === "COMPLETED"
-          ? "ServiceJobCompleted"
-          : "ServiceJobStatusChanged",
-      aggregateId: job.id,
-      payload: { from: job.status, to: status },
-    },
-  });
+  await publishNoticeEvent(
+    tx,
+    status === "COMPLETED" ? "ServiceJobCompleted" : "ServiceJobStatusChanged",
+    job.id,
+    { from: job.status, to: status },
+  );
   return tx.serviceJob.update({
     where: { id: job.id },
     data: { ...patch, status },
@@ -414,13 +410,7 @@ export class JobService {
         },
         select: card,
       });
-      await tx.outboxEvent.create({
-        data: {
-          type: "ServiceJobCreated",
-          aggregateId: job.id,
-          payload: { branchId },
-        },
-      });
+      await publishNoticeEvent(tx, "ServiceJobCreated", job.id, { branchId });
       return { ...job, accessToken };
     });
   }
@@ -756,24 +746,6 @@ export class JobService {
       await tx.jobQualityCheck.create({
         data: { ...d, jobId, actorId: actor.id },
       });
-      if (d.passed) {
-        const template = await tx.notificationTemplate.findFirst({
-          where: {
-            code: "SERVICE_READY",
-            active: true,
-            purpose: "TRANSACTIONAL",
-          },
-        });
-        if (template)
-          await simulate(
-            tx,
-            job.customerId,
-            template.id,
-            job.id,
-            actor.id,
-            false,
-          );
-      }
       return history(
         tx,
         job,

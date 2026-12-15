@@ -1,6 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { z } from "zod";
-import { canonicalPhone } from "@hair/shared";
+import { canonicalPhone, manualChannels } from "@hair/shared";
 
 export const text = (length: number) => z.string().trim().min(1).max(length);
 export const uuid = z.string().uuid();
@@ -29,6 +29,16 @@ export const spec = z
     color: text(80).optional(),
     cap: text(120).optional(),
     lace: text(120).optional(),
+  })
+  .strict();
+export function isManualChannel(
+  value: unknown,
+): value is keyof typeof manualChannels {
+  return typeof value === "string" && Object.hasOwn(manualChannels, value);
+}
+export const openConversation = contact
+  .extend({
+    channel: z.custom<keyof typeof manualChannels>(isManualChannel),
   })
   .strict();
 export const linkContact = contact
@@ -207,6 +217,11 @@ export const pagination = z
     limit: z.coerce.number().int().min(1).max(100).default(50),
   })
   .strict();
+export const noticeList = pagination.extend({
+  status: z
+    .enum(["QUEUED", "RETRY", "FAILED", "SUPPRESSED", "RECORDED_OFFLINE"])
+    .optional(),
+});
 
 export function parse<T extends z.ZodTypeAny>(
   schema: T,
