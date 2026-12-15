@@ -1,5 +1,5 @@
 import type { RetailVariant } from "@hair/contracts";
-import { describeOptions } from "@hair/shared";
+import { describeOptions, optionHref } from "@hair/shared";
 
 export type ShareOption = RetailVariant & { revision: string };
 export type SelectionQuery = {
@@ -45,22 +45,14 @@ export function initialChoice(options: ShareOption[], query: SelectionQuery) {
   };
 }
 
-export function optionHref(slug: string, option: ShareOption) {
-  return `/shop/${encodeURIComponent(slug)}?${new URLSearchParams({
-    variant: option.id,
-    v: option.revision,
-  })}`;
-}
-
 export function shareText(
   origin: string,
   slug: string,
   name: string,
   option: ShareOption,
 ) {
-  const url = new URL(optionHref(slug, option), new URL(origin).origin);
+  const link = optionHref(slug, option, origin);
   const description = describeOptions(option.attributes);
-  const link = url.href;
   return {
     link,
     enquiry: `Is this ${name} option available for pickup or delivery?\n${[description, `SKU: ${option.sku}`].filter(Boolean).join(" · ")}\n${link}`,

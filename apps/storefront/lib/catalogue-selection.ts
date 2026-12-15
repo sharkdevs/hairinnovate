@@ -1,24 +1,6 @@
-import { createHash } from "node:crypto";
-import type { RetailProduct, RetailVariant } from "@hair/contracts";
-import { optionHref } from "./variant-sharing";
-
-export function withRevision(name: string, option: RetailVariant) {
-  const revision = createHash("sha256")
-    .update(
-      JSON.stringify([
-        name,
-        option.sku,
-        Object.entries(option.attributes).sort(([a], [b]) =>
-          a.localeCompare(b),
-        ),
-        option.price,
-        option.currency,
-      ]),
-    )
-    .digest("hex")
-    .slice(0, 16);
-  return { ...option, revision };
-}
+import type { RetailProduct } from "@hair/contracts";
+import { optionHref } from "@hair/shared";
+import { withRevision } from "@hair/shared/option-revision";
 
 export function detailHref(product: RetailProduct, texture?: string) {
   return `/shop/${encodeURIComponent(product.slug)}${texture ? `?${new URLSearchParams({ texture })}` : ""}`;

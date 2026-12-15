@@ -19,6 +19,7 @@
 !apps/storefront/public/illustrations/*.svg
 !packages/*/package.json
 !packages/*/index.js
+!packages/shared/option-revision.js
 !packages/*/index.ts
 !packages/*/*.d.ts
 !packages/ui/tsconfig.json

@@ -212,7 +212,11 @@ importers:
 
   packages/contracts: {}
 
-  packages/shared: {}
+  packages/shared:
+    dependencies:
+      '@hair/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/ui:
     devDependencies:

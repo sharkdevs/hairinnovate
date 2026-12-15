@@ -35,6 +35,15 @@ exports.describeOptions = (attributes) =>
   Object.entries(attributes)
     .map(([name, value]) => `${name}: ${value}`)
     .join(" · ");
+exports.optionHref = (slug, option, origin) => {
+  const path = `/shop/${encodeURIComponent(slug)}?${new URLSearchParams({
+    variant: option.id,
+    v: option.revision,
+  })}`;
+  return origin === undefined
+    ? path
+    : new URL(path, new URL(origin).origin).href;
+};
 exports.canonicalPhone = (value) => {
   if (typeof value !== "string" || value.length > 48) return null;
   const digits = value.trim().replace(/[\s()-]/g, "");

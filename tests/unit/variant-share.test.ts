@@ -1,9 +1,8 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import {
-  catalogueCard,
-  withRevision,
-} from "../../apps/storefront/lib/catalogue-selection";
+import { optionHref } from "@hair/shared";
+import { withRevision } from "@hair/shared/option-revision";
+import { catalogueCard } from "../../apps/storefront/lib/catalogue-selection";
 import {
   initialChoice,
   shareText,
@@ -25,6 +24,25 @@ const second = {
   revision: "b",
   attributes: { Texture: "Curly", Length: "18 in" },
 };
+test("exact links remain compatible across surfaces, stock changes and attribute ordering", () => {
+  const option = withRevision("Studio piece", {
+    ...second,
+    attributes: { Length: "18 in", Texture: "Curly" },
+    available: 1,
+  });
+  const link = optionHref("studio-piece", option, "https://shop.example.test");
+  assert.equal(
+    link,
+    "https://shop.example.test/shop/studio-piece?variant=second&v=88a803641541fbfa",
+  );
+  assert.deepEqual(
+    initialChoice(
+      [withRevision("Studio piece", second)],
+      Object.fromEntries(new URL(link).searchParams),
+    ),
+    { id: second.id, notice: "" },
+  );
+});
 test("exact SKU cards carry the displayed option to detail, even with a cheaper option of the same texture", () => {
   const variants = [
     {

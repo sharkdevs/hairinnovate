@@ -1,4 +1,4 @@
-import { withRevision } from "@/lib/catalogue-selection";
+import { withRevision } from "@hair/shared/option-revision";
 import { notFound } from "next/navigation";
 import { api, segment, ShopError, type Product } from "@/lib/api";
 import { demoProduct } from "@/components/catalogue";

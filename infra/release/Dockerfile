@@ -41,7 +41,7 @@ COPY apps/erp/next.config.mjs apps/erp/
 COPY apps/storefront/next.config.mjs apps/storefront/
 COPY apps/storefront/public apps/storefront/public/
 COPY packages/config/index.js packages/config/
-COPY packages/shared/index.js packages/shared/
+COPY packages/shared/index.js packages/shared/option-revision.js packages/shared/
 COPY packages/validation/index.ts packages/validation/
 COPY prisma/schema prisma/schema/
 COPY infra/release/probe.mjs ./

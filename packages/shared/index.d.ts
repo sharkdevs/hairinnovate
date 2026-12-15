@@ -20,6 +20,11 @@ export const manualChannels: Readonly<
 export function isStudioIllustration(value: unknown): boolean;
 export function isCatalogueImage(value: unknown): boolean;
 export function describeOptions(attributes: Record<string, string>): string;
+export function optionHref(
+  slug: string,
+  option: { id: string; revision: string },
+  origin?: string,
+): string;
 export function mediaForTexture<T extends { url: string }>(
   media: T[],
   texture?: string,
