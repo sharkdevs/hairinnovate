@@ -2,6 +2,19 @@ import { Field, Heading, Money, statusLabel, localDate } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { api, capability, problem, segment } from "@/lib/api";
 import { closeJob, lookupJob, reviewQuote } from "@/lib/service-actions";
+const specificationLabels: [string, string][] = [
+  ["style", "Style"],
+  ["hairType", "Hair type"],
+  ["length", "Length"],
+  ["texture", "Texture"],
+  ["color", "Colour"],
+  ["cap", "Cap preference"],
+  ["lace", "Lace preference"],
+];
+const specificationRows = (spec: Record<string, string> | null) =>
+  specificationLabels
+    .filter(([key]) => spec?.[key])
+    .map(([key, label]): [string, string] => [label, spec![key]!]);
 type Quote = {
   id: string;
   revision: number;
@@ -86,7 +99,7 @@ export default async function JobUpdates() {
               </p>
               <h2>Revision {q.revision}</h2>
               <p>{q.scope}</p>
-              {Object.entries(q.specification ?? {}).map(([k, v]) => (
+              {specificationRows(q.specification).map(([k, v]) => (
                 <p key={k}>
                   {k}: {v}
                 </p>

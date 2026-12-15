@@ -7,6 +7,7 @@ import { call, has, requirePerm, seg, StaffError, type List } from "@/lib/api";
 import { addIntakeCustomer, intake } from "@/lib/service-actions";
 import type { Paged, RequestRow, Service } from "@/lib/jobs";
 import { SelectField } from "@/components/stock-fields";
+import { specificationRows } from "@/lib/specification";
 
 type Customer = { id: string; name: string; phone: string };
 const afterReceipt = <Link href="/services">Return to the service desk</Link>;
@@ -145,10 +146,10 @@ async function RequestIntake({ id }: { id: string }) {
           <span className="muted">
             Requested {localDate(r.createdAt)} (Nairobi)
           </span>
-          {Object.entries(r.specification ?? {}).map(([k, v]) => (
-            <small key={k}>
+          {specificationRows(r.specification).map(({ key, label, value }) => (
+            <small key={key}>
               <br />
-              {k}: {v}
+              {label}: {value}
             </small>
           ))}
         </p>

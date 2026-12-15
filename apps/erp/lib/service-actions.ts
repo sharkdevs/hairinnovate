@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, seg, StaffError, text } from "./api";
 import { cents, parseQuote } from "./quote-lines";
+import { readSpecification } from "./specification";
 
 function due(f: FormData, k: string) {
   const s = text(f, k, 24);
@@ -150,12 +151,21 @@ export async function updateJob(
         deposit,
       );
       if ("error" in quote) return { error: quote.error };
+      // The specification is sent whole when the form showed it; an absent one keeps the previous revision's.
+      const specification = f.has("specified") ? readSpecification(f) : null;
+      if (specification && "error" in specification)
+        return { error: specification.error };
+      const basedOn = /^\d{1,7}$/.test(g("basedOn"))
+        ? Number(g("basedOn"))
+        : undefined;
       data = {
         scope: g("scope"),
         currency: "KES",
         lines: quote.lines,
         deposit,
         dueAt: due(f, "due"),
+        ...(specification ? { specification: specification.value } : {}),
+        ...(basedOn !== undefined ? { basedOnRevision: basedOn } : {}),
       };
       break;
     }
@@ -209,6 +219,11 @@ export async function updateJob(
       op === "quotes" ? key : undefined,
     );
   } catch (e) {
+    if (op === "quotes" && e instanceof StaffError && e.status === 409)
+      return {
+        error:
+          "This job changed after you opened it, for example a newer revision was issued or its stage moved. Reload the job to review the current quote and specification before issuing another.",
+      };
     return { error: issue(e) };
   }
   redirect(`/${work ? "work" : "services/jobs"}/${seg(id)}`);

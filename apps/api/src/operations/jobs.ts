@@ -91,17 +91,23 @@ const technicianCard = {
   itemDescription: true,
   conditionOnIntake: true,
   instructions: true,
-  specification: true,
   serviceType: { select: { name: true, kind: true } },
   items: {
     take: 30,
     select: { description: true, condition: true, accessories: true },
   },
+  // The workshop sees only the revision the customer has approved and that is still current.
+  // Issuing a revision clears the job's approved total until it is approved, so a superseded or
+  // declined revision, and the earlier specification it replaces, disappear from this view.
   quotes: {
     take: 1,
     orderBy: { revision: "desc" },
-    where: { approval: { decision: "APPROVED" } },
+    where: {
+      approval: { decision: "APPROVED" },
+      job: { approvedTotal: { not: null } },
+    },
     select: {
+      revision: true,
       scope: true,
       specification: true,
       approval: { select: { decision: true } },
@@ -660,6 +666,15 @@ export class JobService {
         });
       if (closed(job) || ["RECEIVED", "ON_HOLD"].includes(job.status))
         throw conflict("Assessment required before quoting");
+      const previous = await tx.jobQuote.findFirst({
+        where: { jobId },
+        orderBy: { revision: "desc" },
+      });
+      if (
+        d.basedOnRevision !== undefined &&
+        d.basedOnRevision !== (previous?.revision ?? 0)
+      )
+        throw conflict("A newer quote revision exists");
       const total = d.lines.reduce(
         (a, l) => a.plus(new Prisma.Decimal(l.unitPrice).times(l.quantity)),
         new Prisma.Decimal(0),
@@ -671,10 +686,18 @@ export class JobService {
         d.currency !== job.currency
       )
         throw new BadRequestException("Invalid quote total or deposit");
-      const previous = await tx.jobQuote.findFirst({
-        where: { jobId },
-        orderBy: { revision: "desc" },
+      // A new revision starts from the last one, so an amendment keeps every preference it does not name.
+      const inherited = previous?.specification ?? job.specification;
+      const specification = d.specification ?? jsonObject(inherited);
+      const type = await tx.serviceType.findUnique({
+        where: { id: job.serviceTypeId },
+        select: { kind: true },
       });
+      if (
+        ["CUSTOM", "CUSTOM_WIG"].includes(type?.kind ?? "") &&
+        !Object.keys(specification ?? {}).length
+      )
+        throw new BadRequestException("Custom jobs need a specification");
       const result = await tx.jobQuote.create({
         data: {
           jobId,
@@ -682,9 +705,7 @@ export class JobService {
           revision: (previous?.revision ?? 0) + 1,
           total,
           currency: d.currency,
-          specification:
-            d.specification ??
-            jsonObject(previous?.specification ?? job.specification),
+          specification,
           dueAt: d.dueAt ?? previous?.dueAt ?? job.dueAt,
           deposit: d.deposit,
           actorId: actor.id,
@@ -702,6 +723,28 @@ export class JobService {
         `Quote revision ${result.revision} issued`,
         { quotedTotal: total, approvedTotal: null },
       );
+      // The earlier values stay on their own revision and are also kept here, so the intake-time
+      // specification survives the working copy being replaced when a revision is approved.
+      const before = (inherited ?? {}) as Record<string, string>,
+        after = (specification ?? {}) as Record<string, string>;
+      const changed = Object.fromEntries(
+        [...new Set([...Object.keys(before), ...Object.keys(after)])]
+          .filter((field) => before[field] !== after[field])
+          .map((field) => [
+            field,
+            { from: before[field] ?? null, to: after[field] ?? null },
+          ]),
+      );
+      if (Object.keys(changed).length)
+        await tx.auditEvent.create({
+          data: {
+            actorId: actor.id,
+            action: "service.quote.specification_changed",
+            entityType: "JobQuote",
+            entityId: result.id,
+            details: { jobId, revision: result.revision, changed },
+          },
+        });
       await command?.finish?.(result.id);
       return result;
     });

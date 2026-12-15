@@ -4,8 +4,9 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, requirePerm, seg, type List } from "@/lib/api";
 import type { Job } from "@/lib/jobs";
 import { updateJob } from "@/lib/service-actions";
-import { QuoteFields } from "./quote-lines";
+import { QuoteFields, type QuoteStart } from "./quote-lines";
 import { SelectField, stockOptions, type Option } from "./stock-fields";
+import { changedSpecification, specificationRows } from "@/lib/specification";
 
 export async function JobDetail({
   id,
@@ -53,6 +54,29 @@ export async function JobDetail({
   ];
   const action = (op: Parameters<typeof updateJob>[2]) =>
     updateJob.bind(null, id, work, op, randomUUID());
+  // A revision starts from the latest one; the specification is offered for custom work or any job that has one.
+  const latest = j.quotes?.[0];
+  const current = latest?.specification ?? j.specification ?? null;
+  const start: QuoteStart = {
+    basedOn: latest?.revision ?? 0,
+    scope: latest?.scope ?? "",
+    lines: (latest?.lines ?? []).map((l) => ({
+      description: l.description,
+      quantity: l.quantity,
+      unitPrice: l.unitPrice,
+    })),
+    deposit:
+      latest?.deposit && Number(latest.deposit) > 0 ? latest.deposit : "",
+    currentDue:
+      (latest?.dueAt ?? j.dueAt)
+        ? localDate((latest?.dueAt ?? j.dueAt)!)
+        : null,
+    specification:
+      ["CUSTOM", "CUSTOM_WIG"].includes(j.serviceType?.kind ?? "") ||
+      Object.keys(current ?? {}).length
+        ? { ...current }
+        : null,
+  };
   return (
     <>
       <Heading
@@ -115,91 +139,113 @@ export async function JobDetail({
                   : ""}
               </p>
             ))}
-            {Object.entries(j.specification ?? {}).map(([k, v]) => (
-              <p key={k}>
-                {k}: {v}
+            {specificationRows(j.specification).map((r) => (
+              <p key={r.key}>
+                {r.label}: {r.value}
               </p>
             ))}
           </section>
+          {work && !j.quotes?.length && !closed && (
+            <section className="panel stack">
+              <h2>Work instructions</h2>
+              <p>
+                No approved revision is current. The approved scope and
+                specification appear here once the customer approves the latest
+                quote; do not start or continue work until then.
+              </p>
+            </section>
+          )}
           {!!j.quotes?.length && (
             <section className="panel stack">
-              <h2>Quotes</h2>
-              {j.quotes.map((q, i) => (
-                <div className="stack" key={q.id ?? i}>
-                  <h3>
-                    {q.revision ? `Revision ${q.revision}` : "Work scope"}
-                  </h3>
-                  <p>{q.scope}</p>
-                  {Object.entries(q.specification ?? {}).map(([k, v]) => (
-                    <small key={k}>
-                      {k}: {v}
-                    </small>
-                  ))}
-                  {!!q.lines?.length && q.currency && (
-                    <div className="scroll-table">
-                      <table>
-                        <caption className="muted">
-                          Lines for revision {q.revision}
-                        </caption>
-                        <thead>
-                          <tr>
-                            <th scope="col">Item</th>
-                            <th scope="col">Quantity</th>
-                            <th scope="col">Unit price</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {q.lines.map((l, n) => (
-                            <tr key={n}>
-                              <td>{l.description}</td>
-                              <td>{l.quantity}</td>
-                              <td>
-                                <Money
-                                  amount={l.unitPrice}
-                                  currency={q.currency!}
-                                />
-                              </td>
+              <h2>{work ? "Approved work instructions" : "Quotes"}</h2>
+              {j.quotes.map((q, i) => {
+                const changed = changedSpecification(
+                  q.specification,
+                  j.quotes?.[i + 1]?.specification,
+                );
+                return (
+                  <div className="stack" key={q.id ?? i}>
+                    <h3>
+                      {q.revision ? `Revision ${q.revision}` : "Work scope"}
+                    </h3>
+                    <p>{q.scope}</p>
+                    {specificationRows(q.specification).map((r) => (
+                      <small key={r.key}>
+                        {r.label}: {r.value}
+                      </small>
+                    ))}
+                    {!work && j.quotes?.[i + 1] && changed.length > 0 && (
+                      <small>
+                        Specification changed from revision{" "}
+                        {j.quotes[i + 1]!.revision}: {changed.join(", ")}
+                      </small>
+                    )}
+                    {!!q.lines?.length && q.currency && (
+                      <div className="scroll-table">
+                        <table>
+                          <caption className="muted">
+                            Lines for revision {q.revision}
+                          </caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Item</th>
+                              <th scope="col">Quantity</th>
+                              <th scope="col">Unit price</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  {q.total && q.currency && (
-                    <dl className="summary">
-                      <div>
-                        <dt>Quote total</dt>
-                        <dd>
-                          <Money amount={q.total} currency={q.currency} />
-                        </dd>
+                          </thead>
+                          <tbody>
+                            {q.lines.map((l, n) => (
+                              <tr key={n}>
+                                <td>{l.description}</td>
+                                <td>{l.quantity}</td>
+                                <td>
+                                  <Money
+                                    amount={l.unitPrice}
+                                    currency={q.currency!}
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
-                      {q.deposit != null && (
+                    )}
+                    {q.total && q.currency && (
+                      <dl className="summary">
                         <div>
-                          <dt>Agreed deposit</dt>
+                          <dt>Quote total</dt>
                           <dd>
-                            <Money amount={q.deposit} currency={q.currency} />
+                            <Money amount={q.total} currency={q.currency} />
                           </dd>
                         </div>
-                      )}
-                      {q.dueAt && (
-                        <div>
-                          <dt>Proposed completion</dt>
-                          <dd>{localDate(q.dueAt)} (Nairobi)</dd>
-                        </div>
-                      )}
-                    </dl>
-                  )}
-                  <p>
-                    {q.approval
-                      ? statusLabel(q.approval.decision)
-                      : work
-                        ? "No approval recorded"
-                        : i === 0
-                          ? "Awaiting customer approval"
-                          : "Replaced before a decision"}
-                  </p>
-                </div>
-              ))}
+                        {q.deposit != null && (
+                          <div>
+                            <dt>Agreed deposit</dt>
+                            <dd>
+                              <Money amount={q.deposit} currency={q.currency} />
+                            </dd>
+                          </div>
+                        )}
+                        {q.dueAt && (
+                          <div>
+                            <dt>Proposed completion</dt>
+                            <dd>{localDate(q.dueAt)} (Nairobi)</dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
+                    <p>
+                      {q.approval
+                        ? statusLabel(q.approval.decision)
+                        : work
+                          ? "No approval recorded"
+                          : i === 0
+                            ? "Awaiting customer approval"
+                            : "Replaced before a decision"}
+                    </p>
+                  </div>
+                );
+              })}
             </section>
           )}
           {!!j.history?.length && (
@@ -299,10 +345,11 @@ export async function JobDetail({
               <details className="panel">
                 <summary>Issue a quote revision</summary>
                 <ActionForm action={action("quotes")}>
-                  <QuoteFields />
+                  <QuoteFields key={latest?.id ?? "first"} start={start} />
                   <p className="muted">
-                    Any change to price or scope needs a fresh approval. The
-                    customer approves this revision using their receipt.
+                    Any change to price, scope or specification needs a fresh
+                    approval. The customer approves this revision using their
+                    receipt.
                   </p>
                   <Submit>Issue quote</Submit>
                 </ActionForm>

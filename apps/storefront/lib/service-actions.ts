@@ -125,6 +125,12 @@ export async function reviewQuote(
       { "X-Service-Token": c.token },
     );
   } catch (e) {
+    // The decision is bound to one revision; a newer one means this page is out of date.
+    if (e instanceof ShopError && e.status === 409)
+      return {
+        error:
+          "This quote has been revised, so your decision was not recorded. Refresh the page to review the current specification, price and deposit, then decide again.",
+      };
     return { error: problem(e) };
   }
   redirect("/services/status");

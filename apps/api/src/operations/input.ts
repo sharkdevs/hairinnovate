@@ -89,6 +89,8 @@ export const quote = z
   .object({
     scope: text(1500),
     specification: spec.optional(),
+    // The revision the author was looking at. A newer one means their entries may overwrite a change.
+    basedOnRevision: z.number().int().min(0).max(1000000).optional(),
     dueAt: z.string().datetime({ offset: true }).optional(),
     lines: z
       .array(

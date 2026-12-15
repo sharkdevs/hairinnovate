@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Empty, Heading, localDate, statusLabel } from "@hair/ui";
 import { call, requirePerm } from "@/lib/api";
+import { specificationRows } from "@/lib/specification";
 import type { RequestRow, Job, Paged } from "@/lib/jobs";
 import { queueQuery, readFocus, readQueue, type Params } from "@/lib/queue";
 import { JobList } from "@/components/job-list";
@@ -118,11 +119,13 @@ export default async function Services({
                   {r.phone} · {statusLabel(r.status)} · Requested{" "}
                   {localDate(r.createdAt)} (Nairobi)
                 </p>
-                {Object.entries(r.specification ?? {}).map(([k, v]) => (
-                  <small key={k}>
-                    {k}: {v} ·{" "}
-                  </small>
-                ))}
+                {specificationRows(r.specification).map(
+                  ({ key, label, value }) => (
+                    <small key={key}>
+                      {label}: {value} ·{" "}
+                    </small>
+                  ),
+                )}
               </div>
               {r.status === "REQUESTED" ? (
                 <Link
