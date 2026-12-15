@@ -1,0 +1,335 @@
+import { expect, test, type Page } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
+import { randomInt, randomUUID } from "node:crypto";
+import { hashPassword } from "../../apps/api/src/auth/password";
+import { postMovement } from "../../apps/api/src/inventory/ledger";
+import { assertTestEnvironment } from "../../scripts/test-environment";
+
+const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
+
+async function withDb<T>(work: (db: PrismaClient) => Promise<T>) {
+  assertTestEnvironment(process.env);
+  const db = new PrismaClient();
+  try {
+    return await work(db);
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+// Two disposable published single-option products with more than 1,000 sellable units each
+// at the active pilot location. Seeded merchandise is never touched.
+const bulkStock = () =>
+  withDb((db) =>
+    db.$transaction(
+      async (tx) => {
+        const key = randomUUID().slice(0, 8);
+        const { id: categoryId } = await tx.category.findUniqueOrThrow({
+          where: { slug: "wigs" },
+        });
+        const location = await tx.location.findUniqueOrThrow({
+          where: { code: process.env.PILOT_LOCATION_CODE || "NBO-SHOP" },
+          select: { id: true, branchId: true },
+        });
+        const lines = [];
+        for (const part of ["A", "B"]) {
+          const sku = `SYN-BLK-${part}-${key}`;
+          const product = await tx.product.create({
+            data: {
+              categoryId,
+              slug: `sample-bulk-${part.toLowerCase()}-${key}`,
+              name: `Synthetic bulk study ${part} ${key}`,
+              description: "Isolated browser fixture.",
+              published: true,
+              media: {
+                create: [
+                  {
+                    url: "/illustrations/wave.svg",
+                    alt: "Wave sample",
+                    position: 0,
+                  },
+                ],
+              },
+              variants: {
+                create: [
+                  {
+                    sku,
+                    attributes: { Texture: "Wave", Length: "14 in" },
+                    price: "30.00",
+                  },
+                ],
+              },
+            },
+            select: {
+              id: true,
+              slug: true,
+              variants: { select: { id: true } },
+            },
+          });
+          const variantId = product.variants[0]!.id;
+          await postMovement(tx, {
+            locationId: location.id,
+            variantId,
+            quantityDelta: 1200,
+            type: "OPENING",
+            referenceId: variantId,
+            reason: "Synthetic bulk-stock fixture",
+          });
+          lines.push({
+            productId: product.id,
+            slug: product.slug,
+            sku,
+            variantId,
+          });
+        }
+        return { branchId: location.branchId, lines: lines as [Line, Line] };
+      },
+      { timeout: 30000 },
+    ),
+  );
+type Line = { productId: string; slug: string; sku: string; variantId: string };
+type Fixture = Awaited<ReturnType<typeof bulkStock>>;
+const retire = (f: Fixture) =>
+  withDb((db) =>
+    db.product.updateMany({
+      where: { id: { in: f.lines.map((l) => l.productId) } },
+      data: { published: false, archived: true },
+    }),
+  );
+const storedQuantities = (f: Fixture) =>
+  withDb((db) =>
+    db.cartItem.findMany({
+      where: { variantId: { in: f.lines.map((l) => l.variantId) } },
+      select: { variantId: true, quantity: true },
+      orderBy: { quantity: "asc" },
+    }),
+  );
+
+// Synthetic approved buyer whose terms are fixed here and never edited by the test:
+// the first line's minimum is exactly the 1,000 bag limit, the second is above it.
+async function approvedBuyer(f: Fixture) {
+  const phone = `+2547${randomInt(10000000, 99999999)}`,
+    password = randomUUID();
+  const listId = await withDb(async (db) => {
+    const { id: approverId } = await db.user.findFirstOrThrow({
+      where: { email: "manager@example.test", branchId: f.branchId },
+      select: { id: true },
+    });
+    const list = await db.priceList.create({
+      data: {
+        name: `Synthetic bulk terms ${randomUUID()}`,
+        items: {
+          create: [
+            {
+              variantId: f.lines[0].variantId,
+              price: "20.00",
+              minimumQuantity: 1000,
+            },
+            {
+              variantId: f.lines[1].variantId,
+              price: "20.00",
+              minimumQuantity: 1500,
+            },
+          ],
+        },
+      },
+    });
+    const tier = await db.tradePriceList.create({
+      data: { branchId: f.branchId, priceListId: list.id, minimumUnits: 1 },
+    });
+    const customer = await db.customer.create({
+      data: {
+        name: `Synthetic bulk buyer ${randomUUID().slice(0, 8)}`,
+        phone,
+        passwordHash: await hashPassword(password),
+        branches: { create: { branchId: f.branchId } },
+      },
+    });
+    await db.tradeAccount.create({
+      data: {
+        customerId: customer.id,
+        priceListId: tier.id,
+        businessName: "Synthetic bulk trade",
+        status: "APPROVED",
+        approverId,
+        approvedAt: new Date(),
+      },
+    });
+    return list.id;
+  });
+  return { phone, password, listId };
+}
+
+async function addToBag(page: Page, line: Line, quantity: number) {
+  await page.goto(`${shop}/shop/${line.slug}`);
+  await page.getByLabel("Quantity to add").fill(String(quantity));
+  await page.getByRole("button", { name: "Add to bag" }).click();
+}
+async function setQuantity(page: Page, line: Line, quantity: number) {
+  const field = page.getByLabel(`Quantity for ${line.sku}`);
+  await field.fill(String(quantity));
+  await page.getByRole("button", { name: "Update quantity" }).click();
+  await expect(field).toHaveValue(String(quantity));
+}
+
+test("a bag line accepts 1,000 units, and an accumulated add above it is explained without changing the stored quantity", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const f = await bulkStock();
+  const [line] = f.lines;
+  try {
+    await addToBag(page, line, 1000);
+    await expect(
+      page.getByRole("heading", { name: "Shopping bag" }),
+    ).toBeVisible();
+    const field = page.getByLabel(`Quantity for ${line.sku}`);
+    await expect(field).toHaveValue("1000");
+    await expect(field).toHaveAttribute("max", "1000");
+    await expect(field).not.toHaveAttribute("aria-invalid");
+    await expect(
+      page.getByRole("link", { name: "Continue to checkout" }),
+    ).toBeVisible();
+
+    const overflows = (value: string) =>
+      field.evaluate((el, v) => {
+        const input = el as HTMLInputElement;
+        input.value = v;
+        return input.validity.rangeOverflow;
+      }, value);
+    expect(await overflows("1001")).toBe(true);
+    expect(await overflows("1000")).toBe(false);
+    await setQuantity(page, line, 400);
+    await setQuantity(page, line, 1000);
+
+    await addToBag(page, line, 1);
+    const full = page.getByRole("main").getByRole("alert");
+    await expect(full).toContainText(
+      "Your bag already has 1,000 of this option, the most one order can hold.",
+    );
+    expect(await storedQuantities(f)).toEqual([
+      { variantId: line.variantId, quantity: 1000 },
+    ]);
+
+    await page.goto(`${shop}/cart`);
+    await setQuantity(page, line, 400);
+    await addToBag(page, line, 601);
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      "Your bag already has 400 of this option. One order can hold up to 1,000 of an option, so add 600 or fewer.",
+    );
+    expect(await storedQuantities(f)).toEqual([
+      { variantId: line.variantId, quantity: 400 },
+    ]);
+    await addToBag(page, line, 600);
+    await expect(page.getByLabel(`Quantity for ${line.sku}`)).toHaveValue(
+      "1000",
+    );
+    expect(await storedQuantities(f)).toEqual([
+      { variantId: line.variantId, quantity: 1000 },
+    ]);
+  } finally {
+    await retire(f);
+  }
+});
+
+test("an approved trade minimum of 1,000 offers its correction, and one above the limit offers only removal or contact", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const f = await bulkStock();
+  const [atLimit, aboveLimit] = f.lines;
+  try {
+    const buyer = await approvedBuyer(f);
+    await page.goto(`${shop}/account`);
+    await page.getByLabel("Phone number").fill(buyer.phone);
+    await page.getByLabel("Password", { exact: true }).fill(buyer.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Your account" }),
+    ).toBeVisible();
+    await addToBag(page, atLimit, 1);
+    await expect(page.getByLabel(`Quantity for ${atLimit.sku}`)).toHaveValue(
+      "1",
+    );
+    await addToBag(page, aboveLimit, 1);
+    await expect(page.getByLabel(`Quantity for ${aboveLimit.sku}`)).toHaveValue(
+      "1",
+    );
+    await page
+      .getByRole("link", { name: "Review approved trade pricing" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Trade quote not available" }),
+    ).toBeVisible();
+
+    const main = page.getByRole("main");
+    await expect(
+      main.getByText(
+        `Your approved trade minimum for ${atLimit.sku} is 1,000 units; your bag has 1.`,
+      ),
+    ).toBeVisible();
+    await expect(
+      main.getByText(
+        new RegExp(
+          `minimum for ${aboveLimit.sku} is 1,500 units; your bag has 1\\. This online checkout can place up to 1,000 of one option, so it can.t meet this minimum\\.`,
+        ),
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: `Change to 1500 for ${aboveLimit.sku}`,
+      }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Change to/ })).toHaveCount(
+      1,
+    );
+    await expect(
+      page.getByRole("link", {
+        name: `Contact the team about ${aboveLimit.sku}`,
+      }),
+    ).toHaveAttribute("href", "/contact");
+
+    await page
+      .getByRole("button", { name: `Change to 1000 for ${atLimit.sku}` })
+      .click();
+    await expect(
+      main.getByText(`Your approved trade minimum for ${atLimit.sku}`),
+    ).toHaveCount(0);
+    await expect(
+      main.getByText(new RegExp(`minimum for ${aboveLimit.sku}`)),
+    ).toBeVisible();
+    expect(await storedQuantities(f)).toEqual([
+      { variantId: aboveLimit.variantId, quantity: 1 },
+      { variantId: atLimit.variantId, quantity: 1000 },
+    ]);
+
+    await page
+      .getByRole("button", { name: `Remove ${aboveLimit.sku}`, exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Trade quote", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Place test trade order" }),
+    ).toBeVisible();
+    expect(await storedQuantities(f)).toEqual([
+      { variantId: atLimit.variantId, quantity: 1000 },
+    ]);
+    expect(
+      await withDb((db) =>
+        db.priceListItem.findMany({
+          where: { priceListId: buyer.listId },
+          select: { variantId: true, price: true, minimumQuantity: true },
+          orderBy: { minimumQuantity: "asc" },
+        }),
+      ).then((items) =>
+        items.map((i) => [i.variantId, i.price.toFixed(2), i.minimumQuantity]),
+      ),
+    ).toEqual([
+      [atLimit.variantId, "20.00", 1000],
+      [aboveLimit.variantId, "20.00", 1500],
+    ]);
+  } finally {
+    await retire(f);
+  }
+});
