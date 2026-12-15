@@ -27,6 +27,7 @@
     "db:test": "node --env-file=.env.test scripts/postgres.mjs",
     "verify:local": "node --env-file=.env.test scripts/verify-local.mjs",
     "db:research": "node --env-file=.env --import tsx prisma/import-research.ts",
+    "payment:simulate": "node --env-file=.env --import tsx scripts/simulate-payment.ts",
     "verify": "node --import tsx scripts/preflight.ts && pnpm format:check && pnpm lint && pnpm db:validate && pnpm db:generate && pnpm typecheck && pnpm test:unit && pnpm db:migrate && pnpm db:seed && pnpm test:integration && pnpm build && pnpm test:e2e"
   },
   "devDependencies": {
