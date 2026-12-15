@@ -120,11 +120,22 @@ test("@a11y a signed-in manager reaches desk, sales lookup, stock and reports by
 
   screen = "dashboard";
   await page.goto(`${erp}/`);
+  // goto resolves while main can still hold the streamed "Loading workspace records…" fallback, which has no controls to tab to.
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Dashboard" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Loading workspace records" }),
+  ).toHaveCount(0);
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Skip to content" });
   await expectVisibleFocus(skip);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#main$/);
+  await expect(
+    page.getByRole("main"),
+    "fragment navigation focuses main itself",
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   expect(
     await page.evaluate(() => !!document.activeElement?.closest("main")),
