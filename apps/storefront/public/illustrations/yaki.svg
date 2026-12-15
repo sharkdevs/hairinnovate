@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="440" viewBox="0 0 400 440">
+  <title>Yaki study — a gathered length with fine, ridged texture</title>
+  <defs>
+    <path id="tail" d="M146 117c-19-27-49-33-70-14-13 12-15 30-16 46-2 31 8 52 3 81-4 34-22 58-15 95 3 17 9 31 17 43l9-10 6 20 8-14 8 12 4-10 9 3c-6-16-6-30 0-48 7-20 20-31 22-54 5-39-10-58-8-82 1-24 9-43 23-68Z"/>
+    <clipPath id="t"><use href="#tail"/></clipPath>
+    <path id="ridge" d="m85 83-3 15 3 5-5 13 2 7-3 12 3 8-1 12 4 10-1 13 4 9v13l3 11-2 14 2 9-4 14 1 9-5 14 1 7-7 15v8l-5 13 2 8-3 12 5 10 1 12 7 11"/>
+    <path id="crown" d="M127 124c14-50 47-73 92-69 54 5 79 42 76 90-20-14-30-26-41-42-17 18-31 32-53 47-17 11-20 28-26 51-25-8-47-39-48-77Z"/>
+    <clipPath id="c"><use href="#crown"/></clipPath>
+  </defs>
+  <path fill="#c8ac83" d="M0 0h400v440H0z"/>
+  <path fill="#dfc49b" d="M0 0h266L18 440H0z"/>
+  <path fill="#ba9972" d="M0 397c114-27 273-49 400-87v130H0z"/>
+  <use href="#tail" fill="#49352c"/>
+  <g clip-path="url(#t)" fill="none" stroke="#795b46" stroke-linejoin="round" stroke-width="1.7">
+    <use href="#ridge" x="-27"/><use href="#ridge" x="-22"/><use href="#ridge" x="-17"/><use href="#ridge" x="-12"/><use href="#ridge" x="-7"/><use href="#ridge" x="-2"/><use href="#ridge" x="3"/><use href="#ridge" x="8"/><use href="#ridge" x="13"/><use href="#ridge" x="18"/><use href="#ridge" x="23"/><use href="#ridge" x="28"/><use href="#ridge" x="33"/>
+  </g>
+  <path fill="#b17c42" d="m122 101 14 10-12 36-15-7z"/>
+  <path fill="#976045" d="M160 186c12 39 16 69 2 97-13 25-43 35-68 58-27 24-43 58-53 99h324c-11-54-29-90-61-114-26-19-63-21-76-46-9-14-9-37-8-55Z"/>
+  <path fill="#79503c" d="M177 222l50-15c-6 36-8 58 1 74-23-3-44-28-51-59Z"/>
+  <path fill="#b9825c" d="M169 103c30-31 73-36 99-12 23 21 24 45 22 69-1 16 7 28 18 41q5 6-2 10l-12 4 2 10q0 4-5 6 3 4-1 9-1 4-7 6 1 15-13 22c-17 6-36-1-55-12-18-10-34-30-42-48-11-30-17-70-4-105Z"/>
+  <path fill="#6f4935" d="M262 168q13-9 25 2-7-13-23-8zm1 17q11 6 24 0l4-6q-12 7-28 3z"/>
+  <path fill="#95583f" d="M281 226q5-5 14-2l-4 6-12-2zm0 4 11 2q-3 8-14 8Z"/>
+  <path fill="none" stroke="#976248" stroke-width="2" stroke-linecap="round" d="M294 208q4-3 9-2m-22 40q-7 3-14 1"/>
+  <use href="#crown" fill="#3c3028"/>
+  <g fill="none" clip-path="url(#c)" stroke-linecap="round">
+    <g stroke="#715641" stroke-width="1.7"><path id="flow" d="M123 129c25-46 57-71 104-72 22-1 38 4 57 11"/><use href="#flow" y="6"/><use href="#flow" y="12"/><use href="#flow" y="18"/><use href="#flow" y="24"/><use href="#flow" y="30"/><use href="#flow" y="36"/><use href="#flow" y="42"/><use href="#flow" y="48"/><use href="#flow" y="54"/><use href="#flow" y="60"/></g>
+  </g>
+  <path fill="#b17b58" stroke="#996348" stroke-width="2" d="M185 175c-8-12-22-5-20 9 1 14 9 24 19 23z"/>
+  <path fill="none" stroke="#8f5c46" stroke-width="2" stroke-linecap="round" d="M172 180q7-4 9 10"/>
+  <circle cx="181" cy="204" r="5" fill="#eac88b"/>
+  <path fill="#7a332c" d="M101 335c33 13 62 17 94 13 43-6 74-20 87-33 42 15 70 65 85 125H40c10-46 30-80 61-105Z"/>
+  <path fill="#98473c" d="M90 345c75 14 132-4 191-32l10 9c-49 39-137 60-206 43Z"/>
+  <path fill="none" stroke="#b56651" stroke-width="2" d="M63 397c56 5 100 0 153-18"/>
+</svg>

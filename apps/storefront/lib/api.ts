@@ -1,0 +1,115 @@
+import "server-only";
+import { cookies } from "next/headers";
+import type { RetailProduct, Page } from "@hair/contracts";
+
+const base = (
+  process.env.API_BASE_URL ?? "http://127.0.0.1:4100/api/v1"
+).replace(/\/$/, "");
+export class ShopError extends Error {
+  constructor(public status: number) {
+    super(`Store API ${status}`);
+  }
+}
+export async function api<T>(
+  path: string,
+  method = "GET",
+  data?: unknown,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${base}/${path}`, {
+      method,
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(12000),
+      headers: {
+        ...(data !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
+      ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+    });
+  } catch {
+    throw new ShopError(503);
+  }
+  if (!response.ok) throw new ShopError(response.status);
+  return response.status === 204
+    ? (undefined as T)
+    : (response.json() as Promise<T>);
+}
+export function problem(error: unknown) {
+  const status = error instanceof ShopError ? error.status : 503;
+  if (status === 404 || status === 401 || status === 403)
+    return "We couldn’t open that record. Check your reference and private access code.";
+  if (status === 409)
+    return "The item, price or status has changed. Refresh the page and review the current details.";
+  if (status === 400 || status === 422)
+    return "The details weren’t accepted. Check the fields, quantity and availability before trying again.";
+  if (status === 429)
+    return "Too many attempts. Please wait before trying again.";
+  return "We couldn’t reach the service. Please try again.";
+}
+export function text(form: FormData, key: string, max = 250) {
+  const value = form.get(key);
+  if (typeof value !== "string" || value.trim().length > max) return "";
+  return value.trim();
+}
+export async function capability(name: string) {
+  const raw = (await cookies()).get(`hi_${name}`)?.value;
+  if (!raw) return null;
+  try {
+    const [id, token] = JSON.parse(raw);
+    if (
+      typeof id === "string" &&
+      typeof token === "string" &&
+      id.length <= 120 &&
+      token.length <= 512
+    )
+      return { id, token };
+  } catch {
+    /* Treat an invalid cookie as absent. */
+  }
+  return null;
+}
+export async function saveCapability(name: string, id: string, token: string) {
+  (await cookies()).set(`hi_${name}`, JSON.stringify([id, token]), {
+    path: "/",
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+  });
+}
+export async function forget(name: string) {
+  (await cookies()).delete(`hi_${name}`);
+}
+export const segment = encodeURIComponent;
+
+export type Category = RetailProduct["category"];
+export type Product = RetailProduct;
+export type Products = Page<Product> & { pageSize?: number };
+export type CartLine = {
+  variantId: string;
+  sku: string;
+  quantity: number;
+  unitPrice: string;
+  lineTotal: string;
+};
+export type Cart = {
+  id: string;
+  items: CartLine[];
+  unavailableItems?: { variantId: string; quantity: number }[];
+  subtotal: string;
+  currency: string;
+};
+export type Order = {
+  orderNumber: string;
+  status: string;
+  paymentStatus: string;
+  fulfilmentMethod: string;
+  total: string;
+  currency: string;
+  paid: string;
+  balance: string;
+  items: CartLine[];
+  history: { status: string; createdAt?: string; at?: string }[];
+};

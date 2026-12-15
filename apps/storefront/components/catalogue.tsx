@@ -1,0 +1,129 @@
+import { Empty } from "@hair/ui";
+import Link from "next/link";
+import type { Product } from "@/lib/api";
+import { Plate } from "./product-plate";
+import { Icon } from "./studio-icons";
+import { productTexture } from "./texture-studies";
+import { RetailMoney } from "./retail-money";
+
+export function demoProduct(product: Product) {
+  return (
+    product.slug.startsWith("sample-") &&
+    product.variants.some((v) => v.sku.startsWith("SYN-"))
+  );
+}
+
+export function detailHref(product: Product, texture?: string) {
+  return `/shop/${encodeURIComponent(product.slug)}${texture ? `?${new URLSearchParams({ texture })}` : ""}`;
+}
+
+function options(product: Product, texture?: string) {
+  return texture
+    ? product.variants.filter(
+        (v) => v.attributes?.Texture?.toLowerCase() === texture.toLowerCase(),
+      )
+    : product.variants;
+}
+
+export function ProductStock({
+  product,
+  texture,
+}: {
+  product: Product;
+  texture?: string;
+}) {
+  const available = options(product, texture).reduce(
+    (sum, v) => sum + Math.max(0, v.available),
+    0,
+  );
+  return (
+    <span className={available ? "stock" : "stock sold-out"}>
+      {available ? `${available} available` : "Unavailable"}
+    </span>
+  );
+}
+
+export function ProductPrice({
+  product,
+  texture,
+}: {
+  product: Product;
+  texture?: string;
+}) {
+  const variants = options(product, texture);
+  const sellable = variants.filter((v) => v.available > 0);
+  const priced = sellable.length ? sellable : variants;
+  const first = priced[0];
+  if (!first) return <>No priced options</>;
+  if (priced.some((v) => v.currency !== first.currency))
+    return <>See option prices</>;
+  const lowest = priced.reduce((a, b) =>
+    Number(a.price) <= Number(b.price) ? a : b,
+  );
+  return (
+    <>
+      {priced.some((v) => v.price !== lowest.price) && "From "}
+      <RetailMoney amount={lowest.price} currency={lowest.currency} />
+    </>
+  );
+}
+
+export function ProductList({
+  items,
+  texture,
+}: {
+  items: Product[];
+  texture?: string;
+}) {
+  if (!items.length)
+    return (
+      <Empty title="No matching products">
+        Try another texture or <Link href="/shop">browse all products</Link>.
+      </Empty>
+    );
+  return (
+    <div className="product-grid">
+      {items.map((product, index) => {
+        const name = productTexture(product, texture);
+        return (
+          <Link
+            key={product.id}
+            className="product-link"
+            href={detailHref(product, texture)}
+          >
+            <div className="product-frame">
+              <Plate
+                eager={index < 4}
+                name={product.name}
+                media={product.media[0]}
+                texture={name}
+              />
+              <span className="product-open">
+                <Icon name="arrow" />
+              </span>
+            </div>
+            <p className="card-category">
+              {product.category.name}
+              {name && (
+                <>
+                  {" "}
+                  <span aria-hidden="true">/</span> {name}
+                </>
+              )}
+            </p>
+            <h3>{product.name}</h3>
+            <div className="card-meta">
+              <strong>
+                <ProductPrice product={product} texture={texture} />
+              </strong>
+              <ProductStock product={product} texture={texture} />
+            </div>
+            {demoProduct(product) && (
+              <small className="sample-note">Synthetic catalogue sample</small>
+            )}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}

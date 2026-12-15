@@ -1,0 +1,121 @@
+"use server";
+import { redirect } from "next/navigation";
+import type { Result } from "@hair/ui/forms";
+import { call, has, issue, requirePerm, seg, text } from "./api";
+
+export async function makeSale(
+  key: string,
+  _: Result,
+  f: FormData,
+): Promise<Result> {
+  const u = await requirePerm("sales.create"),
+    ids = f.getAll("variantId"),
+    qty = f.getAll("quantity");
+  if (
+    !f.has("confirm") ||
+    !ids.length ||
+    ids.length > 50 ||
+    ids.length !== qty.length ||
+    new Set(ids).size !== ids.length
+  )
+    return { error: "Choose distinct items and confirm this test sale." };
+  const items = ids.map((variantId, i) => ({
+      variantId,
+      quantity: Number(qty[i]),
+    })),
+    amount = text(f, "paid", 16),
+    customerId = text(f, "customer", 100),
+    locationId = text(f, "location", 100),
+    discount = text(f, "discount", 16),
+    channel = text(f, "channel", 12);
+  if (discount && !has(u, "discount.apply"))
+    return { error: "Discount permission is required." };
+  let id;
+  try {
+    const r = await call<{ id: string }>(
+      "pos/sales",
+      "POST",
+      {
+        items,
+        locationId: locationId || undefined,
+        customerId: customerId || undefined,
+        channel: channel || "POS",
+        tender: { method: "CASH", amount },
+        ...(discount
+          ? { discount: { amount: discount, reason: text(f, "reason", 240) } }
+          : {}),
+      },
+      true,
+      key,
+    );
+    id = r.id;
+  } catch (e) {
+    return { error: issue(e) };
+  }
+  redirect(`/orders/${seg(id)}`);
+}
+type Op = "status" | "tender" | "refund" | "decision";
+export async function changeOrder(
+  id: string,
+  target: string,
+  op: Op,
+  key: string,
+  _: Result,
+  f: FormData,
+): Promise<Result> {
+  await requirePerm(
+    op === "tender"
+      ? "sales.create"
+      : op === "decision"
+        ? "payments.refund"
+        : "orders.manage",
+  );
+  if (!f.has("confirm"))
+    return { error: "Confirm the change before submitting." };
+  const get = (k: string) => text(f, k, 240),
+    reason = get("reason");
+  let path,
+    method = "POST",
+    data;
+  switch (op) {
+    case "status":
+      path = `admin/orders/${seg(id)}/status`;
+      method = "PATCH";
+      data = { status: get("status"), reason: reason || undefined };
+      break;
+    case "tender":
+      path = `pos/sales/${seg(id)}/tenders`;
+      data = { method: "CASH", amount: get("amount") };
+      break;
+    case "refund":
+      path = `admin/payments/${seg(target)}/refunds`;
+      data = {
+        amount: get("amount"),
+        reason,
+        returns: get("orderItemId")
+          ? [
+              {
+                orderItemId: get("orderItemId"),
+                quantity: Number(get("quantity")),
+                condition: get("condition"),
+                disposition: get("disposition"),
+              },
+            ]
+          : [],
+      };
+      break;
+    case "decision":
+      path = `admin/refunds/${seg(target)}`;
+      method = "PATCH";
+      data = { decision: get("decision"), reason };
+      break;
+    default:
+      return { error: "Unknown order action." };
+  }
+  try {
+    await call(path, method, data, true, key);
+  } catch (e) {
+    return { error: issue(e) };
+  }
+  redirect(`/orders/${seg(id)}`);
+}

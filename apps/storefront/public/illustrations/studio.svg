@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="440" viewBox="0 0 400 440">
+  <title>Studio study — a comb and a sweep of strands, not a product photograph</title>
+  <defs>
+    <path id="lock" d="M-32 273C84 323 104 119 213 161s95 176 233 63"/>
+    <path id="tooth" d="m0 0-2 92q0 6 2 6t2-6V0Z"/>
+  </defs>
+  <path fill="#d3c6b7" d="M0 0h400v440H0z"/>
+  <circle cx="195" cy="215" r="126" fill="#e1d6c8"/>
+  <g fill="none" stroke="#766258" stroke-width="2.2">
+    <use href="#lock"/><use href="#lock" y="6"/><use href="#lock" y="12"/><use href="#lock" y="18"/><use href="#lock" y="24"/><use href="#lock" y="30"/><use href="#lock" y="36"/><use href="#lock" y="42"/><use href="#lock" y="48"/><use href="#lock" y="54"/>
+  </g>
+  <g fill="#4a3730" transform="rotate(-25 190 190)">
+    <rect x="114" y="153" width="172" height="20" rx="8"/>
+    <use href="#tooth" x="120" y="165"/><use href="#tooth" x="131" y="165"/><use href="#tooth" x="142" y="165"/><use href="#tooth" x="153" y="165"/><use href="#tooth" x="164" y="165"/><use href="#tooth" x="175" y="165"/><use href="#tooth" x="186" y="165"/><use href="#tooth" x="197" y="165"/><use href="#tooth" x="208" y="165"/><use href="#tooth" x="219" y="165"/><use href="#tooth" x="230" y="165"/><use href="#tooth" x="241" y="165"/><use href="#tooth" x="252" y="165"/><use href="#tooth" x="263" y="165"/><use href="#tooth" x="274" y="165"/>
+  </g>
+</svg>

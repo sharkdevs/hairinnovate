@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="440" viewBox="0 0 400 440">
+  <title>Straight study — a sculpted blunt bob</title>
+  <defs>
+    <path id="bob" d="M112 241c-1-37-15-71-9-112 6-49 37-77 87-84 51-6 97 14 111 53 14 40 7 84 20 128l-48 9-48-12-60 26Z"/>
+    <clipPath id="b"><use href="#bob"/></clipPath>
+    <path id="strand" d="M201 44c-46 17-51 54-48 92 3 35 17 70 15 114"/>
+  </defs>
+  <path fill="#b4c1ad" d="M0 0h400v440H0z"/>
+  <path fill="#ccd6be" d="M42 0h145v440H42z"/>
+  <path fill="#a7b49f" d="m0 367 400-71v144H0z"/>
+  <use href="#bob" fill="#282421"/>
+  <path fill="#8d513a" d="M155 205c12 49 5 80-19 103-24 22-59 30-81 67l-25 65h329l-20-64c-14-39-55-52-85-73-20-15-29-34-27-77Z"/>
+  <path fill="#704331" d="M167 234l64-25c-8 42-3 69 12 85-24-5-58-29-76-60Z"/>
+  <path fill="#ad7252" d="M149 112c24-29 62-43 92-27 34 20 40 49 40 78 1 14 7 27 18 42q4 6-3 9l-10 4 3 10q0 5-5 6 3 4 0 9-3 4-8 5-1 21-18 25c-21 4-55-11-75-35-16-18-26-42-34-59Z"/>
+  <path fill="#6c3e30" d="M252 172q13-9 24-1l4 4q-12-6-27 1zm3 16q11 6 24 0l4-6q-12 6-27 4z"/>
+  <path fill="#874735" d="M271 228q9-4 17 0l-5 5-13-3zm2 4 12 2q-4 9-15 7z"/>
+  <path fill="none" stroke="#874e39" stroke-width="2" stroke-linecap="round" d="M281 211q4-3 11-1m-15 38q-8 2-13-1"/>
+  <path fill="#302b25" d="M106 119c9-54 57-79 111-73 44 5 70 28 80 68-15-13-30-21-46-27-7 24-17 48-29 63-12 18-21 40-25 72l-3 17c-25-3-46 3-82 2 6-47-17-73-6-122Z"/>
+  <g clip-path="url(#b)" fill="none" stroke-linecap="round">
+    <g stroke="#554b3d" stroke-width="1.7"><use href="#strand" x="-38"/><use href="#strand" x="-32"/><use href="#strand" x="-26"/><use href="#strand" x="-20"/><use href="#strand" x="-14"/><use href="#strand" x="-8"/><use href="#strand" x="-2"/><use href="#strand" x="4"/><use href="#strand" x="10"/><use href="#strand" x="16"/><use href="#strand" x="22"/></g>
+    <path stroke="#756755" stroke-width="2" d="M232 53c-35 25-43 53-43 96m-66-34c4-26 15-44 32-57m43 129c6-53 40-72 45-115"/>
+  </g>
+  <path fill="#cc9c61" d="m199 231 7-2 8 21-8 3z"/>
+  <path fill="#4a493c" d="M135 309c-19 19-62 28-78 58-12 20-22 49-27 73h329c-9-33-22-70-46-89-22-18-48-31-63-46l-17 35-60-8Z"/>
+  <path fill="#d4cbad" d="m150 293 29 31 53 13 14-37 14 10-4 45-41 39-31-39-47-20z"/>
+  <path fill="#a99f83" d="m181 325 31 16 22-3-20 34z"/>
+  <path fill="none" stroke="#66604c" stroke-width="2" d="m109 345 29 52 62 43m80-116-19 45-40 58"/>
+</svg>

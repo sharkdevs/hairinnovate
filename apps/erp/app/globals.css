@@ -1,0 +1,136 @@
+@import "tailwindcss";
+@import "@hair/ui/theme.css";
+
+.staff-top {
+  color: var(--paper);
+  background: var(--ink);
+  border-top: 3px solid #bd995f;
+}
+.staff-top .shell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-block: 0.9rem;
+}
+.staff-top a {
+  text-decoration: none;
+}
+.staff-top .account {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.9rem;
+}
+.link-button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0.5rem 0;
+  min-height: 2.75rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.staff-nav {
+  background: var(--sand);
+  border-bottom: 1px solid var(--line);
+}
+.staff-nav nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9rem;
+}
+.staff-nav a {
+  padding-block: 0.55rem;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.staff-nav a:hover,
+.staff-nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+  text-underline-offset: 0.4em;
+}
+.workspace {
+  padding-block: clamp(2rem, 4vw, 3rem) 4rem;
+  min-height: 65vh;
+}
+.workspace h1 {
+  font-size: clamp(2.4rem, 4vw, 3.8rem);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+}
+.stat {
+  display: grid;
+  gap: 0.75rem;
+  border-inline-start: 0.2rem solid #a68a53;
+}
+.stat strong {
+  font: 400 2.6rem/1 var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+.login-wrap {
+  display: grid;
+  min-height: 100svh;
+  grid-template-columns: minmax(0, 1fr);
+}
+.login-aside {
+  padding: clamp(1.5rem, 5vw, 5rem);
+  background: var(--ink);
+  color: var(--paper);
+  border-top: 0.25rem solid #bd995f;
+  display: grid;
+  gap: 2rem;
+  align-content: space-between;
+}
+.login-aside .display {
+  font: 400 clamp(2.5rem, 6vw, 5.25rem)/1.02 var(--serif);
+  letter-spacing: -0.05em;
+  max-width: 10ch;
+}
+.login-aside .display em {
+  color: var(--light-gold);
+  font-weight: 400;
+}
+.login-form {
+  padding: clamp(1.5rem, 6vw, 6rem);
+  align-self: center;
+}
+.login-form > .form {
+  max-width: 30rem;
+}
+.compact {
+  padding: 0.7rem 1rem;
+}
+.record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.record h3 {
+  margin-bottom: 0.35rem;
+}
+.callout {
+  background: var(--sand);
+  padding: 1rem 1.25rem;
+  border-inline-start: 0.2rem solid var(--gold);
+}
+@media (min-width: 54rem) {
+  .login-wrap {
+    grid-template-columns: 0.9fr 1.1fr;
+  }
+}
