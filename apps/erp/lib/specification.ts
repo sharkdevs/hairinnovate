@@ -16,18 +16,25 @@ const labels: Record<string, string> = Object.fromEntries(
 );
 export const specificationLabel = (key: string) => labels[key] ?? key;
 
-// Readable rows in a fixed order, so a revision and its predecessor line up.
-export function specificationRows(spec: Specification | null | undefined) {
-  const entries = Object.entries(spec ?? {}).filter(([, v]) => v);
+// The database does not keep the order a specification was entered in (jsonb returns shorter keys
+// first), so anything shown to people follows the form's field order. Unknown keys come last, by name.
+function byFieldOrder(a: string, b: string) {
   const rank = (key: string) => {
     const index = SPECIFICATION_FIELDS.findIndex((f) => f.key === key);
     return index < 0 ? SPECIFICATION_FIELDS.length : index;
   };
-  return entries
-    .sort(([a], [b]) => rank(a) - rank(b))
+  return rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+// Readable rows in a fixed order, so a revision and its predecessor line up.
+export function specificationRows(spec: Specification | null | undefined) {
+  return Object.entries(spec ?? {})
+    .filter(([, v]) => v)
+    .sort(([a], [b]) => byFieldOrder(a, b))
     .map(([key, value]) => ({ key, label: specificationLabel(key), value }));
 }
 
+// Labels of every preference that was added, revised or removed, in the same order as the rows.
 export function changedSpecification(
   now: Specification | null | undefined,
   before: Specification | null | undefined,
@@ -38,6 +45,7 @@ export function changedSpecification(
   ]);
   return [...keys]
     .filter((key) => (now?.[key] ?? "") !== (before?.[key] ?? ""))
+    .sort(byFieldOrder)
     .map(specificationLabel);
 }
 
