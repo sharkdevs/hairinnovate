@@ -49,8 +49,9 @@ not validate the commerce schema.
 
 The test intentionally supplies an invalid inherited `PGHOST` to prove the
 drill does not use it, and checks that the original environment is restored.
-Expect six `PASS` lines for commerce or four for smoke; a nonzero exit, missing
-line, or cleanup error is a failure. Run one cluster at a time on a busy host.
+Expect eight `PASS` lines for commerce with 009, six for earlier commerce
+snapshots, or four for smoke. A nonzero exit, missing line or cleanup error
+is a failure. Run one cluster at a time on a busy host.
 The drill creates a random temporary directory with a user-only Windows ACL,
 separate random role passwords, SCRAM authentication and a loopback-only
 listener on an ephemeral port. The ephemeral listener is still
@@ -67,7 +68,60 @@ discarded with the isolated cluster. The script stops the server and deletes
 only its own temporary directory. If stopping fails, it reports and retains
 the directory for an operator to investigate; do not delete a running cluster.
 
-## Recorded synthetic rehearsal
+## Posted-facts upgrade (009)
+
+For a migration set containing `202612150009_posted_facts`, the drill issues
+the synthetic sale and service records **before** applying 009. It first
+tries the migration with a negative refund in an uncommitted transaction.
+Only an `order_amounts` check failure counts as success for that probe. The
+connection closes without committing and the drill upgrades the valid data.
+After restore it verifies rejected and approved quote revisions, two dated
+settlements and handover, and probes money checks, updates, deletes and
+truncation inside a rolled-back transaction.
+
+### Operator preflight
+
+1. Confirm the exact pending migration order and take a protected, tested
+   backup. Rehearse against an **isolated, access-controlled restore** at
+   the preceding schema version, never an application endpoint. Use the
+   migration owner. Set `$clone` to the plain name of that disposable
+   database and supply its connection settings securely, not in a URL.
+2. Run the actual migration in a rollback-only transaction on that clone.
+   This validates existing rows with the same predicates as deployment.
+   Budget a maintenance window: validated checks scan tables and take
+   exclusive locks. A timeout is not a passing preflight.
+
+   ```powershell
+   & "$bin\psql.exe" -X -v ON_ERROR_STOP=1 -d $clone -c 'BEGIN' `
+     -c "SET LOCAL lock_timeout = '5s'" `
+     -f .\prisma\schema\migrations\202612150009_posted_facts\migration.sql -c 'ROLLBACK'
+   if ($LASTEXITCODE) { throw 'Posted-facts preflight failed' }
+   ```
+
+3. Stop on any failure. Record the constraint and affected table without
+   logging private rows. Reconcile with the responsible owner; do not reset,
+   rewrite issued facts, skip validation or mark the migration applied.
+   Repeat the rehearsal before using the approved migration runner.
+
+The check uses the reporting identity
+`total = subtotal - discountTotal + deliveryFee + COALESCE(taxTotal, 0)`;
+it sets no tax rate or tax requirement. Issued lines use
+their original price times quantity. Zero amounts, partial collection, later
+tenders and refunds remain possible. Checks are per row; reconciling line,
+tender and ledger sums across tables remains a separate control. Date
+historical fixtures when inserting them, not by changing issued evidence.
+An adjustment requires a compensating record or new revision. Restrict DDL
+and trigger administration separately: these guards do not protect against
+an owner disabling triggers or dropping tables.
+
+## Recorded synthetic rehearsals
+
+On PostgreSQL 17.12, the isolated 009 rehearsal on platform baseline
+`2bab202` ran 001 through 006 plus 009, **not** the independently reserved 007/008.
+Before 009 the negative-refund probe reproduced the missing bound. With 009,
+the invalid upgrade was rejected and the valid populated upgrade, dump and
+fresh restore passed all eight checks. This is not an integrated release
+test: repeat with the complete migration directory before release.
 
 PostgreSQL 17.12, platform revision `e9e9458cb7f06127f8cdbcbe2061ff77f41dd8c8`:
 the commerce command above passed all six checks using a local Git snapshot

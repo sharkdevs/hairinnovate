@@ -115,16 +115,36 @@ CREATE ROLE drill_restore LOGIN PASSWORD '$restorePassword';
     $env:PGDATABASE = 'drill_source'
     $psql = @('-X', '-v', 'ON_ERROR_STOP=1', '-q')
     if ($Migrations) {
+        $postedFacts = $false
         foreach ($step in $steps) {
             $sql = Get-Content -LiteralPath (Join-Path $step.FullName 'migration.sql') -Raw -Encoding utf8
             # Only reviewed, plain SQL: never let psql process client commands such as \connect.
             if ([string]::IsNullOrWhiteSpace($sql) -or $sql.Contains('\')) {
                 throw "Expected nonempty, backslash-free migration SQL in $($step.Name)"
             }
+            if ($step.Name -eq '202612150009_posted_facts') {
+                Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-commerce.sql"))
+                Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-service.sql"))
+                # A failed preflight must reject dirty data, not silently repair it.
+                $invalidUpgrade = @"
+BEGIN;
+UPDATE "Order" SET refunded = -1 WHERE "orderNumber" = 'DRILL-ORDER';
+$sql
+ROLLBACK;
+"@
+                $failure = $invalidUpgrade | & (Join-Path $bin 'psql.exe') @psql -v VERBOSITY=verbose 2>&1
+                if ($LASTEXITCODE -ne 3 -or ($failure -join "`n") -notmatch '23514:.*order_amounts') {
+                    throw "Expected invalid existing order to block migration 009: $failure"
+                }
+                Write-Output 'PASS: migration refused an invalid existing order'
+                $postedFacts = $true
+            }
             Invoke-Pg 'psql' ($psql + @('--single-transaction', '-f', '-')) $sql
             Write-Output "Applied migration: $($step.Name)"
         }
-        Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-commerce.sql"))
+        if (-not $postedFacts) {
+            Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-commerce.sql"))
+        }
         $writeProbe = 'UPDATE "InventoryBalance" SET "onHand" = "onHand" + 1;'
     } else {
         $seed = @'
@@ -164,6 +184,10 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO drill_backup;
     Invoke-Pg 'pg_restore' @('--exit-on-error', '--no-owner', '--no-acl', '-d', 'drill_restored', $archive)
     if ($Migrations) {
         Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\verify-commerce.sql"))
+        if ($postedFacts) {
+            Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\verify-posted-facts.sql"))
+            Write-Output 'PASS: populated upgrade preserved posted facts and money bounds after restore'
+        }
         Write-Output 'PASS: restored POS tender and stock ledger reconcile'
         Write-Output 'PASS: restored ledger rejects updates and deletes'
     } else {

@@ -27,6 +27,10 @@ $expected = @(
 if ($Migrations) {
     $expected += 'PASS: restored POS tender and stock ledger reconcile'
     $expected += 'PASS: restored ledger rejects updates and deletes'
+    if (Test-Path -LiteralPath (Join-Path $Migrations '202612150009_posted_facts')) {
+        $expected += 'PASS: migration refused an invalid existing order'
+        $expected += 'PASS: populated upgrade preserved posted facts and money bounds after restore'
+    }
 }
 foreach ($line in $expected) {
     if ($output -notcontains $line) { throw "Missing result: $line" }

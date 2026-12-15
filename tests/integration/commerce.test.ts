@@ -8,7 +8,9 @@ import { postMovement } from "../../apps/api/src/inventory/ledger";
 import { CommerceService } from "../../apps/api/src/commerce/commerce.service";
 import { expireCommerceOrders } from "../../apps/api/src/commerce/payments";
 import { readWorkerQueue } from "../../apps/worker/src/queue";
+import { reference } from "../../apps/api/src/commerce/shared";
 import {
+  capabilityHash,
   signTestCallback,
   type TestCallback,
 } from "../../apps/api/src/commerce/rules";
@@ -263,10 +265,28 @@ test("bag and sales retain the chosen public description; catalogue edits do not
     (await service.detail(staff(), pos.id)).items[0]?.selection,
     original,
   );
-  // A pre-migration line has only its recorded SKU and amounts.
-  await db.$executeRaw`UPDATE "OrderItem" SET "selection" = NULL WHERE "variantId" = ${variant.id}::uuid`;
-  const legacy = (await service.lookup(order.orderNumber, order.lookupToken))
-    .items[0];
+  await assert.rejects(
+    db.$executeRaw`UPDATE "OrderItem" SET "selection" = NULL WHERE "variantId" = ${variant.id}::uuid`,
+    /append-only/,
+  );
+  // A pre-snapshot order was issued without a selection, not edited later.
+  const token = randomBytes(32).toString("base64url");
+  const { selection: _selection, ...recorded } = line;
+  const historical = await db.order.create({
+    data: {
+      orderNumber: reference("HI"),
+      lookupTokenHash: capabilityHash(token),
+      branchId,
+      locationId,
+      channel: "ONLINE",
+      status: "CANCELLED",
+      currency: "KES",
+      subtotal: recorded.lineTotal,
+      total: recorded.lineTotal,
+      items: { create: recorded },
+    },
+  });
+  const legacy = (await service.lookup(historical.orderNumber, token)).items[0];
   assert.deepEqual(legacy, { ...line, selection: null });
 });
 
