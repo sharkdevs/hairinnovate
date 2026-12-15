@@ -19,6 +19,7 @@ import { availableQuantity, isCatalogueImage } from "@hair/shared";
 import type { StaffPrincipal } from "@hair/contracts";
 import { Db } from "../db";
 import { Actor, Public, Requires } from "../auth/access";
+import { researchLeads } from "./research";
 
 const name = z.string().trim().min(1).max(160);
 const sku = z.string().trim().min(1).max(100);
@@ -72,25 +73,50 @@ const filters = z.strictObject({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(24),
 });
+const reviewFilters = filters
+  .pick({ q: true, page: true, pageSize: true })
+  .extend({
+    kind: z.enum(["PRODUCT", "SERVICE"]).optional(),
+  });
+const sellable = { active: true, price: { gt: 0 }, currency: "KES" };
+const draftMarker = "Unverified research draft";
 const visible = {
   published: true,
   archived: false,
   category: { archived: false },
-  variants: { some: { active: true } },
+  variants: { some: sellable },
+  NOT: [
+    { description: { contains: draftMarker, mode: "insensitive" } },
+    { slug: { startsWith: "review-" }, researchLead: { isNot: null } },
+  ],
 } satisfies Prisma.ProductWhereInput;
 const variantFilter = (
   admin: boolean,
   texture?: string,
+  q?: string,
 ): Prisma.ProductVariantWhereInput => ({
-  ...(!admin ? { active: true } : {}),
+  ...(!admin ? sellable : {}),
   ...(texture ? { attributes: { path: ["Texture"], equals: texture } } : {}),
+  ...(q
+    ? {
+        OR: [
+          { sku: { contains: q, mode: "insensitive" } },
+          { product: { name: { contains: q, mode: "insensitive" } } },
+          { product: { description: { contains: q, mode: "insensitive" } } },
+        ],
+      }
+    : {}),
 });
-const include = (admin: boolean, branchId?: string, texture?: string) =>
+const include = (
+  admin: boolean,
+  branchId?: string,
+  options = variantFilter(admin),
+) =>
   ({
     category: { select: { id: true, slug: true, name: true } },
     media: { select: { url: true, alt: true }, orderBy: { position: "asc" } },
     variants: {
-      where: variantFilter(admin, texture),
+      where: options,
       orderBy: { sku: "asc" },
       select: {
         id: true,
@@ -116,6 +142,24 @@ const include = (admin: boolean, branchId?: string, texture?: string) =>
     },
   }) satisfies Prisma.ProductInclude;
 type Loaded = Prisma.ProductGetPayload<{ include: ReturnType<typeof include> }>;
+function checkPublication(row: Loaded, imported = false) {
+  if (!row.published) return;
+  if (
+    row.description.toLowerCase().includes(draftMarker.toLowerCase()) ||
+    (imported && row.slug.startsWith("review-"))
+  )
+    throw new BadRequestException(
+      "Replace the research draft description and review URL slug before publishing",
+    );
+  const active = row.variants.filter((v) => v.active);
+  if (
+    !active.length ||
+    active.some((v) => v.price.lte(0) || v.currency !== "KES")
+  )
+    throw new BadRequestException(
+      "A published product needs an active option and every active option needs a positive KES price",
+    );
+}
 function project(row: Loaded, admin: boolean) {
   return {
     id: row.id,
@@ -189,11 +233,16 @@ export class CatalogueController {
   constructor(@Inject(Db) private db: Db) {}
   private async list(params: unknown, staff?: StaffPrincipal) {
     const { q, category, texture, page, pageSize } = filters.parse(params);
+    // Staff name searches must also find imported drafts without any options.
+    const matchOptions = !staff || !!texture;
+    const options = variantFilter(
+      !!staff,
+      texture,
+      matchOptions ? q : undefined,
+    );
     const where: Prisma.ProductWhereInput = {
       ...(!staff ? visible : {}),
-      ...(texture
-        ? { variants: { some: variantFilter(!!staff, texture) } }
-        : {}),
+      ...(matchOptions ? { variants: { some: options } } : {}),
       ...(category
         ? {
             category: {
@@ -202,17 +251,14 @@ export class CatalogueController {
             },
           }
         : {}),
-      ...(q
+      ...(q && !matchOptions
         ? {
             OR: [
               { name: { contains: q, mode: "insensitive" } },
               { description: { contains: q, mode: "insensitive" } },
               {
                 variants: {
-                  some: {
-                    sku: { contains: q, mode: "insensitive" },
-                    ...(!staff ? { active: true } : {}),
-                  },
+                  some: { sku: { contains: q, mode: "insensitive" } },
                 },
               },
             ],
@@ -222,7 +268,7 @@ export class CatalogueController {
     const [rows, total] = await this.db.$transaction([
       this.db.product.findMany({
         where,
-        include: include(!!staff, staff?.branchId, texture),
+        include: include(!!staff, staff?.branchId, options),
         orderBy: [{ name: "asc" }, { id: "asc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -239,7 +285,12 @@ export class CatalogueController {
       SELECT DISTINCT v.attributes->>'Texture' AS name FROM "ProductVariant" v
       JOIN "Product" p ON p.id = v."productId"
       JOIN "Category" c ON c.id = p."categoryId"
-      WHERE v.active AND p.published AND NOT p.archived AND NOT c.archived
+      WHERE v.active AND v.price > 0 AND v.currency = 'KES'
+        AND p.published AND NOT p.archived AND NOT c.archived
+        AND p.description NOT ILIKE ${`%${draftMarker}%`}
+        AND NOT (p.slug LIKE 'review-%' AND EXISTS (
+          SELECT 1 FROM "ResearchLead" r WHERE r."productId" = p.id
+        ))
         AND jsonb_typeof(v.attributes->'Texture') = 'string'
         AND length(v.attributes->>'Texture') BETWEEN 1 AND 100
       ORDER BY name`;
@@ -298,6 +349,15 @@ export class CatalogueController {
       return row;
     });
   }
+  @Requires("catalogue.manage")
+  @Get("admin/research-leads")
+  review(@Query() query: unknown, @Actor() staff: StaffPrincipal) {
+    return researchLeads(
+      this.db,
+      staff.permissions.includes("services.manage"),
+      reviewFilters.parse(query),
+    );
+  }
   @Requires("catalogue.read") @Get("admin/products") adminList(
     @Query() q: unknown,
     @Actor() staff: StaffPrincipal,
@@ -320,10 +380,6 @@ export class CatalogueController {
   @Post("admin/products")
   newProduct(@Body() body: unknown, @Actor() staff: StaffPrincipal) {
     const { media, variants, ...data } = create.parse(body);
-    if (data.published && !variants.some((v) => v.active !== false))
-      throw new BadRequestException(
-        "A published product needs a sellable variant",
-      );
     return this.db.$transaction(async (tx) => {
       await tx.category.findFirstOrThrow({
         where: { id: data.categoryId, archived: false },
@@ -336,6 +392,7 @@ export class CatalogueController {
         },
         include: include(true, staff.branchId),
       });
+      checkPublication(row);
       await productAttributes(tx, row.id);
       await audit(tx, staff, "ProductCreated", "Product", row.id);
       if (row.published)
@@ -372,12 +429,14 @@ export class CatalogueController {
         });
       const previous = await tx.product.findUniqueOrThrow({
         where: { id },
-        select: { published: true },
+        select: { published: true, researchLead: { select: { id: true } } },
       });
       await tx.product.update({
         where: { id, archived: false },
         data: {
           ...data,
+          // Serialize option-only edits with publication on the parent row.
+          ...(variants ? { updatedAt: new Date() } : {}),
           ...(media
             ? {
                 media: {
@@ -420,10 +479,7 @@ export class CatalogueController {
         where: { id },
         include: include(true, staff.branchId),
       });
-      if (row.published && !row.variants.some((v) => v.active))
-        throw new BadRequestException(
-          "A published product needs a sellable variant",
-        );
+      checkPublication(row, !!previous.researchLead);
       if (!previous.published && row.published)
         await tx.outboxEvent.create({
           data: {
