@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { before, after, test } from "node:test";
 import type { INestApplication } from "@nestjs/common";
 import { makeApp } from "../../apps/api/src/application";
+import { list as orderFilters } from "../../apps/api/src/commerce/input";
 import { Db } from "../../apps/api/src/db";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 
@@ -292,8 +293,53 @@ test("the published API indexes core paths", async () => {
     "/api/v1/checkout",
     "/api/v1/admin/service-jobs",
     "/api/v1/admin/inventory",
+    "/api/v1/admin/orders",
   ])
     assert.ok(spec.paths[path], path);
+  // Every filter the order validator accepts is published with its actual bounds and statuses.
+  const statuses = orderFilters.shape.status.unwrap().options;
+  assert.equal(statuses.length, 9);
+  const filters = Object.fromEntries(
+    spec.paths["/api/v1/admin/orders"].get.parameters
+      .filter((p: { in: string }) => p.in === "query")
+      .map((p: { name: string; required: boolean; schema: unknown }) => [
+        p.name,
+        { required: p.required, schema: p.schema },
+      ]),
+  );
+  assert.deepEqual(
+    Object.keys(filters).sort(),
+    Object.keys(orderFilters.shape).sort(),
+  );
+  assert.deepEqual(filters, {
+    reference: {
+      required: false,
+      schema: { type: "string", minLength: 1, maxLength: 64 },
+    },
+    status: {
+      required: false,
+      schema: { type: "string", enum: statuses },
+    },
+    offset: {
+      required: false,
+      schema: { type: "integer", minimum: 0, maximum: 100000, default: 0 },
+    },
+    limit: {
+      required: false,
+      schema: { type: "integer", minimum: 1, maximum: 100, default: 30 },
+    },
+  });
+  const orders = (query: string) => request(`admin/orders?${query}`, admin);
+  const edge = `reference=${"x".repeat(64)}&status=CANCELLED&offset=100000&limit=100`;
+  assert.equal((await orders(edge)).status, 200);
+  for (const query of [
+    `reference=${"x".repeat(65)}`,
+    "status=DRAFT",
+    "offset=100001",
+    "limit=0",
+    "limit=101",
+  ])
+    assert.equal((await orders(query)).status, 400, query);
 });
 
 test("texture discovery and search expose only matching active, published options", async () => {

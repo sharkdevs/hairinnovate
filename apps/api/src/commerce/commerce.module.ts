@@ -1,4 +1,5 @@
 import {
+  applyDecorators,
   Body,
   Controller,
   Get,
@@ -43,6 +44,23 @@ function Input(schema: z.ZodType) {
       target: "openapi-3.0",
     }) as SchemaObject,
   });
+}
+// Query filters are documented from the validator that parses them, so the contract cannot drift.
+function Filters(schema: z.ZodObject, descriptions: Record<string, string>) {
+  const { properties = {}, required = [] } = z.toJSONSchema(schema, {
+    io: "input",
+    target: "openapi-3.0",
+  }) as SchemaObject;
+  return applyDecorators(
+    ...Object.entries(properties).map(([name, property]) =>
+      ApiQuery({
+        name,
+        required: required.includes(name),
+        description: descriptions[name],
+        schema: property,
+      }),
+    ),
+  );
 }
 const RequiresCart = () => ApiHeader({ name: "X-Cart-Token", required: true });
 const RequiresLookup = () =>
@@ -211,12 +229,11 @@ export class CommerceController {
   @Requires("orders.read")
   @ApiBearerAuth()
   @Get("admin/orders")
-  @ApiQuery({
-    name: "reference",
-    required: false,
-    description:
-      "Full order or receipt reference in the staff member’s branch.",
-    schema: { type: "string", maxLength: 64 },
+  @Filters(dto.list, {
+    reference: "Full order or receipt reference in the staff member’s branch.",
+    status: "Only orders currently in this status.",
+    offset: "Orders to skip, newest first.",
+    limit: "Maximum orders to return.",
   })
   @PrivateResponse()
   list(@Actor() a: Staff, @Query() q: unknown) {
