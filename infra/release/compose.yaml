@@ -1,0 +1,121 @@
+x-app: &app
+  image: ${RELEASE_IMAGE:?Set the verified local image ID}
+  pull_policy: never
+  init: true
+  user: node
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+  logging:
+    driver: local
+    options: { max-size: "10m", max-file: "3" }
+
+x-health: &health
+  interval: 15s
+  timeout: 10s
+  start_period: 30s
+  retries: 3
+
+x-web: &web
+  <<: *app
+  environment:
+    API_BASE_URL: http://api:4100/api/v1
+  networks: [edge, services]
+  depends_on:
+    api: { condition: service_healthy }
+
+services:
+  migrate:
+    <<: *app
+    profiles: [migration]
+    networks: [data]
+    secrets: [migration]
+    command:
+      - node
+      - --env-file=/run/secrets/migration
+      - node_modules/prisma/build/index.js
+      - migrate
+      - deploy
+      - --schema
+      - prisma/schema
+
+  api:
+    <<: *app
+    environment:
+      APP_ENV: ${RELEASE_ENV:?Set staging or production}
+      BIND_ADDRESS: 0.0.0.0
+      PORT: "4100"
+    networks: [services, data]
+    secrets: [api]
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$APP_ENV" in
+          staging|production) exec node --env-file=/run/secrets/api apps/api/dist/main.js ;;
+          *) echo 'Invalid release environment' >&2; exit 1 ;;
+        esac
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "probe.mjs", "api"]
+
+  worker:
+    <<: *app
+    networks: [data]
+    secrets: [worker]
+    command:
+      ["node", "--env-file=/run/secrets/worker", "apps/worker/dist/main.js"]
+
+  storefront:
+    <<: *web
+    ports: ["127.0.0.1:3100:3100"]
+    tmpfs: [/tmp, /app/apps/storefront/.next/cache]
+    command:
+      [
+        "node",
+        "node_modules/next/dist/bin/next",
+        "start",
+        "apps/storefront",
+        "-H",
+        "0.0.0.0",
+        "-p",
+        "3100",
+      ]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "probe.mjs", "storefront"]
+
+  erp:
+    <<: *web
+    ports: ["127.0.0.1:3101:3101"]
+    tmpfs: [/tmp, /app/apps/erp/.next/cache]
+    command:
+      [
+        "node",
+        "node_modules/next/dist/bin/next",
+        "start",
+        "apps/erp",
+        "-H",
+        "0.0.0.0",
+        "-p",
+        "3101",
+      ]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "probe.mjs", "erp"]
+
+networks:
+  edge: {}
+  services: { internal: true }
+  data:
+    external: true
+    name: ${PRIVATE_DB_NETWORK:?Set the pre-provisioned private database network}
+
+secrets:
+  api:
+    file: ${RELEASE_SECRETS:?Set the external secret directory}/api.env
+  worker:
+    file: ${RELEASE_SECRETS:?Set the external secret directory}/worker.env
+  migration:
+    file: ${RELEASE_SECRETS:?Set the external secret directory}/migration.env

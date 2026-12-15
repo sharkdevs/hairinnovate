@@ -1,0 +1,32 @@
+name: Release image smoke
+on:
+  push:
+    branches: [delivery/platform]
+    paths:
+      - .github/workflows/release-smoke.yml
+      - infra/release/**
+      - apps/**
+      - packages/**
+      - prisma/schema/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .npmrc
+      - tsconfig.json
+      - turbo.json
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build the committed release once
+        run: bash infra/release/build.sh "$RUNNER_TEMP/release.id"
+      - name: Check the same image on disposable PostgreSQL
+        run: bash infra/release/smoke.sh "$(cat "$RUNNER_TEMP/release.id")"
