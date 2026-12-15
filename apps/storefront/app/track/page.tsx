@@ -10,7 +10,12 @@ import {
   type PaymentStep,
 } from "@/lib/payment-step";
 import { SelectionLine } from "@/components/selection-line";
-import { TestPayment } from "@/components/test-payment";
+import {
+  HoldLabel,
+  PaymentFlow,
+  PaymentPrompt,
+  TestPayment,
+} from "@/components/test-payment";
 
 // Pilot guidance only: staff record each step; nothing schedules a real courier or collection.
 function nextStep(order: Order, payment: PaymentStep) {
@@ -51,6 +56,10 @@ export default async function Track() {
   const next = order ? nextStep(order, step) : "";
   const held = step !== "ended" && step !== "unresolved";
   const { note } = paymentGuidance[step];
+  const pay =
+    canInitiate(step) && order?.expiresAt
+      ? startPayment.bind(null, randomUUID())
+      : undefined;
   return (
     <>
       <Heading
@@ -67,112 +76,118 @@ export default async function Track() {
         </p>
       )}
       {order && c ? (
-        <div className="split">
-          <section className="panel stack">
-            <p className="eyebrow">Order reference</p>
-            <h2>{order.orderNumber}</h2>
-            <dl className="summary">
-              {Object.entries({
-                Order: order.status,
-                Payment: order.paymentStatus,
-                Fulfilment: order.fulfilmentMethod,
-              }).map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{statusLabel(v)}</dd>
-                </div>
-              ))}
-            </dl>
-            {order.status === "PENDING_PAYMENT" && order.expiresAt && (
-              <p>
-                {held ? "Stock hold ends" : "Stock hold ended"}{" "}
-                <time dateTime={order.expiresAt}>
-                  {localDate(order.expiresAt)} (Nairobi)
-                </time>
-                . Refresh to check the latest payment status.
-              </p>
-            )}
-            {order.items?.map((i) => (
-              <SelectionLine key={i.variantId} line={i}>
-                {i.quantity} ×{" "}
-                <Money amount={i.unitPrice} currency={order!.currency} /> ·{" "}
-                <Money amount={i.lineTotal} currency={order!.currency} />
-              </SelectionLine>
-            ))}
-            <section aria-labelledby="order-breakdown" className="stack">
-              <h3 id="order-breakdown">Order breakdown</h3>
+        <PaymentFlow action={pay} holdEnds={order.expiresAt ?? undefined}>
+          <div className="split">
+            <section className="panel stack">
+              <p className="eyebrow">Order reference</p>
+              <h2>{order.orderNumber}</h2>
               <dl className="summary">
                 {Object.entries({
-                  "Items subtotal": order.subtotal,
-                  [order.fulfilmentMethod === "DELIVERY"
-                    ? "Delivery fee"
-                    : "Pickup fee"]: order.deliveryFee,
-                  Total: order.total,
-                  "Payment received": order.paid,
-                  Refunded: order.refunded,
-                  "Balance due": order.balance,
+                  Order: order.status,
+                  Payment: order.paymentStatus,
+                  Fulfilment: order.fulfilmentMethod,
                 }).map(([k, v]) => (
                   <div key={k}>
                     <dt>{k}</dt>
-                    <dd>
-                      <Money amount={v} currency={order.currency} />
-                    </dd>
+                    <dd>{statusLabel(v)}</dd>
                   </div>
                 ))}
               </dl>
+              {order.status === "PENDING_PAYMENT" && order.expiresAt && (
+                <p>
+                  <HoldLabel ended={!held} />{" "}
+                  <time dateTime={order.expiresAt}>
+                    {localDate(order.expiresAt)} (Nairobi)
+                  </time>
+                  . Refresh to check the latest payment status.
+                </p>
+              )}
+              {order.items?.map((i) => (
+                <SelectionLine key={i.variantId} line={i}>
+                  {i.quantity} ×{" "}
+                  <Money amount={i.unitPrice} currency={order!.currency} /> ·{" "}
+                  <Money amount={i.lineTotal} currency={order!.currency} />
+                </SelectionLine>
+              ))}
+              <section aria-labelledby="order-breakdown" className="stack">
+                <h3 id="order-breakdown">Order breakdown</h3>
+                <dl className="summary">
+                  {Object.entries({
+                    "Items subtotal": order.subtotal,
+                    [order.fulfilmentMethod === "DELIVERY"
+                      ? "Delivery fee"
+                      : "Pickup fee"]: order.deliveryFee,
+                    Total: order.total,
+                    "Payment received": order.paid,
+                    Refunded: order.refunded,
+                    "Balance due": order.balance,
+                  }).map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>
+                        <Money amount={v} currency={order.currency} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+              {note && (
+                <PaymentPrompt>
+                  <p
+                    className={
+                      step === "start"
+                        ? undefined
+                        : step === "waiting"
+                          ? "notice"
+                          : "notice error"
+                    }
+                  >
+                    {note}
+                  </p>
+                </PaymentPrompt>
+              )}
+              {pay && <TestPayment />}
+              <a href="/track" className="quiet-link">
+                Refresh status
+              </a>
             </section>
-            {note && (
-              <p
-                className={
-                  step === "start"
-                    ? undefined
-                    : step === "waiting"
-                      ? "notice"
-                      : "notice error"
-                }
-              >
-                {note}
+            <aside className="panel stack">
+              <section aria-label="Order progress" className="stack">
+                <h2>Order progress</h2>
+                <ol className="stack timeline">
+                  {order.history.map((step, index) => (
+                    <li key={`${step.createdAt}-${index}`}>
+                      <strong>Order: {statusLabel(step.status)}</strong>
+                      {" · "}
+                      <time dateTime={step.createdAt}>
+                        {localDate(step.createdAt)} (Nairobi)
+                      </time>
+                    </li>
+                  ))}
+                </ol>
+                {next && (
+                  <PaymentPrompt>
+                    <p className="muted">Next: {next}</p>
+                  </PaymentPrompt>
+                )}
+              </section>
+              <h2>Save your access code</h2>
+              <p>
+                Keep this code and order reference together. Anyone with both
+                can open the order.
               </p>
-            )}
-            {canInitiate(step) && (
-              <TestPayment action={startPayment.bind(null, randomUUID())} />
-            )}
-            <a href="/track" className="quiet-link">
-              Refresh status
-            </a>
-          </section>
-          <aside className="panel stack">
-            <section aria-label="Order progress" className="stack">
-              <h2>Order progress</h2>
-              <ol className="stack timeline">
-                {order.history.map((step, index) => (
-                  <li key={`${step.createdAt}-${index}`}>
-                    <strong>Order: {statusLabel(step.status)}</strong>
-                    {" · "}
-                    <time dateTime={step.createdAt}>
-                      {localDate(step.createdAt)} (Nairobi)
-                    </time>
-                  </li>
-                ))}
-              </ol>
-              {next && <p className="muted">Next: {next}</p>}
-            </section>
-            <h2>Save your access code</h2>
-            <p>
-              Keep this code and order reference together. Anyone with both can
-              open the order.
-            </p>
-            <details>
-              <summary>Show private access code</summary>
-              <p className="token">{c.token}</p>
-            </details>
-            <form action={closeOrder}>
-              <button className="button secondary">
-                Close order on this device
-              </button>
-            </form>
-          </aside>
-        </div>
+              <details>
+                <summary>Show private access code</summary>
+                <p className="token">{c.token}</p>
+              </details>
+              <form action={closeOrder}>
+                <button className="button secondary">
+                  Close order on this device
+                </button>
+              </form>
+            </aside>
+          </div>
+        </PaymentFlow>
       ) : (
         <ActionForm action={openOrder} className="panel form max-w-xl">
           <Field label="Order reference">
