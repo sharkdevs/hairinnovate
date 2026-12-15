@@ -211,5 +211,18 @@ and inventory movements both stayed 0. Expiry code and schema are unchanged
 between `15ded45` and heartbeat `86ffe39`. Simulated Docker runs passed in
 order, failed at once when a scan was accepted and failed after the 60-second
 bound with a stale worker; each tore down the project. Docker and Next were not
-started locally. The paired Linux run with real images is **pending
-integration**. No staging or production verification is claimed.
+started locally. The paired Linux run with real images has since passed on the
+observed revisions `e897183`, `c34836d`, `c7a5322`, `bffd340` and `c2caa90`.
+In each run the previous image `15ded45` applied migrations 001–006 to an empty
+database, and the candidate then applied 007, 008 and 009. (The persistent local
+pilot was already at 007 and received only 008 and 009.) For example,
+[`c2caa90`](https://github.com/sharkdevs/hairinnovate/actions/runs/49655264629)
+ran `15ded45`, `c2caa90` and `15ded45` again. Each phase logged the read-only negative control
+(`PENDING_PAYMENT/PENDING hold=ACTIVE balance=5:2`) and the worker expiry
+(`CANCELLED/CANCELLED hold=EXPIRED balance=5:0`), and the run ended
+“Application rollback passed with candidate migrations intact”. The
+[status log](../../docs/IMPLEMENTATION_STATUS.md#connected-pilot-migrations-008009-and-integrated-candidates)
+lists each candidate's run. These images run with `NODE_ENV=production`, where
+simulated checkout, POS sales and tenders, returns, workshop settlement and the
+WhatsApp simulation are refused; see the [release gates](../../docs/KNOWN_GAPS.md).
+No staging or production verification is claimed.

@@ -16,4 +16,6 @@ The custom platform has one operational database, one API, a worker, and two web
 | Connected local pilot      | All P0 workflows       | Protected backup and isolated restore, rehearsed migration with unchanged data and no drift, loopback preview on the preserved pilot, hosted CI and image smoke green on the same candidate | in progress |
 | Pilot and launch           | All P0 workflows       | Isolated staging, restore drill, signed opening balances, provider approval, UAT, release/rollback and training                                                                             | blocked     |
 
+Connected local pilot, as observed: the protected backup, isolated restore rehearsal, 007→009 migration with unchanged data and no drift, and loopback preview are done. Image smoke and the source boundary passed on `c7a5322`, `bffd340` and `c2caa90`. Platform CI has not yet passed with every browser journey on both projects, so this milestone stays in progress.
+
 P1: secure lookup, customer accounts, import/export, count/reorder, trade pricing, inbox, reports. P2: approved credit and consent-aware campaigns; no autonomous messages, tax treatment, discount rules or credit limits implied. Start with one pilot organisation and branch. No Shopify, payroll or general accounting.
