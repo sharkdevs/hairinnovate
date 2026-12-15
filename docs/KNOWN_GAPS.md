@@ -26,7 +26,7 @@ The pilot database is at migration 009 (see the [status log](IMPLEMENTATION_STAT
 
 None of these is implied by a green run or the local preview:
 
-- [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` (see the [status log](IMPLEMENTATION_STATUS.md)); repeat it for any later code candidate
+- [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` and again on `617d5d9` (see the [status log](IMPLEMENTATION_STATUS.md)); repeat it for any later code candidate
 - [ ] Business review of the preview journeys by the owner and a branch lead (UAT sign-off per scenario)
 - [ ] Approved catalogue, prices, images and opening stock counts (current records are synthetic)
 - [ ] Delivery zones and fees, pickup and return terms (none configured; tests pin a synthetic fee)

@@ -212,8 +212,8 @@ between `15ded45` and heartbeat `86ffe39`. Simulated Docker runs passed in
 order, failed at once when a scan was accepted and failed after the 60-second
 bound with a stale worker; each tore down the project. Docker and Next were not
 started locally. The paired Linux run with real images has since passed on the
-observed revisions `e897183`, `c34836d`, `c7a5322`, `bffd340`, `c2caa90` and
-`b6b2f69`.
+observed revisions `e897183`, `c34836d`, `c7a5322`, `bffd340`, `c2caa90`,
+`b6b2f69` and `617d5d9`.
 In each run the previous image `15ded45` applied migrations 001–006 to an empty
 database, and the candidate then applied 007, 008 and 009. (The persistent local
 pilot was already at 007 and received only 008 and 009.) For example,
