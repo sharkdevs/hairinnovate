@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+coverage/
+.turbo/
+.local/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+playwright-report/
+test-results/
+*.pem
+*.zip
+Human_Hair_Center_Autonomous_Software_Delivery_Contract.md
+human_hair_center_docs/

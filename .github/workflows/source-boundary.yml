@@ -1,0 +1,13 @@
+name: Public source boundary
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  public-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject private inputs and local secrets
+        run: |
+          if git ls-files | grep -Pi '(^|/)(human_hair_center_docs/|Human_Hair_Center_Autonomous_Software_Delivery_Contract\.md$|\.local/|\.env($|\.(?!example$))|[^/]+\.(zip|pem)$)' ; then exit 1; fi
+          for file in DELIVERY_PLAN REQUIREMENTS_TRACEABILITY DECISIONS IMPLEMENTATION_STATUS KNOWN_GAPS; do test -s "docs/$file.md"; done
