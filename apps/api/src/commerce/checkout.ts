@@ -8,6 +8,7 @@ import type { CartStockLine, TradeLineIssue } from "@hair/contracts";
 import { available, reserve } from "../inventory/ledger";
 import { matchContact } from "../operations/db-helpers";
 import { tradeLinePrice, tradeLineTerms } from "../operations/trade-pricing";
+import { campaignColumns } from "./campaign";
 import { type CheckoutInput } from "./input";
 import { catalogueSelection } from "./line-selection";
 import {
@@ -342,7 +343,7 @@ export async function placeOrder(
           customerId: customer.id,
           contactName: input.customer.name,
           contactPhone: input.customer.phone,
-          ...input.attribution,
+          ...campaignColumns(input.attribution),
           branchId: stock.branchId,
           locationId: stock.id,
           channel: buyerId ? "TRADE" : "ONLINE",

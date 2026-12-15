@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { campaignCookie, campaignTags } from "./attribution";
+import { campaignCookie, storedCampaign } from "./attribution";
 import {
   api,
   capability,
@@ -118,15 +118,9 @@ async function checkout(
     ...(buyer ? { Authorization: `Bearer ${buyer.token}` } : {}),
   };
   try {
-    let attribution;
-    const raw = (await cookies()).get(campaignCookie)?.value;
-    if (raw)
-      try {
-        const parsed = JSON.parse(raw);
-        attribution = campaignTags((k) => parsed?.[k]);
-      } catch {
-        /* Ignore malformed optional tags. */
-      }
+    const attribution = storedCampaign(
+      (await cookies()).get(campaignCookie)?.value,
+    );
     const order = await api<Order & { lookupToken: string }>(
       trade ? "checkout/trade" : "checkout",
       "POST",

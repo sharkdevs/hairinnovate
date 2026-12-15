@@ -106,7 +106,13 @@ export default async function OrderPage({
                   .filter(([, v]) => v)
                   .map(([k, v]) => (
                     <div key={k}>
-                      <dt>{statusLabel(k)}</dt>
+                      <dt>
+                        {k === "landingPage"
+                          ? "Landing page"
+                          : k === "referralDomain"
+                            ? "Referral domain"
+                            : statusLabel(k)}
+                      </dt>
                       <dd>{v}</dd>
                     </div>
                   ))}

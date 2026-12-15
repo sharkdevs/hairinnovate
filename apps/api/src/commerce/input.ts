@@ -1,6 +1,10 @@
 import { BadRequestException } from "@nestjs/common";
 import { z } from "zod";
-import { canonicalPhone } from "@hair/shared";
+import {
+  campaignLandingPages,
+  canonicalPhone,
+  isReferralDomain,
+} from "@hair/shared";
 import {
   cashTender as tender,
   counterBasket as saleQuote,
@@ -48,6 +52,10 @@ export const checkout = z
         source: tag().optional(),
         medium: tag().optional(),
         campaign: tag().optional(),
+        content: tag().optional(),
+        term: tag().optional(),
+        landingPage: z.enum(campaignLandingPages).optional(),
+        referralDomain: z.string().refine(isReferralDomain).optional(),
       })
       .strict()
       .optional(),
@@ -56,6 +64,7 @@ export const checkout = z
 function tag() {
   return text(80).refine(
     (value) =>
+      !canonicalPhone(value) &&
       !Array.from(value).some(
         (c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127,
       ),

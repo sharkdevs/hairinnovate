@@ -3,6 +3,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { type PrismaClient } from "@prisma/client";
 import { Db } from "../db";
 import { verifiedBuyer } from "../operations/buyer";
+import { staffAttribution } from "./campaign";
 import { newCart, placeOrder, setCartItem, viewCart } from "./checkout";
 import * as dto from "./input";
 import { purchasedSelection } from "./line-selection";
@@ -209,11 +210,7 @@ export class CommerceService {
     if (!order) throw missing();
     return {
       ...summary(order),
-      attribution: {
-        source: order.source,
-        medium: order.medium,
-        campaign: order.campaign,
-      },
+      attribution: staffAttribution(order),
       customerId: order.customerId,
       contactName: order.contactName,
       contactPhone: order.contactPhone,

@@ -24,3 +24,13 @@ export function mediaForTexture<T extends { url: string }>(
   media: T[],
   texture?: string,
 ): T[];
+export const campaignLandingPages: readonly [
+  "home",
+  "catalogue",
+  "product",
+  "services",
+  "contact",
+];
+export type CampaignLandingPage = (typeof campaignLandingPages)[number];
+export function isReferralDomain(value: unknown): value is string;
+export function referralHost(value: unknown): string | null;

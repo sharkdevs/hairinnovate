@@ -77,6 +77,10 @@ model Order {
   source                 String?                 @db.VarChar(80)
   medium                 String?                 @db.VarChar(80)
   campaign               String?                 @db.VarChar(80)
+  campaignContent        String?                 @db.VarChar(80)
+  campaignTerm           String?                 @db.VarChar(80)
+  landingPage            String?                 @db.VarChar(24)
+  referralDomain         String?                 @db.VarChar(120)
   channel                CommerceChannel
   status                 CommerceOrderState
   paymentStatus          CommercePaymentState    @default(UNPAID)

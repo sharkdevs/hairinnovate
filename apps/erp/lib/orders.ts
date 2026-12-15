@@ -16,7 +16,15 @@ export type Sale = {
 export type Detail = Sale & {
   contactName?: string;
   contactPhone?: string;
-  attribution?: { source?: string; medium?: string; campaign?: string } | null;
+  attribution?: {
+    source?: string;
+    medium?: string;
+    campaign?: string;
+    content?: string;
+    term?: string;
+    landingPage?: string;
+    referralDomain?: string;
+  } | null;
   fulfilment: { method: string; address?: string } | null;
   receipt: { receiptNumber: string } | null;
   items: (CommerceLine & { id: string })[];

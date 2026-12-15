@@ -1,19 +1,23 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { campaignCookie, campaignTags } from "./lib/attribution";
+import { campaignCookie, landingCampaign } from "./lib/attribution";
 
 export function proxy(request: NextRequest) {
   const response = NextResponse.next();
   if (
     request.method !== "GET" ||
-    request.headers.has("next-router-prefetch") ||
-    request.headers.get("purpose") === "prefetch"
+    request.headers.get("purpose") === "prefetch" ||
+    request.headers.get("sec-purpose")?.includes("prefetch")
   )
     return response;
-  const tags = campaignTags((key) =>
-    request.nextUrl.searchParams.get(`utm_${key}`),
-  );
-  if (tags)
-    response.cookies.set(campaignCookie, JSON.stringify(tags), {
+  const campaign = landingCampaign({
+    pathname: request.nextUrl.pathname,
+    search: request.nextUrl.searchParams,
+    referer: request.headers.get("referer"),
+    host: request.nextUrl.hostname,
+    current: request.cookies.get(campaignCookie)?.value,
+  });
+  if (campaign)
+    response.cookies.set(campaignCookie, JSON.stringify(campaign), {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
@@ -21,14 +25,36 @@ export function proxy(request: NextRequest) {
     });
   return response;
 }
+// Next removes router prefetch headers before the proxy runs, so exclude those requests here.
 export const config = {
   matcher: [
-    "/",
-    "/shop/:path*",
-    "/services/:path*",
-    "/contact",
-    "/account",
-    "/cart",
-    "/checkout",
+    {
+      source: "/",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "next-router-segment-prefetch" },
+      ],
+    },
+    {
+      source: "/shop/:path*",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "next-router-segment-prefetch" },
+      ],
+    },
+    {
+      source: "/services",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "next-router-segment-prefetch" },
+      ],
+    },
+    {
+      source: "/contact",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "next-router-segment-prefetch" },
+      ],
+    },
   ],
 };

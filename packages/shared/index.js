@@ -44,3 +44,30 @@ exports.canonicalPhone = (value) => {
     return /^\+254[17]\d{8}$/.test(digits) ? digits : null;
   return /^\+[1-9]\d{7,14}$/.test(digits) ? digits : null;
 };
+// Conservative public landing labels for campaign context; never a path, slug or query.
+exports.campaignLandingPages = Object.freeze([
+  "home",
+  "catalogue",
+  "product",
+  "services",
+  "contact",
+]);
+exports.isReferralDomain = (value) =>
+  typeof value === "string" &&
+  value.length <= 120 &&
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(
+    value,
+  );
+// Host name only: drops scheme, credentials, port, path, query and fragment.
+exports.referralHost = (value) => {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  return exports.isReferralDomain(host) ? host : null;
+};
