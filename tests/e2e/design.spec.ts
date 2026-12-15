@@ -59,24 +59,35 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
   const chooser = page.getByRole("navigation", { name: "Shop by texture" });
   const feature = page.getByRole("region", { name: "Featured style" });
   const shelf = page.getByRole("region", { name: "Shop the edit" });
-  const listing = await request.get(`${api}/store/products?page=1&pageSize=4`);
-  expect(listing.ok()).toBe(true);
-  const { items }: { items: RetailProduct[] } = await listing.json();
-  expect(items.length).toBeGreaterThan(0);
-  const cards = shelf.locator(".product-link");
-  await expect(cards).toHaveCount(items.length);
-  for (const [i, item] of items.entries()) {
-    await expect(cards.nth(i)).toHaveAttribute("href", `/shop/${item.slug}`);
-    await expect(cards.nth(i).getByRole("heading")).toHaveText(item.name);
+  async function checkShelf(texture?: string) {
+    const listing = await request.get(`${api}/store/products`, {
+      params: { page: 1, pageSize: 4, ...(texture ? { texture } : {}) },
+    });
+    expect(listing.ok()).toBe(true);
+    const { items }: { items: RetailProduct[] } = await listing.json();
+    expect(items.length).toBeGreaterThan(0);
+    const cards = shelf.locator(".product-link");
+    const href = (item: RetailProduct) =>
+      `/shop/${item.slug}${texture ? `?texture=${texture}` : ""}`;
+    await expect(cards).toHaveCount(items.length);
+    for (const [i, item] of items.entries()) {
+      await expect(cards.nth(i)).toHaveAttribute("href", href(item));
+      await expect(cards.nth(i).getByRole("heading")).toHaveText(item.name);
+    }
+    if (texture) {
+      const featured = feature.locator(".inset-product");
+      await expect(featured).toHaveAttribute("href", href(items[0]!));
+      await expect(featured).toContainText(items[0]!.name);
+      await expect(featured).toContainText("KSh");
+    }
   }
+  await checkShelf();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await chooser.getByRole("link", { name: "Straight", exact: true }).click();
   await expect(feature.getByRole("heading", { level: 1 })).toHaveText(
     "A clean line.",
   );
-  await expect(
-    feature.locator('a[href*="/shop/sample-straight-bob"]'),
-  ).toContainText("KSh");
+  await checkShelf("Straight");
   await chooser.getByRole("link", { name: "Curly", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(
@@ -85,14 +96,18 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
   await expect(feature.getByRole("heading", { level: 1 })).toHaveText(
     "Full circle.",
   );
-  await expect(
-    feature.locator('a[href*="/shop/sample-curl-halo"]'),
-  ).toContainText(price);
-  await expect(
-    shelf.locator('a[href*="/shop/sample-straight-bob"]'),
-  ).toHaveCount(0);
+  await checkShelf("Curly");
   await checkMedia(page);
-  const product = shelf.locator('a[href*="/shop/sample-curl-halo"]');
+  await shelf.getByRole("link", { name: "View selection" }).click();
+  await expect(page.getByLabel("Texture", { exact: true })).toHaveValue(
+    "Curly",
+  );
+  await page.getByLabel("Search products").fill(option!.sku);
+  await page.getByRole("button", { name: "Search" }).click();
+  const product = page.getByRole("link").filter({
+    has: page.getByRole("heading", { name: published.name, exact: true }),
+  });
+  await expect(product).toContainText(`SKU: ${option!.sku}`);
   await expect(product).toContainText(price);
   await expect(product).toContainText(`${option!.available} available`);
   await product.click();
