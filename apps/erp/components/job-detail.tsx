@@ -102,10 +102,12 @@ export async function JobDetail({
                 Instructions: j.instructions,
                 "Expected collector": j.collectorName,
                 Due: j.dueAt ? `${localDate(j.dueAt)} (Nairobi)` : "Not set",
-                Assignment:
-                  j.assignee?.name ??
-                  staff.items.find((a) => a.id === j.assignedTo)?.name ??
-                  (j.assignedTo ? "Assigned staff member" : "Unassigned"),
+                // The workshop can only open jobs assigned to the signed-in technician, and its card carries no assignee.
+                Assignment: work
+                  ? "Assigned to you"
+                  : (j.assignee?.name ??
+                    staff.items.find((a) => a.id === j.assignedTo)?.name ??
+                    (j.assignedTo ? "Assigned staff member" : "Unassigned")),
               })
                 .filter(([, v]) => v)
                 .map(([k, v]) => (

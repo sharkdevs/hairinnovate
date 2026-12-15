@@ -59,6 +59,13 @@ async function fillQuote(
   await page.getByLabel(/Proposed due time/).fill(fields.due);
 }
 
+// The value shown against a job-details label such as "Assignment".
+const detail = (page: Page, label: string) =>
+  page
+    .locator("dl > div")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .locator("dd");
+
 async function lookup(page: Page, jobNumber: string, code: string) {
   await page.goto(`${shop}/services/status`);
   await page.getByLabel("Job number or job ID from receipt").fill(jobNumber);
@@ -243,6 +250,7 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
       await expect(
         bench.getByText("No approved revision is current"),
       ).toBeVisible();
+      await expect(detail(bench, "Assignment")).toHaveText("Assigned to you");
       await expect(bench.getByRole("main")).not.toContainText("Body wave");
       await expect(bench.getByRole("main")).not.toContainText("Straight");
     });
@@ -305,6 +313,8 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
           .filter({ hasText: "Approved total" })
           .locator("dd"),
       ).toHaveText("KES 175.50");
+      // The service desk keeps naming the assigned technician.
+      await expect(detail(staff, "Assignment")).toHaveText("Demo technician");
       await expect(staff.getByText("Texture: Body wave").first()).toBeVisible();
       await expect(
         staff.getByText("Lace preference: Swiss lace front").first(),
@@ -314,6 +324,7 @@ test("a custom wig revision changes texture, lace and price, blocks the stale ap
 
       await bench.goto(`${erp}/work/${jobId}`);
       await expect(bench.getByText("Approved work instructions")).toBeVisible();
+      await expect(detail(bench, "Assignment")).toHaveText("Assigned to you");
       await expect(
         bench.getByRole("heading", { name: "Revision 2", exact: true }),
       ).toBeVisible();
