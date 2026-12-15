@@ -17,6 +17,7 @@ import {
   type List,
 } from "./api";
 import { saleChoices, type SaleSearch } from "./sale-choices";
+import { saleFailure, saleWait } from "./sale-outcome";
 
 // Finds register options without navigating, so a basket in progress is kept. An empty term returns the
 // first page, as when the register opens.
@@ -122,15 +123,15 @@ export async function makeSale(
       },
       true,
       key,
+      saleWait,
     );
     id = r.id;
   } catch (e) {
-    if (e instanceof StaffError && e.status === 409)
-      return {
-        error:
-          "Sale not recorded. Refresh the quote and review pricing, stock and tender.",
-      };
-    return { error: issue(e) };
+    // Without a confirmed order this sale may still have been committed; say which case this is.
+    const failure = e instanceof StaffError ? e : new StaffError(503);
+    return {
+      error: saleFailure(failure.status, failure.reason) ?? issue(failure),
+    };
   }
   redirect(`/orders/${seg(id)}`);
 }

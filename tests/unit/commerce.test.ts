@@ -3,6 +3,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import * as dto from "../../apps/api/src/commerce/input";
 import { callbackSecret } from "../../apps/api/src/commerce/shared";
 import {
+  saleAlreadyRecorded,
+  saleFailure,
+  saleNotRecorded,
+  saleUnconfirmed,
+} from "../../apps/erp/lib/sale-outcome";
+import {
   catalogueSelection,
   purchasedSelection,
 } from "../../apps/api/src/commerce/line-selection";
@@ -112,6 +118,27 @@ test("idempotency ignores property order, not value changes; guest capability is
     ),
   );
   assert.ok(!matchesCapability(undefined, capabilityHash(lookup)));
+});
+
+test("a register sale reads as recorded only for a reused form key; stated conflicts as not recorded; no reply as unknown", () => {
+  assert.equal(
+    saleFailure(409, "Conflicting idempotency key"),
+    saleAlreadyRecorded,
+  );
+  for (const reason of [
+    "Basket pricing changed. Review the current quote before recording the sale.",
+    "Not enough available stock at this location.",
+    "Conflicting record or concurrent change",
+  ])
+    assert.equal(saleFailure(409, reason), saleNotRecorded);
+  for (const status of [409, 500, 503])
+    assert.equal(saleFailure(status), saleUnconfirmed);
+  assert.equal(saleFailure(400, "tender.amount: Invalid"), undefined);
+  for (const guidance of [saleAlreadyRecorded, saleUnconfirmed])
+    assert.match(
+      guidance,
+      /Do not take or record the payment again.*Orders.*original receipt/,
+    );
 });
 
 test("checkout only accepts explicit test tender, canonical contact, bounded tags and method-specific delivery details", () => {

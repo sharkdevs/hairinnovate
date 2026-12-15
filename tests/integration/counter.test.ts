@@ -17,13 +17,14 @@ function request(
   token: string,
   data?: unknown,
   method = data === undefined ? "GET" : "POST",
+  key: string = randomUUID(),
 ) {
   return fetch(`${base}/${path}`, {
     method,
     headers: {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
-      "idempotency-key": randomUUID(),
+      "idempotency-key": key,
     },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
@@ -407,4 +408,132 @@ test("counter reprints preserve the purchase and original tender through settlem
     }),
     1,
   );
+});
+
+test("a changed retry after a recorded sale is refused under its form key, unlike stale pricing; sale, tender, receipt and stock move once", async () => {
+  const key = randomUUID();
+  const item = await db.productVariant.create({
+    data: {
+      sku: `RETRY-${key}`,
+      price: "50.25",
+      product: {
+        create: {
+          name: "Synthetic retry item",
+          description: "Disposable fixture",
+          slug: `retry-${key}`,
+          published: true,
+          category: { create: { name: "Retry", slug: `retry-${key}` } },
+        },
+      },
+    },
+  });
+  await db.$transaction((tx) =>
+    postMovement(tx, {
+      locationId,
+      variantId: item.id,
+      quantityDelta: 3,
+      type: "OPENING",
+      reason: "Synthetic opening",
+      referenceId: key,
+    }),
+  );
+  const quoted = async (basket: object) => ({
+    ...basket,
+    expectedPricing: (
+      await (await request("pos/quotes", cashier, basket)).json()
+    ).pricingKey as string,
+  });
+  const sell = async (form: string, data: object) => {
+    const res = await request("pos/sales", cashier, data, "POST", form);
+    return [res.status, await res.json()] as const;
+  };
+  const effects = async () => ({
+    sales: (
+      await db.order.findMany({
+        where: { items: { some: { variantId: item.id } } },
+        include: { payments: true, receipt: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      })
+    ).map((o) => [
+      o.id,
+      o.payments.map((p) => p.amount.toFixed(2)),
+      o.receipt?.receiptNumber,
+    ]),
+    moved: (
+      await db.inventoryMovement.findMany({
+        where: { variantId: item.id, type: "SALE" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      })
+    ).map((m) => [m.referenceId, m.quantityDelta]),
+    onHand: (
+      await db.inventoryBalance.findUniqueOrThrow({
+        where: { variantId_locationId: { variantId: item.id, locationId } },
+      })
+    ).onHand,
+  });
+
+  // The register loses the first attempt's confirmation and staff resend the same form unchanged.
+  const form = randomUUID();
+  const first = await quoted({
+    locationId,
+    items: [{ variantId: item.id, quantity: 2 }],
+    tender: { method: "CASH", amount: "100.50" },
+  });
+  const [[created, sale], resent] = await Promise.all([
+    sell(form, first),
+    sell(form, first),
+  ]);
+  assert.equal(created, 201);
+  assert.deepEqual(resent, [201, sale]);
+  const recorded = {
+    sales: [[sale.id, ["100.50"], sale.receiptNumber]],
+    moved: [[sale.id, -2]],
+    onHand: 1,
+  };
+  assert.deepEqual(await effects(), recorded);
+  // Changed details from that form are refused because its sale exists, not because of pricing.
+  const [changed, refusal] = await sell(form, {
+    ...first,
+    tender: { method: "CASH", amount: "100.00" },
+  });
+  assert.deepEqual(
+    [changed, refusal.message],
+    [409, "Conflicting idempotency key"],
+  );
+  assert.deepEqual(await effects(), recorded);
+
+  // Stale pricing records nothing, so the same form then records the corrected quote once.
+  const next = {
+    locationId,
+    items: [{ variantId: item.id, quantity: 1 }],
+    tender: { method: "CASH", amount: "50.25" },
+  };
+  const stale = await quoted(next);
+  await db.productVariant.update({
+    where: { id: item.id },
+    data: { price: "52.25" },
+  });
+  const other = randomUUID();
+  const [repriced, reason] = await sell(other, stale);
+  assert.deepEqual(
+    [repriced, reason.message],
+    [
+      409,
+      "Basket pricing changed. Review the current quote before recording the sale.",
+    ],
+  );
+  assert.deepEqual(await effects(), recorded);
+  const [fixed, corrected] = await sell(other, await quoted(next));
+  assert.deepEqual(
+    [fixed, corrected.total, corrected.balance],
+    [201, "52.25", "2.00"],
+  );
+  assert.deepEqual(await effects(), {
+    sales: [
+      ...recorded.sales,
+      [corrected.id, ["50.25"], corrected.receiptNumber],
+    ],
+    moved: [...recorded.moved, [corrected.id, -1]],
+    onHand: 0,
+  });
 });

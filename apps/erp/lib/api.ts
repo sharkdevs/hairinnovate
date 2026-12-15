@@ -13,8 +13,20 @@ const base = (
 ).replace(/\/$/, "");
 export const STAFF_COOKIE = "hi_staff";
 export class StaffError extends Error {
-  constructor(public status: number) {
+  constructor(
+    public status: number,
+    // The API's short reason, for callers that must tell outcomes apart; staff see mapped text.
+    public reason?: string,
+  ) {
     super(`Staff API ${status}`);
+  }
+}
+async function reasonOf(r: Response) {
+  try {
+    const { message } = (await r.json()) as { message?: unknown };
+    return typeof message === "string" ? message.slice(0, 200) : undefined;
+  } catch {
+    return undefined;
   }
 }
 export async function call<T>(
@@ -23,6 +35,7 @@ export async function call<T>(
   data?: unknown,
   auth = true,
   key?: string,
+  timeout = 12000,
 ): Promise<T> {
   const token = auth ? (await cookies()).get(STAFF_COOKIE)?.value : undefined;
   if (auth && !token) throw new StaffError(401);
@@ -32,7 +45,7 @@ export async function call<T>(
       method,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(timeout),
       headers: {
         ...(data !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -43,7 +56,7 @@ export async function call<T>(
   } catch {
     throw new StaffError(503);
   }
-  if (!r.ok) throw new StaffError(r.status);
+  if (!r.ok) throw new StaffError(r.status, await reasonOf(r));
   const body = await r.text();
   return body ? (JSON.parse(body) as T) : (undefined as T);
 }
