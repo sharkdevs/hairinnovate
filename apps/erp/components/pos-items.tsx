@@ -1,17 +1,27 @@
 "use client";
 import { useState } from "react";
 import { Field, Money } from "@hair/ui";
-type Choice = {
+import type { CounterQuote } from "@hair/contracts";
+export type Choice = {
   id: string;
   name: string;
   sku: string;
-  price: string;
-  currency: string;
-  available: number;
 };
-export function PosItems({ variants }: { variants: Choice[] }) {
-  const [lines, set] = useState([{ key: 0, id: "", quantity: 1 }]),
-    [q, search] = useState("");
+export type RegisterLine = { key: number; id: string; quantity: string };
+export function PosItems({
+  variants,
+  lines,
+  set,
+  quote,
+  trade,
+}: {
+  variants: Choice[];
+  lines: RegisterLine[];
+  set: (lines: RegisterLine[]) => void;
+  quote?: CounterQuote;
+  trade: boolean;
+}) {
+  const [q, search] = useState("");
   return (
     <div className="form">
       <Field label="Find item by name or SKU">
@@ -22,7 +32,7 @@ export function PosItems({ variants }: { variants: Choice[] }) {
         />
       </Field>
       {lines.map((l, i) => {
-        const v = variants.find((x) => x.id === l.id),
+        const priced = quote?.items.find((x) => x.variantId === l.id),
           options = variants.filter(
             (x) =>
               x.id === l.id ||
@@ -62,13 +72,13 @@ export function PosItems({ variants }: { variants: Choice[] }) {
                   name="quantity"
                   min={1}
                   max={1000}
-                  defaultValue={1}
+                  value={l.quantity}
                   required
                   onChange={(e) =>
                     set(
                       lines.map((x) =>
                         x.key === l.key
-                          ? { ...x, quantity: Number(e.target.value) }
+                          ? { ...x, quantity: e.target.value }
                           : x,
                       ),
                     )
@@ -76,10 +86,14 @@ export function PosItems({ variants }: { variants: Choice[] }) {
                 />
               </Field>
             </div>
-            {v && (
+            {priced && quote && (
               <p>
-                Retail price: <Money amount={v.price} currency={v.currency} />{" "}
-                per unit · {v.available} available across the branch.
+                {trade ? "Approved trade price" : "Retail price"}:{" "}
+                <Money amount={priced.unitPrice} currency={quote.currency} />{" "}
+                per unit ·{" "}
+                <strong>{priced.available} available at this location</strong> ·
+                Line total:{" "}
+                <Money amount={priced.lineTotal} currency={quote.currency} />
               </p>
             )}
             {lines.length > 1 && (
@@ -107,7 +121,7 @@ export function PosItems({ variants }: { variants: Choice[] }) {
               {
                 key: Math.max(...lines.map((x) => x.key)) + 1,
                 id: "",
-                quantity: 1,
+                quantity: "1",
               },
             ])
           }

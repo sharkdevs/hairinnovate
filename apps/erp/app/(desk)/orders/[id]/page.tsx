@@ -66,7 +66,16 @@ export default async function OrderPage({
             </dl>
             {o.items.map((i) => (
               <p key={i.id}>
-                {i.quantity} × {i.sku} ·{" "}
+                <strong>
+                  {i.selection?.name ?? "Item details not recorded"}
+                </strong>
+                {i.selection &&
+                  Object.entries(i.selection.attributes)
+                    .map(([k, v]) => ` · ${k}: ${v}`)
+                    .join("")}
+                <br />
+                SKU: {i.sku} · {i.quantity} ×{" "}
+                <Money amount={i.unitPrice} currency={o.currency} /> ·{" "}
                 <Money amount={i.lineTotal} currency={o.currency} />
               </p>
             ))}
@@ -128,6 +137,7 @@ export default async function OrderPage({
                             <option value="">No stock returned</option>
                             {o.items.map((i) => (
                               <option value={i.id} key={i.id}>
+                                {i.selection ? `${i.selection.name} · ` : ""}
                                 {i.sku}
                               </option>
                             ))}
@@ -164,6 +174,23 @@ export default async function OrderPage({
                       {statusLabel(r.status)}
                     </p>
                     <p>{r.reason}</p>
+                    {r.returns.length ? (
+                      <ul aria-label="Return disposition">
+                        {r.returns.map((line) => (
+                          <li key={line.id}>
+                            {line.quantity} ×{" "}
+                            {
+                              o.items.find((i) => i.id === line.orderItemId)
+                                ?.sku
+                            }
+                            {" · "}
+                            {statusLabel(line.disposition)} · {line.condition}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p>No stock return requested.</p>
+                    )}
                     {r.status === "REQUESTED" &&
                       has(u, "payments.refund") &&
                       r.requestedBy !== u.id && (

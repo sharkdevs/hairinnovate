@@ -1,3 +1,5 @@
+import type { CommerceLine } from "@hair/contracts";
+
 export type Sale = {
   id: string;
   orderNumber: string;
@@ -17,13 +19,7 @@ export type Detail = Sale & {
   attribution?: { source?: string; medium?: string; campaign?: string } | null;
   fulfilment: { method: string; address?: string } | null;
   receipt: { receiptNumber: string } | null;
-  items: {
-    id: string;
-    sku: string;
-    quantity: number;
-    unitPrice: string;
-    lineTotal: string;
-  }[];
+  items: (CommerceLine & { id: string })[];
   history: {
     id: string;
     toStatus: string;
@@ -42,6 +38,13 @@ export type Detail = Sale & {
       requestedBy: string;
       amount: string;
       reason: string;
+      returns: {
+        id: string;
+        orderItemId: string;
+        quantity: number;
+        condition: string;
+        disposition: string;
+      }[];
     }[];
   }[];
 };

@@ -1,0 +1,252 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Field, Money } from "@hair/ui";
+import { Submit } from "@hair/ui/forms";
+import type { CounterBasket, CounterQuote } from "@hair/contracts";
+import { previewSale } from "@/lib/sale-actions";
+import { PosItems, type Choice, type RegisterLine } from "./pos-items";
+
+type Option = { id: string; name: string };
+function useCounterQuote(basket: CounterBasket | null, revision: number) {
+  const [result, set] = useState<{
+    basket: CounterBasket;
+    revision: number;
+    value: CounterQuote | { error: string };
+  }>();
+  useEffect(() => {
+    if (!basket) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const value = await previewSale(basket);
+        if (active) set({ basket, revision, value });
+      } catch {
+        if (active)
+          set({
+            basket,
+            revision,
+            value: {
+              error: "Could not load this quote. Refresh to try again.",
+            },
+          });
+      }
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [basket, revision]);
+  return result && result.basket === basket && result.revision === revision
+    ? result.value
+    : undefined;
+}
+
+export function SaleRegister({
+  variants,
+  locations,
+  customers,
+  canTrade,
+  canDiscount,
+  canChooseCustomer,
+}: {
+  variants: Choice[];
+  locations: Option[];
+  customers: Option[];
+  canTrade: boolean;
+  canDiscount: boolean;
+  canChooseCustomer: boolean;
+}) {
+  const [lines, setLines] = useState<RegisterLine[]>([
+    { key: 0, id: "", quantity: "1" },
+  ]);
+  const [locationId, setLocation] = useState(""),
+    [customerId, setCustomer] = useState("");
+  const [channel, setChannel] = useState<CounterBasket["channel"]>("POS");
+  const [discount, setDiscount] = useState(""),
+    [paid, setPaid] = useState("");
+  const [revision, refresh] = useState(0);
+  const basket = useMemo<CounterBasket | null>(() => {
+    if (
+      !locationId ||
+      (channel === "TRADE" && !customerId) ||
+      lines.some(
+        (l) =>
+          !l.id ||
+          !/^[1-9]\d{0,3}$/.test(l.quantity) ||
+          Number(l.quantity) > 1000,
+      )
+    )
+      return null;
+    return {
+      locationId,
+      channel,
+      ...(customerId && { customerId }),
+      items: lines.map((l) => ({
+        variantId: l.id,
+        quantity: Number(l.quantity),
+      })),
+      ...(discount && channel === "POS" && { discount: { amount: discount } }),
+      ...(paid && { tender: { method: "CASH", amount: paid } }),
+    };
+  }, [locationId, channel, customerId, lines, discount, paid]);
+  const result = useCounterQuote(basket, revision);
+  const quote = result && "items" in result ? result : undefined;
+  return (
+    <div className="split">
+      <section className="panel stack">
+        <h2>Sale items</h2>
+        <Field label="Stock location">
+          <select
+            name="location"
+            required
+            value={locationId}
+            onChange={(e) => setLocation(e.target.value)}
+          >
+            <option value="" disabled>
+              Choose a stock location
+            </option>
+            {locations.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <PosItems
+          variants={variants}
+          lines={lines}
+          set={setLines}
+          quote={quote}
+          trade={channel === "TRADE"}
+        />
+      </section>
+      <section className="panel stack">
+        <h2>Sale details</h2>
+        {canTrade && (
+          <Field label="Sale channel">
+            <select
+              name="channel"
+              value={channel}
+              onChange={(e) => {
+                setChannel(e.target.value === "TRADE" ? "TRADE" : "POS");
+                setDiscount("");
+              }}
+            >
+              <option value="POS">Walk-in retail</option>
+              <option value="TRADE">Trade (approved account only)</option>
+            </select>
+          </Field>
+        )}
+        {canChooseCustomer && (
+          <Field
+            label={
+              channel === "TRADE"
+                ? "Approved trade customer"
+                : "Customer (leave blank for guest)"
+            }
+          >
+            <select
+              name="customer"
+              required={channel === "TRADE"}
+              value={customerId}
+              onChange={(e) => setCustomer(e.target.value)}
+            >
+              <option value="">
+                {channel === "TRADE" ? "Choose an account" : "Guest"}
+              </option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {canDiscount && channel === "POS" && (
+          <details>
+            <summary>Apply a discount</summary>
+            <Field label="Discount amount (KES)">
+              <input
+                name="discount"
+                type="number"
+                min=".01"
+                step=".01"
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+              />
+            </Field>
+            <Field label="Discount reason">
+              <input name="reason" required={!!discount} maxLength={240} />
+            </Field>
+          </details>
+        )}
+        <h3>Basket quote</h3>
+        <div aria-live="polite">
+          {quote ? (
+            <dl className="summary">
+              {[
+                ["Subtotal", quote.subtotal],
+                ["Discount", quote.discount],
+                ["Total due", quote.total],
+                ["Balance after tender", quote.balance],
+              ].map(([label, amount]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <Money amount={amount} currency={quote.currency} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p>
+              {result && "error" in result
+                ? result.error
+                : basket
+                  ? "Pricing basket…"
+                  : "Choose the location, items and any required trade customer to view the quote."}
+            </p>
+          )}
+          {quote?.issue && <p>{quote.issue}</p>}
+        </div>
+        {basket && (
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => refresh((r) => r + 1)}
+          >
+            Refresh quote
+          </button>
+        )}
+        <Field label="Cash tender amount (KES)">
+          <input
+            name="paid"
+            type="number"
+            min=".01"
+            step=".01"
+            required
+            value={paid}
+            onChange={(e) => setPaid(e.target.value)}
+          />
+        </Field>
+        <input
+          type="hidden"
+          name="expectedPricing"
+          value={quote?.pricingKey ?? ""}
+        />
+        <label className="check">
+          <input
+            key={quote?.pricingKey ?? "unpriced"}
+            type="checkbox"
+            name="confirm"
+            required
+            disabled={!quote?.canSubmit}
+          />
+          I confirm the selected stock, customer and test cash tender.
+        </label>
+        <Submit disabled={!quote?.canSubmit}>Record sale</Submit>
+      </section>
+    </div>
+  );
+}

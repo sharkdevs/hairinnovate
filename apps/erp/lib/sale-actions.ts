@@ -1,7 +1,33 @@
 "use server";
 import { redirect } from "next/navigation";
+import type { CounterBasket, CounterQuote } from "@hair/contracts";
 import type { Result } from "@hair/ui/forms";
-import { call, has, issue, requirePerm, seg, text } from "./api";
+import { call, has, issue, requirePerm, seg, StaffError, text } from "./api";
+
+export async function previewSale(
+  input: CounterBasket,
+): Promise<CounterQuote | { error: string }> {
+  await requirePerm("sales.create");
+  try {
+    return await call<CounterQuote>("pos/quotes", "POST", input);
+  } catch (e) {
+    if (
+      input?.channel === "TRADE" &&
+      e instanceof StaffError &&
+      [403, 409].includes(e.status)
+    )
+      return {
+        error:
+          "No applicable trade quote. Check the approved account, price list and minimum quantity.",
+      };
+    if (input?.discount && e instanceof StaffError && e.status === 400)
+      return {
+        error:
+          "Check the discount amount. It must be less than the basket subtotal.",
+      };
+    return { error: issue(e) };
+  }
+}
 
 export async function makeSale(
   key: string,
@@ -27,7 +53,16 @@ export async function makeSale(
     customerId = text(f, "customer", 100),
     locationId = text(f, "location", 100),
     discount = text(f, "discount", 16),
-    channel = text(f, "channel", 12);
+    channel = text(f, "channel", 12),
+    expectedPricing = text(f, "expectedPricing", 64);
+  if (!locationId || !/^[0-9a-f]{64}$/.test(expectedPricing))
+    return {
+      error: "Review a current basket quote before recording the sale.",
+    };
+  if (channel === "TRADE" && !has(u, "trade.manage"))
+    return { error: "Trade permission is required." };
+  if (customerId && !has(u, "customers.manage"))
+    return { error: "Customer permission is required." };
   if (discount && !has(u, "discount.apply"))
     return { error: "Discount permission is required." };
   let id;
@@ -37,7 +72,8 @@ export async function makeSale(
       "POST",
       {
         items,
-        locationId: locationId || undefined,
+        locationId,
+        expectedPricing,
         customerId: customerId || undefined,
         channel: channel || "POS",
         tender: { method: "CASH", amount },
@@ -50,6 +86,11 @@ export async function makeSale(
     );
     id = r.id;
   } catch (e) {
+    if (e instanceof StaffError && e.status === 409)
+      return {
+        error:
+          "Sale not recorded. Refresh the quote and review pricing, stock and tender.",
+      };
     return { error: issue(e) };
   }
   redirect(`/orders/${seg(id)}`);

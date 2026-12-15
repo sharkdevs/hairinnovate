@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Heading } from "@hair/ui";
 import { call, has, me } from "@/lib/api";
+import { BranchPerformance } from "@/components/branch-performance";
 export default async function Dashboard() {
   const user = await me();
   const data =
@@ -32,6 +33,7 @@ export default async function Dashboard() {
             ))}
         </div>
       </section>
+      {has(user, "reports.read") && <BranchPerformance />}
       <div className="actions mt-6">
         {has(user, "sales.create") && (
           <Link className="button" href="/pos">

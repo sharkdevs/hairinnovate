@@ -1,23 +1,28 @@
 import Link from "next/link";
-import { Empty, Heading, Money, localDate, statusLabel } from "@hair/ui";
+import { Empty, Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { call, requirePerm, seg, type List } from "@/lib/api";
 import type { Sale } from "@/lib/orders";
 export default async function Orders({
   searchParams,
 }: {
-  searchParams: Promise<{ offset?: string }>;
+  searchParams: Promise<{ offset?: string; reference?: string }>;
 }) {
   await requirePerm("orders.read");
+  const query = await searchParams;
+  const reference =
+    typeof query.reference === "string"
+      ? query.reference.trim().slice(0, 64)
+      : "";
   const n = Math.max(
     0,
-    Math.min(
-      100000,
-      Number.parseInt((await searchParams).offset ?? "0", 10) || 0,
-    ),
+    Math.min(100000, Number.parseInt(query.offset ?? "0", 10) || 0),
   );
-  const r = await call<List<Sale> & { nextOffset: number | null }>(
-    `admin/orders?offset=${n}`,
-  );
+  const filter = reference ? `&reference=${encodeURIComponent(reference)}` : "";
+  const r = await call<
+    List<Sale & { receiptNumber: string | null }> & {
+      nextOffset: number | null;
+    }
+  >(`admin/orders?offset=${n}${filter}`);
   return (
     <>
       <Heading eyebrow="Branch sales / Operations" title="Orders">
@@ -25,6 +30,19 @@ export default async function Orders({
       </Heading>
       <section className="panel stack">
         <h2>Order register</h2>
+        <form action="/orders" className="row">
+          <Field label="Order or receipt reference">
+            <input
+              name="reference"
+              type="search"
+              defaultValue={reference}
+              maxLength={64}
+              placeholder="Enter the full HI- or RCT- reference"
+            />
+          </Field>
+          <button className="button secondary">Find reference</button>
+          {reference && <Link href="/orders">Clear search</Link>}
+        </form>
         {r.items.length ? (
           <div className="scroll-table">
             <table>
@@ -32,6 +50,7 @@ export default async function Orders({
                 <tr>
                   {[
                     "Order",
+                    "Receipt",
                     "Channel",
                     "Status",
                     "Total",
@@ -48,6 +67,7 @@ export default async function Orders({
                     <td>
                       <Link href={`/orders/${seg(o.id)}`}>{o.orderNumber}</Link>
                     </td>
+                    <td>{o.receiptNumber ?? "—"}</td>
                     <td>{o.channel}</td>
                     <td>{statusLabel(o.status)}</td>
                     <td>
@@ -63,18 +83,22 @@ export default async function Orders({
             </table>
           </div>
         ) : (
-          <Empty title="No orders">
-            Sales and online orders will appear here.
+          <Empty title={reference ? "No matching order" : "No orders"}>
+            {reference
+              ? "Check the full order or receipt reference for this branch."
+              : "Sales and online orders will appear here."}
           </Empty>
         )}
         <div className="actions">
           {n > 0 && (
-            <Link href={`/orders?offset=${Math.max(0, n - 30)}`}>
+            <Link href={`/orders?offset=${Math.max(0, n - 30)}${filter}`}>
               Previous orders
             </Link>
           )}
           {r.nextOffset != null && (
-            <Link href={`/orders?offset=${r.nextOffset}`}>Next orders</Link>
+            <Link href={`/orders?offset=${r.nextOffset}${filter}`}>
+              Next orders
+            </Link>
           )}
         </div>
       </section>
