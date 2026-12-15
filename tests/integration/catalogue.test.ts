@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import type { INestApplication } from "@nestjs/common";
 import { makeApp } from "../../apps/api/src/application";
 import { Db } from "../../apps/api/src/db";
+import { postMovement } from "../../apps/api/src/inventory/ledger";
 import { importLeads } from "../../prisma/import-research";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 
@@ -139,6 +140,92 @@ test("all active options need positive prices at publication and after edits; dr
       where: { entityId: variants[0].id, action: "VariantPriceChanged" },
     }),
     0,
+  );
+});
+
+test("category archive and reinstatement require management permission and preserve publication and stock", async () => {
+  const { variants, ...data } = await listing();
+  const product = await db.product.create({
+    data: { ...data, published: true, variants: { create: variants[0]! } },
+    include: { variants: true },
+  });
+  const variantId = product.variants[0]!.id;
+  const location = await db.location.findUniqueOrThrow({
+    where: { code: process.env.PILOT_LOCATION_CODE ?? "NBO-SHOP" },
+  });
+  await db.$transaction((tx) =>
+    postMovement(tx, {
+      variantId,
+      locationId: location.id,
+      type: "OPENING",
+      quantityDelta: 4,
+      reason: "Synthetic category lifecycle",
+      referenceId: randomUUID(),
+    }),
+  );
+  const balances = () => db.inventoryBalance.findMany({ where: { variantId } });
+  const opening = await balances();
+  const route = `admin/categories/${data.categoryId}`;
+  const update = (body: object, token = manager) =>
+    request(route, token, "PATCH", body);
+  const detail = `store/products/${data.slug}`;
+  const search = `store/products?q=first-${data.slug}&texture=${data.slug}`;
+  const indexed = async () => ({
+    category: (await read("store/categories")).items.some(
+      (c: { id: string }) => c.id === data.categoryId,
+    ),
+    texture: (await read("store/textures")).items.some(
+      (t: { name: string }) => t.name === data.slug,
+    ),
+  });
+  const sales = await login("sales@example.test");
+  assert.equal(
+    (await request(route, undefined, "PATCH", { archived: true })).status,
+    401,
+  );
+  assert.equal((await update({ archived: true }, sales)).status, 403);
+  assert.equal((await update({ slug: "bad/slug" })).status, 400);
+  assert.equal(
+    (await request("store/products?category=bad%2Fslug")).status,
+    400,
+  );
+  assert.equal((await read(`${search}&category=${data.slug}`)).total, 1);
+  const renamed = `new-${data.slug}`;
+  assert.equal(
+    (await update({ name: "Renamed collection", slug: renamed })).status,
+    200,
+  );
+  assert.equal((await read(`${search}&category=${data.slug}`)).total, 0);
+  const visible = await read(detail);
+  assert.equal(visible.category.slug, renamed);
+  assert.equal(visible.variants[0].available, 4);
+  assert.equal(visible.variants[0].price, "20.50");
+  assert.deepEqual(await indexed(), { category: true, texture: true });
+
+  assert.equal((await update({ archived: true })).status, 200);
+  assert.equal((await update({ archived: false }, sales)).status, 403);
+  assert.equal((await request(detail)).status, 404);
+  assert.equal((await read(search)).total, 0);
+  assert.equal((await read(`${search}&category=${renamed}`)).total, 0);
+  assert.deepEqual(await indexed(), { category: false, texture: false });
+  const staff = await read(`admin/products/${product.id}`, manager);
+  assert.equal(staff.published, true);
+  assert.equal(staff.archived, false);
+  assert.deepEqual(await balances(), opening);
+
+  assert.equal((await update({ archived: false })).status, 200);
+  assert.deepEqual(await read(detail), visible);
+  assert.deepEqual((await read(`${search}&category=${renamed}`)).items, [
+    visible,
+  ]);
+  assert.deepEqual(await indexed(), { category: true, texture: true });
+  assert.deepEqual(await balances(), opening);
+  assert.equal(await db.inventoryMovement.count({ where: { variantId } }), 1);
+  assert.equal(
+    await db.auditEvent.count({
+      where: { entityId: data.categoryId, action: "CategoryUpdated" },
+    }),
+    3,
   );
 });
 

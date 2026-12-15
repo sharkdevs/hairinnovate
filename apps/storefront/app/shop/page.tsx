@@ -1,6 +1,7 @@
-import { Field, Heading } from "@hair/ui";
+import { Empty, Field, Heading } from "@hair/ui";
 import Link from "next/link";
 import { api, type Products, type Category } from "@/lib/api";
+import { shopFilters, type ShopQuery } from "@/lib/shop-filters";
 import { ProductList } from "@/components/catalogue";
 import {
   sortedTextures,
@@ -11,34 +12,22 @@ export const metadata = { title: "Shop" };
 export default async function Shop({
   searchParams,
 }: {
-  searchParams: Promise<{
-    q?: string;
-    category?: string;
-    texture?: string;
-    page?: string;
-  }>;
+  searchParams: Promise<ShopQuery>;
 }) {
-  const query = await searchParams;
-  const q = typeof query.q === "string" ? query.q.slice(0, 100) : "";
-  const category =
-    typeof query.category === "string" ? query.category.slice(0, 120) : "";
-  const texture =
-    typeof query.texture === "string" ? query.texture.trim().slice(0, 100) : "";
-  const page = Math.max(
-    1,
-    Math.min(10000, Number.parseInt(query.page ?? "1", 10) || 1),
+  const { q, category, texture, page, params, clearCategoryHref } = shopFilters(
+    await searchParams,
   );
-  const params = new URLSearchParams({ page: String(page) });
-  if (q) params.set("q", q);
-  if (category) params.set("category", category);
-  if (texture) params.set("texture", texture);
   const [products, categories, textures] = await Promise.all([
-    api<Products>(`store/products?${params}`),
+    params ? api<Products>(`store/products?${params}`) : null,
     api<{ items: Category[] }>("store/categories"),
     api<TextureIndex>("store/textures"),
   ]);
+  const missing =
+    !!category && !categories.items.some((c) => c.slug === category);
+  // The category index is capped; a matching product still proves visibility.
+  const unavailable = !products || (missing && !products.total);
   function url(newPage: number) {
-    const p = new URLSearchParams(params);
+    const p = new URLSearchParams(params ?? undefined);
     p.set("page", String(newPage));
     return `/shop?${p}`;
   }
@@ -48,13 +37,34 @@ export default async function Shop({
         Find your shape by category or texture. Each piece opens to its price,
         options and current availability.
       </Heading>
-      <form className="filters" action="/shop">
+      <form
+        className="filters"
+        action="/shop"
+        key={params?.toString() ?? clearCategoryHref}
+      >
         <Field label="Search products">
           <input name="q" type="search" defaultValue={q} maxLength={100} />
         </Field>
         <Field label="Category">
-          <select name="category" defaultValue={category}>
-            <option value="">All categories</option>
+          <select
+            name="category"
+            defaultValue={unavailable ? "" : category}
+            required={unavailable}
+            aria-invalid={unavailable || undefined}
+            aria-describedby={unavailable ? "category-notice" : undefined}
+          >
+            {unavailable ? (
+              <option value="" disabled>
+                Category unavailable
+              </option>
+            ) : (
+              <option value="">All categories</option>
+            )}
+            {missing && products?.total ? (
+              <option value={category}>
+                {products.items[0]?.category.name ?? category}
+              </option>
+            ) : null}
             {categories.items.map((c) => (
               <option key={c.id} value={c.slug}>
                 {c.name}
@@ -75,36 +85,50 @@ export default async function Shop({
         </Field>
         <button className="button">Search</button>
       </form>
-      <section>
-        <div className="section-head">
-          <h2>
-            {products.total} {products.total === 1 ? "product" : "products"}
-          </h2>
-          {(q || category || texture || page > 1) && (
-            <Link href="/shop" className="quiet-link">
-              Clear filters
-            </Link>
-          )}
+      {unavailable ? (
+        <div id="category-notice" role="status">
+          <Empty title="This category is unavailable">
+            Choose another category above or{" "}
+            <Link href={clearCategoryHref} className="quiet-link">
+              clear the category filter
+            </Link>{" "}
+            to search across all categories.
+          </Empty>
         </div>
-        <ProductList
-          items={products.items}
-          texture={texture || undefined}
-          search={q}
-        />
-      </section>
-      <nav className="actions mt-6" aria-label="Product pages">
-        {page > 1 && (
-          <Link className="button secondary" href={url(page - 1)}>
-            Previous page
-          </Link>
-        )}
-        {products.items.length > 0 &&
-          page * (products.pageSize ?? 24) < products.total && (
-            <Link href={url(page + 1)} className="button secondary">
-              Next page
-            </Link>
-          )}
-      </nav>
+      ) : (
+        <>
+          <section>
+            <div className="section-head">
+              <h2>
+                {products.total} {products.total === 1 ? "product" : "products"}
+              </h2>
+              {(q || category || texture || page > 1) && (
+                <Link href="/shop" className="quiet-link">
+                  Clear filters
+                </Link>
+              )}
+            </div>
+            <ProductList
+              items={products.items}
+              texture={texture || undefined}
+              search={q}
+            />
+          </section>
+          <nav className="actions mt-6" aria-label="Product pages">
+            {page > 1 && (
+              <Link className="button secondary" href={url(page - 1)}>
+                Previous page
+              </Link>
+            )}
+            {products.items.length > 0 &&
+              page * (products.pageSize ?? 24) < products.total && (
+                <Link href={url(page + 1)} className="button secondary">
+                  Next page
+                </Link>
+              )}
+          </nav>
+        </>
+      )}
     </>
   );
 }

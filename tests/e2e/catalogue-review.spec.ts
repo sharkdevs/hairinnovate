@@ -6,6 +6,7 @@ import { assertTestEnvironment } from "../../scripts/test-environment";
 import { takeStaffLoginSlot } from "./staff-login-window";
 
 const erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
+const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
 const api = process.env.API_BASE_URL ?? "http://127.0.0.1:4100/api/v1";
 
 async function signIn(page: Page) {
@@ -18,6 +19,128 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(`${erp}/`);
 }
+
+test("shoppers can recover their search after a manager renames and archives a category", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180000);
+  assertTestEnvironment(process.env);
+  const db = new PrismaClient();
+  const key = randomUUID().slice(0, 10);
+  const original = `collection-${key}`,
+    renamed = `edit-${key}`;
+  const slug = `piece-${key}`,
+    name = `Synthetic piece ${key}`;
+  const q = `SYN-${key}`,
+    texture = `Soft wave ${key}`;
+  const filters = new URLSearchParams({ q, texture });
+  const browse = `${shop}/shop?${filters}`;
+  const category = page.getByRole("combobox", {
+    name: "Category",
+    exact: true,
+  });
+  const piece = page.getByRole("heading", { name });
+  const clear = page.getByRole("link", { name: "clear the category filter" });
+  const unavailable = async (value: string) => {
+    await page.goto(
+      `${browse}&category=${encodeURIComponent(value)}${value === original ? "&page=3" : ""}`,
+    );
+    await expect(page.getByText("This category is unavailable")).toBeVisible();
+    await expect(category).toHaveAccessibleDescription(
+      /category is unavailable/i,
+    );
+    await expect(category.locator("option:checked")).toHaveText(
+      "Category unavailable",
+    );
+    await expect(page.getByLabel("Search products")).toHaveValue(q);
+    await expect(page.getByLabel("Texture", { exact: true })).toHaveValue(
+      texture,
+    );
+    await expect(
+      page.getByRole("navigation", { name: "Product pages" }),
+    ).toHaveCount(0);
+    await expect(piece).toHaveCount(0);
+    await expect(clear).toHaveAttribute("href", `/shop?${filters}`);
+  };
+  try {
+    const { categoryId } = await db.product.create({
+      data: {
+        slug,
+        name,
+        description: "Synthetic category lifecycle",
+        published: true,
+        category: { create: { slug: original, name: `AA original ${key}` } },
+        variants: {
+          create: { sku: q, price: "27.50", attributes: { Texture: texture } },
+        },
+      },
+    });
+    await page.goto(`${browse}&category=${original}`);
+    await expect(category).toHaveValue(original);
+    await expect(piece).toBeVisible();
+    await page.getByLabel("Search products").fill(`missing-${key}`);
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(page.getByText("No matching products")).toBeVisible();
+    await expect(category).toHaveValue(original);
+    await expect(clear).toHaveCount(0);
+
+    await signIn(page);
+    await page.goto(`${erp}/catalogue/categories`);
+    const details = page.locator("details").filter({ hasText: key });
+    await details.locator("summary").click();
+    await details.getByLabel("Category name").fill(`AA renamed ${key}`);
+    await details.getByLabel("Category slug").fill(renamed);
+    await details.getByRole("button", { name: "Save category" }).click();
+    await expect(details.locator("summary")).toHaveText(`AA renamed ${key}`);
+
+    await unavailable(original);
+    await category.selectOption({ label: `AA renamed ${key}` });
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(piece).toBeVisible();
+    await expect(category).toHaveValue(renamed);
+    await unavailable("bad/slug");
+    await clear.press("Enter");
+    await expect(page).toHaveURL(browse);
+    await expect(piece).toBeVisible();
+
+    await page.goto(`${erp}/catalogue/categories`);
+    await details.locator("summary").click();
+    await details.getByLabel("Archive category").check();
+    await details.getByRole("button", { name: "Save category" }).click();
+    await expect
+      .poll(
+        async () =>
+          (
+            await db.category.findUniqueOrThrow({
+              where: { id: categoryId },
+            })
+          ).archived,
+      )
+      .toBe(true);
+    await unavailable(renamed);
+    await expect(
+      category.getByRole("option", { name: `AA renamed ${key}` }),
+    ).toHaveCount(0);
+    await clear.click();
+    await expect(page).toHaveURL(browse);
+    await expect(page.getByText("No matching products")).toBeVisible();
+    await expect(piece).toHaveCount(0);
+    expect((await request.get(`${api}/store/products/${slug}`)).status()).toBe(
+      404,
+    );
+  } finally {
+    await db.product.updateMany({
+      where: { slug },
+      data: { published: false, archived: true },
+    });
+    await db.category.updateMany({
+      where: { slug: { in: [original, renamed] } },
+      data: { archived: true },
+    });
+    await db.$disconnect();
+  }
+});
 
 test("a manager corrects a multi-option product without losing edits or publishing inactive options", async ({
   page,
