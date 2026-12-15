@@ -11,6 +11,7 @@ import { readWorkerQueue } from "../../apps/worker/src/queue";
 import { reference } from "../../apps/api/src/commerce/shared";
 import {
   capabilityHash,
+  cents,
   signTestCallback,
   type TestCallback,
 } from "../../apps/api/src/commerce/rules";
@@ -769,6 +770,210 @@ test("refund approval independently authorizes, caps money and units, quarantine
     rows.reduce((n, r) => n + r.refunded.times(100).toNumber(), 0),
   );
   assert.match(await service.csv(staff(), {}), /reconciliationExceptions\r\n/);
+});
+
+test("approved return dispositions restock sellable units, discard without stock and keep quarantine unsellable, once each", async () => {
+  const restock = await stockedVariant(1);
+  const quarantine = await stockedVariant(1);
+  const discard = await stockedVariant(1);
+  const variants = {
+    RESTOCK: restock.id,
+    QUARANTINE: quarantine.id,
+    DISCARD: discard.id,
+  };
+  const sale = await service.pos(staff(), randomUUID(), {
+    items: Object.values(variants).map((variantId) => ({
+      variantId,
+      quantity: 1,
+    })),
+    tender: { method: "CASH", amount: "270.75" },
+  });
+  const items = await db.orderItem.findMany({ where: { orderId: sale.id } });
+  const request = (disposition: keyof typeof variants) =>
+    service.requestRefund(staff(), sale.paymentId, randomUUID(), {
+      amount: "90.25",
+      reason: `Synthetic ${disposition.toLowerCase()} return`,
+      returns: [
+        {
+          orderItemId: items.find((i) => i.variantId === variants[disposition])!
+            .id,
+          quantity: 1,
+          condition: disposition === "RESTOCK" ? "Unopened" : "Opened",
+          disposition,
+        },
+      ],
+    });
+  const refunds = {
+    RESTOCK: await request("RESTOCK"),
+    QUARANTINE: await request("QUARANTINE"),
+    DISCARD: await request("DISCARD"),
+  };
+  const ids = Object.values(refunds).map((r) => r.id);
+  const posRow = async () =>
+    (
+      await service.report({ ...staff(), permissions: ["reports.read"] }, {})
+    ).rows.find((r) => r.channel === "POS")!;
+  const before = await posRow();
+
+  const approver = staff(secondStaffId);
+  const approve = {
+    decision: "APPROVED",
+    reason: "Synthetic independent review",
+  };
+  const key = randomUUID();
+  const first = await service.decideRefund(
+    approver,
+    refunds.RESTOCK.id,
+    key,
+    approve,
+  );
+  const retries = await Promise.allSettled([
+    service.decideRefund(approver, refunds.RESTOCK.id, key, approve),
+    service.decideRefund(approver, refunds.RESTOCK.id, randomUUID(), approve),
+    service.decideRefund(staff(), refunds.RESTOCK.id, randomUUID(), approve),
+  ]);
+  assert.deepEqual(retries[0], { status: "fulfilled", value: first });
+  assert.deepEqual(
+    retries.slice(1).map((r) => r.status),
+    ["rejected", "rejected"],
+  );
+  await Promise.all([
+    service.decideRefund(
+      approver,
+      refunds.QUARANTINE.id,
+      randomUUID(),
+      approve,
+    ),
+    service.decideRefund(approver, refunds.DISCARD.id, randomUUID(), approve),
+  ]);
+  for (const id of ids) {
+    await assert.rejects(
+      service.decideRefund(approver, id, randomUUID(), approve),
+      /already decided/i,
+    );
+  }
+
+  const balance = (variantId: string) =>
+    db.inventoryBalance.findUniqueOrThrow({
+      where: { variantId_locationId: { variantId, locationId } },
+    });
+  const ledger = async (variantId: string) =>
+    (
+      await db.inventoryMovement.findMany({
+        where: { variantId },
+        select: { type: true, quantityDelta: true, unavailableDelta: true },
+      })
+    )
+      .map((m) => `${m.type}:${m.quantityDelta}:${m.unavailableDelta}`)
+      .sort();
+  const shelf = await balance(restock.id);
+  assert.deepEqual(
+    [shelf.onHand, shelf.reserved, shelf.unavailable],
+    [1, 0, 0],
+  );
+  assert.deepEqual(await ledger(restock.id), [
+    "OPENING:1:0",
+    "RETURN:1:0",
+    "SALE:-1:0",
+  ]);
+  const held = await balance(quarantine.id);
+  assert.deepEqual([held.onHand, held.reserved, held.unavailable], [1, 0, 1]);
+  assert.deepEqual(await ledger(quarantine.id), [
+    "OPENING:1:0",
+    "RETURN_DAMAGED:1:1",
+    "SALE:-1:0",
+  ]);
+  const gone = await balance(discard.id);
+  assert.deepEqual([gone.onHand, gone.reserved, gone.unavailable], [0, 0, 0]);
+  assert.deepEqual(await ledger(discard.id), ["OPENING:1:0", "SALE:-1:0"]);
+
+  const quote = await service.posQuote(staff(), {
+    items: Object.values(variants).map((variantId) => ({
+      variantId,
+      quantity: 1,
+    })),
+    locationId,
+  });
+  const sellable = new Map(quote.items.map((i) => [i.variantId, i.available]));
+  assert.equal(sellable.get(restock.id), 1);
+  assert.equal(sellable.get(quarantine.id), 0);
+  assert.equal(sellable.get(discard.id), 0);
+  await assert.rejects(
+    service.pos(staff(), randomUUID(), {
+      items: [{ variantId: quarantine.id, quantity: 1 }],
+      tender: { method: "CASH", amount: "90.25" },
+    }),
+    /not enough available stock/i,
+  );
+  const online = await guest(quarantine.id);
+  const bag = await service.cart(online.cart.id, online.cart.cartToken);
+  assert.deepEqual(bag.stock, [{ variantId: quarantine.id, available: 0 }]);
+  await assert.rejects(online.checkout(), /insufficient stock/i);
+
+  const tender = await db.payment.findUniqueOrThrow({
+    where: { id: sale.paymentId },
+  });
+  assert.equal(tender.status, "REFUNDED");
+  assert.equal(tender.refunded.toFixed(2), "270.75");
+  const order = await db.order.findUniqueOrThrow({ where: { id: sale.id } });
+  assert.equal(order.status, "REFUNDED");
+  assert.equal(order.refunded.toFixed(2), "270.75");
+  assert.equal(
+    await db.refund.count({ where: { paymentId: sale.paymentId } }),
+    3,
+  );
+  assert.equal(
+    await db.refund.count({
+      where: { id: { in: ids }, status: "APPROVED", decidedBy: secondStaffId },
+    }),
+    3,
+  );
+  for (const id of ids) {
+    assert.equal(
+      await db.auditEvent.count({
+        where: { entityId: id, action: "REFUND_APPROVED" },
+      }),
+      1,
+    );
+    assert.equal(
+      await db.outboxEvent.count({
+        where: { aggregateId: id, type: "RefundRecorded" },
+      }),
+      1,
+    );
+  }
+  assert.equal(
+    await db.paymentHistory.count({
+      where: { paymentId: sale.paymentId, actorId: secondStaffId },
+    }),
+    3,
+  );
+
+  // Approval date does not move the order-created cohort: only refunds change, each counted once.
+  const after = await posRow();
+  assert.equal(before.reconciliationExceptions, 0);
+  assert.equal(after.reconciliationExceptions, 0);
+  assert.equal(after.orderCount, before.orderCount);
+  assert.equal(after.paid, before.paid);
+  assert.equal(cents(after.refunded) - cents(before.refunded), 27075n);
+  assert.equal(cents(before.collected) - cents(after.collected), 27075n);
+  const tenders = await db.payment.findMany({
+    where: { order: { branchId, channel: "POS" } },
+    select: { captured: true, refunded: true },
+  });
+  assert.equal(
+    cents(after.paid),
+    tenders.reduce((n, t) => n + cents(t.captured.toFixed(2)), 0n),
+  );
+  assert.equal(
+    cents(after.refunded),
+    tenders.reduce((n, t) => n + cents(t.refunded.toFixed(2)), 0n),
+  );
+
+  // The restocked unit is genuinely sellable again.
+  await (await guest(restock.id)).checkout();
+  const resold = await balance(restock.id);
+  assert.deepEqual([resold.onHand, resold.reserved], [1, 1]);
 });
 
 test("an owner can remove multiple withdrawn SKUs without leaking their archived retail projections", async () => {
