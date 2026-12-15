@@ -1,0 +1,233 @@
+enum StockReservationStatus {
+  ACTIVE
+  COMMITTED
+  RELEASED
+  EXPIRED
+}
+
+enum InventoryMovementType {
+  OPENING
+  ADJUSTMENT
+  RECEIPT
+  RECEIPT_DAMAGED
+  TRANSFER_OUT
+  TRANSFER_IN
+  COUNT
+  SALE
+  RETURN
+  RETURN_DAMAGED
+  MATERIAL
+}
+
+enum PurchaseOrderStatus {
+  OPEN
+  PARTIALLY_RECEIVED
+  RECEIVED
+}
+
+model InventoryBalance {
+  id          String         @id @default(uuid()) @db.Uuid
+  variantId   String         @db.Uuid
+  locationId  String         @db.Uuid
+  onHand      Int            @default(0)
+  reserved    Int            @default(0)
+  unavailable Int            @default(0)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location    Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@unique([variantId, locationId])
+  @@index([locationId, id])
+}
+
+model InventoryMovement {
+  id               String                @id @default(uuid()) @db.Uuid
+  variantId        String                @db.Uuid
+  locationId       String                @db.Uuid
+  type             InventoryMovementType
+  quantityDelta    Int
+  unavailableDelta Int                   @default(0)
+  reason           String                @db.VarChar(500)
+  referenceId      String                @db.Uuid
+  referenceType    String                @db.VarChar(40)
+  actorId          String?               @db.Uuid
+  unitCost         Decimal?              @db.Decimal(14, 2)
+  currency         String                @default("KES") @db.Char(3)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  variant          ProductVariant        @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location         Location              @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  actor            User?                 @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([variantId, locationId, type, referenceId])
+  @@index([locationId, createdAt, id])
+  @@index([referenceId])
+}
+
+model StockReservation {
+  id         String                    @id @default(uuid()) @db.Uuid
+  variantId  String                    @db.Uuid
+  locationId String                    @db.Uuid
+  orderId    String                    @db.Uuid
+  quantity   Int
+  status     StockReservationStatus    @default(ACTIVE)
+  expiresAt  DateTime                  @db.Timestamptz(3)
+  createdAt  DateTime                  @default(now()) @db.Timestamptz(3)
+  variant    ProductVariant            @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location   Location                  @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  order      Order                     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  history    StockReservationHistory[]
+
+  @@unique([orderId, variantId, locationId])
+  @@index([status, expiresAt, id])
+  @@index([locationId, variantId, status])
+}
+
+model StockReservationHistory {
+  id            String                 @id @default(uuid()) @db.Uuid
+  reservationId String                 @db.Uuid
+  status        StockReservationStatus
+  actorId       String?                @db.Uuid
+  createdAt     DateTime               @default(now()) @db.Timestamptz(3)
+  reservation   StockReservation       @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  actor         User?                  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([reservationId, status])
+}
+
+model StockTransfer {
+  id             String         @id @default(uuid()) @db.Uuid
+  variantId      String         @db.Uuid
+  fromLocationId String         @db.Uuid
+  toLocationId   String         @db.Uuid
+  quantity       Int
+  reason         String         @db.VarChar(500)
+  actorId        String         @db.Uuid
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  variant        ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  fromLocation   Location       @relation("TransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation     Location       @relation("TransferTo", fields: [toLocationId], references: [id], onDelete: Restrict)
+  actor          User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([fromLocationId, createdAt])
+  @@index([toLocationId, createdAt])
+}
+
+model StockCount {
+  id         String           @id @default(uuid()) @db.Uuid
+  locationId String           @db.Uuid
+  reason     String           @db.VarChar(500)
+  actorId    String           @db.Uuid
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+  location   Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  actor      User             @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  lines      StockCountLine[]
+
+  @@index([locationId, createdAt])
+}
+
+model StockCountLine {
+  id             String         @id @default(uuid()) @db.Uuid
+  countId        String         @db.Uuid
+  variantId      String         @db.Uuid
+  expectedOnHand Int
+  countedOnHand  Int
+  count          StockCount     @relation(fields: [countId], references: [id], onDelete: Restrict)
+  variant        ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([countId, variantId])
+}
+
+model Supplier {
+  id             String          @id @default(uuid()) @db.Uuid
+  name           String          @db.VarChar(160)
+  branchId       String          @db.Uuid
+  actorId        String          @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  branch         Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  actor          User            @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  purchaseOrders PurchaseOrder[]
+  receipts       GoodsReceipt[]
+
+  @@unique([branchId, name])
+}
+
+model PurchaseOrder {
+  id         String              @id @default(uuid()) @db.Uuid
+  supplierId String              @db.Uuid
+  locationId String              @db.Uuid
+  actorId    String              @db.Uuid
+  currency   String              @default("KES") @db.Char(3)
+  status     PurchaseOrderStatus @default(OPEN)
+  createdAt  DateTime            @default(now()) @db.Timestamptz(3)
+  supplier   Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location   Location            @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  actor      User                @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  lines      PurchaseOrderLine[]
+  receipts   GoodsReceipt[]
+
+  @@index([locationId, createdAt])
+  @@index([supplierId, createdAt])
+}
+
+model PurchaseOrderLine {
+  id               String             @id @default(uuid()) @db.Uuid
+  purchaseOrderId  String             @db.Uuid
+  variantId        String             @db.Uuid
+  quantity         Int
+  receivedQuantity Int                @default(0)
+  unitCost         Decimal?           @db.Decimal(14, 2)
+  purchaseOrder    PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  variant          ProductVariant     @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  receipts         GoodsReceiptLine[]
+
+  @@unique([purchaseOrderId, variantId])
+}
+
+model GoodsReceipt {
+  id                String             @id @default(uuid()) @db.Uuid
+  supplierId        String             @db.Uuid
+  locationId        String             @db.Uuid
+  purchaseOrderId   String?            @db.Uuid
+  deliveryReference String             @db.VarChar(120)
+  currency          String             @default("KES") @db.Char(3)
+  actorId           String             @db.Uuid
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  supplier          Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location          Location           @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  purchaseOrder     PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  actor             User               @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  lines             GoodsReceiptLine[]
+
+  @@unique([supplierId, deliveryReference])
+  @@index([locationId, createdAt])
+  @@index([purchaseOrderId])
+}
+
+model GoodsReceiptLine {
+  id                  String             @id @default(uuid()) @db.Uuid
+  receiptId           String             @db.Uuid
+  variantId           String             @db.Uuid
+  purchaseOrderLineId String?            @db.Uuid
+  accepted            Int
+  damaged             Int
+  short               Int
+  unitCost            Decimal?           @db.Decimal(14, 2)
+  receipt             GoodsReceipt       @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  variant             ProductVariant     @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  purchaseOrderLine   PurchaseOrderLine? @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
+
+  @@unique([receiptId, variantId])
+}
+
+model InventoryCommand {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String   @db.Uuid
+  operation   String   @db.VarChar(40)
+  key         String   @db.Uuid
+  fingerprint String   @db.Char(64)
+  resultId    String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  actor       User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([actorId, operation, key])
+}

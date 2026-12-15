@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organisation {
+  id       String   @id @default(uuid()) @db.Uuid
+  code     String   @unique
+  name     String
+  branches Branch[]
+}
+
+model Branch {
+  id               String           @id @default(uuid()) @db.Uuid
+  code             String           @unique
+  name             String
+  active           Boolean          @default(true)
+  organisationId   String           @db.Uuid
+  organisation     Organisation     @relation(fields: [organisationId], references: [id])
+  locations        Location[]
+  users            User[]
+  orders           Order[]
+  suppliers        Supplier[]
+  customerBranches CustomerBranch[]
+  serviceRequests  ServiceRequest[]
+  serviceJobs      ServiceJob[]
+  tradeLists       TradePriceList[]
+  conversations    Conversation[]
+}
+
+model Location {
+  id             String                @id @default(uuid()) @db.Uuid
+  code           String                @unique
+  name           String
+  active         Boolean               @default(true)
+  branchId       String                @db.Uuid
+  branch         Branch                @relation(fields: [branchId], references: [id])
+  balances       InventoryBalance[]
+  movements      InventoryMovement[]
+  reservations   StockReservation[]
+  transfersFrom  StockTransfer[]       @relation("TransferFrom")
+  transfersTo    StockTransfer[]       @relation("TransferTo")
+  counts         StockCount[]
+  purchaseOrders PurchaseOrder[]
+  receipts       GoodsReceipt[]
+  orders         Order[]
+  materials      MaterialConsumption[]
+
+  @@index([branchId])
+}
+
+model User {
+  id                      String                    @id @default(uuid()) @db.Uuid
+  email                   String                    @unique
+  name                    String
+  passwordHash            String
+  active                  Boolean                   @default(true)
+  branchId                String                    @db.Uuid
+  branch                  Branch                    @relation(fields: [branchId], references: [id])
+  roles                   UserRole[]
+  sessions                StaffSession[]
+  audit                   AuditEvent[]
+  movements               InventoryMovement[]
+  reservations            StockReservationHistory[]
+  transfers               StockTransfer[]
+  counts                  StockCount[]
+  suppliers               Supplier[]
+  purchaseOrders          PurchaseOrder[]
+  goodsReceipts           GoodsReceipt[]
+  inventoryCommands       InventoryCommand[]
+  consents                CustomerConsent[]
+  jobs                    ServiceJob[]
+  jobHistory              JobStatusHistory[]
+  assignedJobs            JobAssignment[]           @relation("JobAssignee")
+  assignmentsMade         JobAssignment[]           @relation("JobAssigner")
+  jobQuotes               JobQuote[]
+  materials               MaterialConsumption[]
+  custody                 JobCustodyEvent[]
+  qualityChecks           JobQualityCheck[]
+  settlements             JobSettlement[]
+  handovers               JobHandover[]
+  approvedTrades          TradeAccount[]
+  conversationMessages    ConversationMessage[]
+  assignedConversations   ConversationAssignment[]  @relation("ConversationAssignee")
+  conversationAssignments ConversationAssignment[]  @relation("ConversationAssigner")
+  notifications           Notification[]
+  touchpoints             AttributionTouchpoint[]
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id    String           @id @default(uuid()) @db.Uuid
+  code  String           @unique
+  roles RolePermission[]
+}
+
+model UserRole {
+  userId String @db.Uuid
+  roleId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id])
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@id([userId, roleId])
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id])
+  permission   Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+}
+
+model StaffSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @unique @db.Char(64)
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id])
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+
+  @@index([userId, expiresAt])
+}
+
+model CustomerSession {
+  id         String   @id @default(uuid()) @db.Uuid
+  tokenHash  String   @unique @db.Char(64)
+  customerId String   @db.Uuid
+  customer   Customer @relation(fields: [customerId], references: [id])
+  expiresAt  DateTime @db.Timestamptz(3)
+
+  @@index([customerId])
+}
+
+model UsedMfaStep {
+  userId String @db.Uuid
+  step   BigInt
+
+  @@id([userId, step])
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  actor      User?    @relation(fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String   @db.Uuid
+  details    Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([entityType, entityId, createdAt])
+}
+
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  type        String
+  aggregateId String    @db.Uuid
+  payload     Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+
+  @@index([processedAt, createdAt])
+}
+
+model IdempotencyKey {
+  id        String   @id @default(uuid()) @db.Uuid
+  scope     String
+  key       String
+  response  Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([scope, key])
+}
