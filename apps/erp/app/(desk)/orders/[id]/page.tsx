@@ -57,6 +57,14 @@ export default async function OrderPage({
             )}
             <dl className="summary">
               {Object.entries({
+                "Items subtotal": o.subtotal,
+                Discount: o.discount,
+                [o.fulfilment?.method === "DELIVERY"
+                  ? "Delivery fee"
+                  : o.fulfilment?.method === "PICKUP"
+                    ? "Pickup fee"
+                    : "Fulfilment fee"]: o.deliveryFee,
+                ...(o.tax === null ? {} : { Tax: o.tax }),
                 Total: o.total,
                 Paid: o.paid,
                 Refunded: o.refunded,
@@ -74,6 +82,13 @@ export default async function OrderPage({
                 <dd>{statusLabel(o.paymentStatus)}</dd>
               </div>
             </dl>
+            {o.status === "PENDING_PAYMENT" && o.expiresAt && (
+              <p>
+                Stock hold ends{" "}
+                <time dateTime={o.expiresAt}>{localDate(o.expiresAt)}</time>{" "}
+                (Nairobi)
+              </p>
+            )}
             {o.items.map((i) => (
               <p key={i.id}>
                 <strong>

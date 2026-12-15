@@ -323,6 +323,15 @@ test("@smoke the API's synthetic delivery fee carries through review, signed pay
   await page.getByRole("link", { name: "Orders", exact: true }).click();
   await page.getByRole("link", { name: reference }).click();
   await expect(page.getByText(`Delivery · ${address}`)).toBeVisible();
+  // Staff see the same persisted charges the shopper reviewed and paid.
+  expect(cents(await row(page, "Items subtotal").innerText())).toBe(subtotal);
+  expect(cents(await row(page, "Delivery fee").innerText())).toBe(feeCents);
+  for (const label of ["Total", "Paid"]) {
+    expect(cents(await row(page, label).innerText())).toBe(subtotal + feeCents);
+  }
+  await expect(row(page, "Discount")).toHaveText("KES 0.00");
+  await expect(row(page, "Balance")).toHaveText("KES 0.00");
+  await expect(row(page, "Tax")).toHaveCount(0);
   for (const stage of [
     "Processing",
     "Ready for dispatch",

@@ -18,7 +18,8 @@ async function pendingPayment() {
       providerReference = `test-${suffix}`;
     const paymentId = randomUUID(),
       currency = "KES",
-      amount = "41.25";
+      amount = "41.25",
+      expiresAt = new Date(Date.now() + 1800000);
     await db.order.create({
       data: {
         orderNumber,
@@ -31,7 +32,7 @@ async function pendingPayment() {
         total: amount,
         subtotal: amount,
         contactName: "Hidden synthetic contact",
-        expiresAt: new Date(Date.now() + 1800000),
+        expiresAt,
         payments: {
           create: {
             id: paymentId,
@@ -44,7 +45,12 @@ async function pendingPayment() {
         },
       },
     });
-    return { paymentId, orderNumber, providerReference };
+    return {
+      paymentId,
+      orderNumber,
+      providerReference,
+      deadline: expiresAt.toISOString(),
+    };
   } finally {
     await db.$disconnect();
   }
@@ -54,7 +60,8 @@ test("manager closes by Nairobi date and reviews a test payment without exposing
   page,
 }) => {
   test.setTimeout(180000);
-  const { paymentId, orderNumber, providerReference } = await pendingPayment();
+  const { paymentId, orderNumber, providerReference, deadline } =
+    await pendingPayment();
   const urls: string[] = [];
   page.on("request", (r) => urls.push(r.url()));
   await page.goto(`${erp}/login`);
@@ -109,4 +116,68 @@ test("manager closes by Nairobi date and reviews a test payment without exposing
   await expect(
     page.getByRole("heading", { name: orderNumber, level: 1 }),
   ).toBeVisible({ timeout: 60000 });
+
+  // The opening routine reads the persisted charges and stock-hold deadline.
+  const summary = (label: string) =>
+    page
+      .locator("main dl > div")
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator("dd");
+  for (const [label, value] of [
+    ["Items subtotal", "KES 41.25"],
+    ["Discount", "KES 0.00"],
+    ["Fulfilment fee", "KES 0.00"],
+    ["Total", "KES 41.25"],
+    ["Paid", "KES 0.00"],
+    ["Refunded", "KES 0.00"],
+    ["Balance", "KES 41.25"],
+    ["Payment status", "Pending"],
+  ] as const) {
+    await expect(summary(label)).toHaveText(value);
+  }
+  await expect(summary("Tax")).toHaveCount(0);
+  const hold = page.getByText(/^Stock hold ends/);
+  await expect(hold).toContainText("(Nairobi)");
+  await expect(hold.locator("time")).toHaveAttribute("datetime", deadline);
+
+  await page.getByRole("link", { name: "Orders", exact: true }).click();
+  const reference = page.getByLabel("Order or receipt reference"),
+    status = page.getByLabel("Order status"),
+    find = page.getByRole("button", { name: "Find reference" }),
+    rows = page.locator("tbody tr");
+  await reference.fill(orderNumber);
+  await status.selectOption("PENDING_PAYMENT");
+  await find.click();
+  await expect(page).toHaveURL(/[?&]status=PENDING_PAYMENT(&|$)/);
+  await expect(rows).toHaveCount(1);
+  await expect(reference).toHaveValue(orderNumber);
+  await expect(status).toHaveValue("PENDING_PAYMENT");
+  const cells = rows.getByRole("cell");
+  await expect(cells.nth(0)).toHaveText(orderNumber);
+  await expect(cells.nth(3)).toContainText("Pending payment");
+  await expect(cells.nth(3).locator("time")).toHaveAttribute(
+    "datetime",
+    deadline,
+  );
+  await expect(cells.nth(3)).toContainText("(Nairobi)");
+  await expect(cells.nth(4)).toHaveText("Pending");
+  await status.selectOption("CANCELLED");
+  await find.click();
+  await expect(page).toHaveURL(/[?&]status=CANCELLED(&|$)/);
+  await expect(status).toHaveValue("CANCELLED");
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByText("No matching order")).toBeVisible();
+  await page.getByRole("link", { name: "Clear filters" }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(page.getByRole("link", { name: "Clear filters" })).toHaveCount(
+    0,
+  );
+  await expect(reference).toHaveValue("");
+  await expect(status).toHaveValue("");
+  await expect(page.getByText("Hidden synthetic contact")).toHaveCount(0);
+  expect(
+    urls.some(
+      (url) => url.includes(providerReference) || url.includes(paymentId),
+    ),
+  ).toBe(false);
 });

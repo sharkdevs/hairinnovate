@@ -186,6 +186,7 @@ export class CommerceService {
       items: rows.slice(0, limit).map((row) => ({
         ...summary(row),
         receiptNumber: row.receipt?.receiptNumber ?? null,
+        expiresAt: row.expiresAt?.toISOString() ?? null,
       })),
       nextOffset: rows.length > limit ? offset + limit : null,
     };
@@ -210,6 +211,11 @@ export class CommerceService {
     if (!order) throw missing();
     return {
       ...summary(order),
+      subtotal: fixed(order.subtotal),
+      discount: fixed(order.discountTotal),
+      deliveryFee: fixed(order.deliveryFee),
+      tax: order.taxTotal === null ? null : fixed(order.taxTotal),
+      expiresAt: order.expiresAt?.toISOString() ?? null,
       attribution: staffAttribution(order),
       customerId: order.customerId,
       contactName: order.contactName,

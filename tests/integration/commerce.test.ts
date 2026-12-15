@@ -1163,3 +1163,146 @@ test("branch overview counts a paid order once across two manual touches and kee
     service.overview({ ...staff(), permissions: ["orders.read"] }, range),
   );
 });
+
+test("staff order register combines status with exact references, pages within the branch and details persisted charges", async () => {
+  const v = await stockedVariant(5);
+  const { cart, input } = await guest(v.id);
+  const online = await service.checkout(cart.cartToken, randomUUID(), {
+    ...input,
+    reviewKey: (await service.cart(cart.id, cart.cartToken)).review.DELIVERY!
+      .key,
+    fulfilment: { method: "DELIVERY", address: "Synthetic register lane" },
+  });
+  const pending = await db.order.findUniqueOrThrow({
+    where: { orderNumber: online.orderNumber },
+  });
+  const deadline = pending.expiresAt?.toISOString();
+  assert.ok(deadline);
+  const cancelled: string[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    const { orderNumber } = await (await guest(v.id)).checkout();
+    const { id } = await db.order.findUniqueOrThrow({ where: { orderNumber } });
+    await service.advance(staff(), id, randomUUID(), {
+      status: "CANCELLED",
+      reason: "Synthetic register cancellation",
+    });
+    cancelled.push(id);
+  }
+  const sale = await service.pos(staff(), randomUUID(), {
+    items: [{ variantId: v.id, quantity: 2 }],
+    tender: { method: "CASH", amount: "175.50" },
+    discount: { amount: "5.00", reason: "Synthetic approval" },
+  });
+  const list = (query: Record<string, string>, actor = staff()) =>
+    service.list(actor, query);
+  const ids = (page: { items: { id: string }[] }) =>
+    page.items.map((o) => o.id);
+
+  const hit = await list({
+    reference: pending.orderNumber,
+    status: "PENDING_PAYMENT",
+  });
+  assert.deepEqual(ids(hit), [pending.id]);
+  assert.equal(hit.items[0]?.paymentStatus, pending.paymentStatus);
+  assert.equal(hit.items[0]?.expiresAt, deadline);
+  assert.deepEqual(
+    ids(await list({ reference: pending.orderNumber, status: "CANCELLED" })),
+    [],
+  );
+  const receipt = await list({
+    reference: sale.receiptNumber,
+    status: "COMPLETED",
+  });
+  assert.deepEqual(ids(receipt), [sale.id]);
+  assert.equal(receipt.items[0]?.expiresAt, null);
+  assert.deepEqual(
+    ids(
+      await list({ reference: sale.receiptNumber, status: "PENDING_PAYMENT" }),
+    ),
+    [],
+  );
+
+  const all = ids(await list({ status: "CANCELLED", limit: "100" }));
+  const paged: string[] = [];
+  for (let offset: number | null = 0; offset !== null;) {
+    const page = await list({
+      status: "CANCELLED",
+      limit: "1",
+      offset: String(offset),
+    });
+    assert.ok(
+      page.items.every((o) => o.status === "CANCELLED" && o.balance === "0.00"),
+    );
+    paged.push(...ids(page));
+    offset = page.nextOffset;
+  }
+  assert.deepEqual(paged, all);
+  assert.ok(cancelled.every((id) => all.includes(id)));
+  assert.ok(!all.includes(pending.id) && !all.includes(sale.id));
+
+  const outside = await db.location.findUniqueOrThrow({
+    where: { id: outsideLocation },
+  });
+  const elsewhere = { ...staff(), branchId: outside.branchId };
+  assert.deepEqual(
+    ids(await list({ reference: pending.orderNumber }, elsewhere)),
+    [],
+  );
+  assert.ok(
+    !ids(await list({ status: "CANCELLED", limit: "100" }, elsewhere)).some(
+      (id) => cancelled.includes(id),
+    ),
+  );
+  await assert.rejects(service.detail(elsewhere, pending.id), /not found/i);
+  await assert.rejects(
+    list({}, { ...staff(), permissions: ["sales.create"] }),
+    /forbidden/i,
+  );
+
+  const charges = async (id: string) => {
+    const o = await service.detail(staff(), id);
+    return [
+      o.subtotal,
+      o.discount,
+      o.deliveryFee,
+      o.tax,
+      o.total,
+      o.paid,
+      o.refunded,
+      o.balance,
+      o.expiresAt,
+    ];
+  };
+  assert.deepEqual(await charges(pending.id), [
+    "90.25",
+    "0.00",
+    "15.20",
+    null,
+    "105.45",
+    "0.00",
+    "0.00",
+    "105.45",
+    deadline,
+  ]);
+  assert.deepEqual(await charges(sale.id), [
+    "180.50",
+    "5.00",
+    "0.00",
+    null,
+    "175.50",
+    "175.50",
+    "0.00",
+    "0.00",
+    null,
+  ]);
+  const voidedId = cancelled[0]!;
+  await db.order.update({
+    where: { id: voidedId },
+    data: { taxTotal: "0.00" },
+  });
+  const voided = await service.detail(staff(), voidedId);
+  assert.deepEqual(
+    [voided.status, voided.tax, voided.total, voided.paid, voided.balance],
+    ["CANCELLED", "0.00", "90.25", "0.00", "0.00"],
+  );
+});

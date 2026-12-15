@@ -1,28 +1,28 @@
 import Link from "next/link";
 import { Empty, Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { call, requirePerm, seg, type List } from "@/lib/api";
-import type { Sale } from "@/lib/orders";
+import type { Params } from "@/lib/queue";
+import {
+  orderQuery,
+  orderStatuses,
+  readOrderFilters,
+  type RegisterSale,
+} from "@/lib/orders";
 export default async function Orders({
   searchParams,
 }: {
-  searchParams: Promise<{ offset?: string; reference?: string }>;
+  searchParams: Promise<Params>;
 }) {
   await requirePerm("orders.read");
-  const query = await searchParams;
-  const reference =
-    typeof query.reference === "string"
-      ? query.reference.trim().slice(0, 64)
-      : "";
-  const n = Math.max(
-    0,
-    Math.min(100000, Number.parseInt(query.offset ?? "0", 10) || 0),
+  const filters = readOrderFilters(await searchParams);
+  const { reference, status, offset: n } = filters;
+  const href = (offset: number) => {
+    const query = orderQuery(filters, offset);
+    return query ? `/orders?${query}` : "/orders";
+  };
+  const r = await call<List<RegisterSale> & { nextOffset: number | null }>(
+    `admin/orders?${orderQuery(filters)}`,
   );
-  const filter = reference ? `&reference=${encodeURIComponent(reference)}` : "";
-  const r = await call<
-    List<Sale & { receiptNumber: string | null }> & {
-      nextOffset: number | null;
-    }
-  >(`admin/orders?offset=${n}${filter}`);
   return (
     <>
       <Heading eyebrow="Branch sales / Operations" title="Orders">
@@ -40,8 +40,18 @@ export default async function Orders({
               placeholder="Enter the full HI- or RCT- reference"
             />
           </Field>
+          <Field label="Order status">
+            <select name="status" defaultValue={status}>
+              <option value="">All statuses</option>
+              {orderStatuses.map((value) => (
+                <option key={value} value={value}>
+                  {statusLabel(value)}
+                </option>
+              ))}
+            </select>
+          </Field>
           <button className="button secondary">Find reference</button>
-          {reference && <Link href="/orders">Clear search</Link>}
+          {(reference || status) && <Link href="/orders">Clear filters</Link>}
         </form>
         {r.items.length ? (
           <div className="scroll-table">
@@ -53,6 +63,7 @@ export default async function Orders({
                     "Receipt",
                     "Channel",
                     "Status",
+                    "Payment",
                     "Total",
                     "Balance",
                     "Created (Nairobi)",
@@ -69,7 +80,22 @@ export default async function Orders({
                     </td>
                     <td>{o.receiptNumber ?? "—"}</td>
                     <td>{o.channel}</td>
-                    <td>{statusLabel(o.status)}</td>
+                    <td>
+                      {statusLabel(o.status)}
+                      {o.status === "PENDING_PAYMENT" && o.expiresAt && (
+                        <>
+                          <br />
+                          <small>
+                            Hold ends{" "}
+                            <time dateTime={o.expiresAt}>
+                              {localDate(o.expiresAt)}
+                            </time>{" "}
+                            (Nairobi)
+                          </small>
+                        </>
+                      )}
+                    </td>
+                    <td>{statusLabel(o.paymentStatus)}</td>
                     <td>
                       <Money amount={o.total} currency={o.currency} />
                     </td>
@@ -83,22 +109,22 @@ export default async function Orders({
             </table>
           </div>
         ) : (
-          <Empty title={reference ? "No matching order" : "No orders"}>
+          <Empty
+            title={reference || status ? "No matching order" : "No orders"}
+          >
             {reference
-              ? "Check the full order or receipt reference for this branch."
-              : "Sales and online orders will appear here."}
+              ? "Check the full order or receipt reference and status for this branch."
+              : status
+                ? "No branch orders have this status."
+                : "Sales and online orders will appear here."}
           </Empty>
         )}
         <div className="actions">
           {n > 0 && (
-            <Link href={`/orders?offset=${Math.max(0, n - 30)}${filter}`}>
-              Previous orders
-            </Link>
+            <Link href={href(Math.max(0, n - 30))}>Previous orders</Link>
           )}
           {r.nextOffset != null && (
-            <Link href={`/orders?offset=${r.nextOffset}${filter}`}>
-              Next orders
-            </Link>
+            <Link href={href(r.nextOffset)}>Next orders</Link>
           )}
         </div>
       </section>
