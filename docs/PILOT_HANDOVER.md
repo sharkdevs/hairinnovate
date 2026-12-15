@@ -2,7 +2,9 @@
 
 Rehearse one branch from opening to closing. Record only what each role observes in the private sign-off sheet. This is training, **not** business acceptance or merchant policy. See the [status log](IMPLEMENTATION_STATUS.md) for delivery evidence and [release gates](KNOWN_GAPS.md) for open decisions.
 
-Use only **synthetic** stock, accounts, customers and settlements in an isolated rehearsal database. No live providers, money, messages, client data or private research. Example amounts and quantities illustrate prepared scenarios, not seed values or approved terms.
+Use only **synthetic** accounts, stock and settlements in an isolated rehearsal database. Before entering service or checkout details, look for **Pilot test: use fictional details only.** Use a fictional name, Kenyan mobile number, description and address where requested. The pilot stores these details. It makes no real booking, takes no payment, dispatches nothing and sends no message.
+
+**Contact the team** leads to **Contact & showrooms**. Its phone, WhatsApp and social links are real. Do not use them for rehearsal. Ask the pilot or training contact for help, never a showroom. Never send private codes.
 
 ## How to read the walkthroughs
 
@@ -13,7 +15,7 @@ Use only **synthetic** stock, accounts, customers and settlements in an isolated
 | **Eng**     | Engineer-run evidence that staff do not reproduce by hand: signed or duplicate callbacks, wrong amount or currency, concurrent stock races, direct API calls with the wrong role. Read the named test result instead. |
 | **Not yet** | The screen or rule exists, but no current test demonstrates the walkthrough. Observe it only as exploratory and record it as unproven.                                                                                |
 
-Browser scenarios are in `tests/e2e`, database scenarios in `tests/integration`. File names identify what to check, not a pass. If a fixture or result is missing, mark that step **not rehearsed**.
+Browser scenarios are in `tests/e2e`, database scenarios in `tests/integration`. These are expected outcomes, not passes or approved terms. The application run at `c7a5322` did not fully pass; later results are pending. Mark unobserved steps **not rehearsed**.
 
 ## Roles and permissions
 
@@ -43,7 +45,7 @@ The engineer arranges private sign-in for each role. Never put credentials in do
 2. Confirm `http://127.0.0.1:4100/api/v1/health`, the storefront and the ERP sign-in page load. Optionally run the [local availability probe](../infra/observability/README.md); it is a point-in-time loopback sample, not monitoring or a signed-in check.
 3. Leave `COMMERCE_TEST_DELIVERY_FEE_KES` unset: only pickup is offered. Delivery is reviewed from browser-test evidence only.
 4. If UAT-01 uses research drafts, load only **synthetic** research leads prepared for the rehearsal. Do not run `pnpm db:research` with the private source dossier in a training environment.
-5. **Prepare the buyer privately.** Verify the **Synthetic shopper** can sign in at `/account` and is linked to the rehearsal branch. Do not distribute the seed password. If the buyer is unavailable, mark trade **not rehearsed**. The manager links and approves the account separately in **Trade**.
+5. **Prepare the buyer privately.** Verify the branch-linked **Synthetic shopper** at **Test account sign-in** (`/account`). Use only the provided test login, never personal credentials. If unavailable, mark trade **not rehearsed**. **Shop as a guest** is for retail only.
 6. Before any add-to-bag or counter sale, check that the chosen synthetic option shows units available at `Demo shop`; if it shows **Unavailable**, receive synthetic stock first (UAT-07).
 7. Record the commit and start time. Note opening stock by SKU and location and opening tender totals by method and currency. Use **Record goods receipt** (UAT-07) for additional deliveries, not database edits.
 
@@ -51,8 +53,8 @@ The worker checks for overdue holds and processes queued offline notices about e
 
 ## Daily opening (branch manager)
 
-1. Sign in with your own account and check the dashboard welcomes you by name. Staff work only in their own branch; there is no branch switcher. The stock location is chosen on each counter sale, receipt or adjustment.
-2. **Orders → Order register:** choose **Order status** → **Pending payment** → **Find reference**. Page through the results; repeat for orders awaiting fulfilment. For one sale, enter the full `HI-…` or `RCT-…` in **Order or receipt reference**. Both filters apply. If **No matching order**, check the branch and reference, then **Clear filters** and try the reference alone.
+1. Sign in with your own branch account. Check the dashboard name; choose the stock location per sale, receipt or adjustment. With a keyboard, activate **Skip to content**; the next Tab should reach the page controls, not repeat navigation.
+2. **Orders → Order register:** choose **Order status** → **Pending payment** → **Find reference**. Page through results; repeat for orders awaiting fulfilment. A full `HI-…` or `RCT-…` in **Order or receipt reference** narrows that status. On **No matching order**, **Clear filters**: expect a blank reference, **All statuses** and the first page. Try the reference alone.
    - Match **Hold ends** on the row to **Stock hold ends** on the pending order (Nairobi), even before payment starts. Never ask for a shopper's code or estimate a missing deadline.
    - In **Order summary**, check SKU lines against **Items subtotal**, **Discount**, the pickup, delivery or fulfilment fee and **Tax** if recorded. Reconcile **Total**, **Paid**, **Refunded**, **Balance** and **Payment status**.
 3. **Services:** follow the due and overdue counts to the jobs; note jobs on hold or awaiting customer approval.
@@ -70,8 +72,8 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 - **UI — manager:** for a prepared synthetic lead, **Catalogue → Research review → Search research → Review draft**. Start unpublished with a blank **Retail price**. Replace **Product name**, **URL slug** and **Description** with rehearsal copy. Check category, unique SKU and positive retail price; tick **Active option** and **Published in the storefront** → **Save product**.
 - **Correction drill:** **Catalogue → New product**. Fill the details, tick **Published in the storefront**, **Add a variant** and give both rows unique SKUs and prices. Leave one inactive. Try `Length 18 in` in the active option's **Attributes** and **Create product**. Tab from the error to correct it to `Length: 18 in`. Check positive retail price, HTTPS and alternative text for any image, and SKU/slug conflicts. Other entries and ticks should remain. Save and verify only the active option is public.
 - **UI (shopper):** **Search products**, texture links, **Product options**. Use an option that shows units available (a seeded synthetic option, or one stocked in UAT-07) before **Add to bag**; an exact SKU search opens that option.
-- **Expected:** the shopper sees the confirmed product details, not research notes, source links or estimates. A newly published option without stock shows **Unavailable**. Unpublished or archived products stay out of search and detail. With other filters cleared, enter a term that matches nothing to see **No matching products**. Clearing the input lists the catalogue.
-- **Prices:** opening the bag recalculates current prices without a separate price-change warning. If the price changes after checkout review, submission is rejected: _Nothing was ordered_. Choose **Review updated bag** and confirm the new total. Separately, opening a shared link with an outdated option revision warns _The shared option has changed._
+- **Old category link:** on **This category is unavailable**, choose another category and **Search**, or **clear the category filter** to keep the search and texture and restart on page one. **No matching products** means a valid search found nothing; **Clear filters** resets the whole search.
+- **Expected:** a published option without stock shows **Unavailable**. Unpublished or archived products stay out of search and detail. The bag recalculates prices without a separate warning. An outdated shared option link warns _The shared option has changed._
 - **Evidence:** `catalogue-review.spec.ts`, `design.spec.ts`, `surfaces.spec.ts`; `tests/integration/platform.test.ts`, `catalogue.test.ts`.
 - **Verify before sign-off:** a synthetic unpublished draft is absent from search; no cost or research evidence reaches the shopper.
 
@@ -79,7 +81,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 
 - **Who:** shopper; engineer on duty (simulator); branch manager (fulfilment, `orders.manage`).
 - **UI — bag:** **Add to bag** does not reserve stock. The online limit is **1,000 per option**, including units already in the bag. Adding 601 to 400 leaves 400; add at most 600 more. Stock may be lower: use **Update quantity** to reduce to the available units or set zero to remove. Nothing is reduced silently.
-- **UI — review:** **Continue to checkout**, enter synthetic contact details, review pickup and total, confirm and **Place test order**. Correct an invalid phone under **Check the highlighted details**. If the review changed or stock ran short, expect _Nothing was ordered_. **Review updated bag** and confirm the corrected order.
+- **UI — review:** **Continue to checkout**, enter fictional contact details, review pickup and total, confirm and **Place test order**. _Check the highlighted details. This attempt wasn’t sent._ means correct the indicated fields, not that an earlier attempt failed. If the shop confirms _Nothing was ordered_ after a price, stock or terms change, choose **Review updated bag** and review again.
 - **Expected after placing:** an `HI-…` order reference and a private access code; **Pending payment** with the hold deadline in Nairobi time; units reserved (available falls, on hand does not); payment received **KES 0.00**, balance due equals the total.
 - **UI — private tracking:** in a fresh shopper session, `/track` → **Order reference**, **Private access code**, **Look up order**. A wrong code shows no details. While unpaid with an active hold, choose **Initiate test payment** once.
 - **Local — engineer:** for a pending attempt, run `pnpm payment:simulate ORDER_REFERENCE fail` (replace the placeholder with the public `HI-…` only). Use `succeed` for the next initiated attempt. Only `APP_ENV=local`, loopback `hair_local` and the local API; never `hair_test`, staging or production.
@@ -89,18 +91,32 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
   - **Stock hold ended:** no payment action, even before the worker runs. Refresh until resolved. On **Cancelled**, verify stock release and no sale; only then start a new order if wanted.
   - **Succeeded:** order **Confirmed**, received equals total, balance **KES 0.00**; reserved units become sold units once.
 - **UI — fulfilment (manager or admin):** open the order, tick **I confirm the status change.**, **Update order**: **Processing → Ready for pickup → Completed**. Cashier, sales and support accounts have no fulfilment control.
-- **Eng only:** check identical checkout retry, last-unit races (including counter vs shop), changed reviews, wrong amount/currency and signed duplicate or late callbacks. Expect no double sale or capture; late success goes to review (UAT-15). Delivery with a synthetic fee through **Ready for dispatch → Shipped → Completed** stays browser-test only.
-- **Evidence:** `payment-recovery.spec.ts`, `payment-replay.spec.ts`, `bag-delivery.spec.ts`; `tests/integration/commerce.test.ts`, `cross-channel-stock.test.ts`.
+- **Eng only:** simulate lost responses, competing tabs, last-unit races, wrong amount/currency and signed duplicate or late callbacks. Expect no double order, hold or capture; late success goes to review (UAT-15). Delivery through **Ready for dispatch → Shipped → Completed** stays browser-test only.
+- **Evidence:** `checkout-lost-response.spec.ts`, `payment-recovery.spec.ts`, `payment-replay.spec.ts`, `bag-delivery.spec.ts`; `tests/integration/bag.test.ts`, `commerce.test.ts`, `cross-channel-stock.test.ts`.
 - **Verify before sign-off:** after a failed then successful attempt there is exactly one paid order; on hand fell by the units sold and reserved returned to its earlier value; tracking never shows another customer's order or the delivery address.
+
+#### Missing checkout confirmation (retail or trade)
+
+1. **Result unknown:** check **Track your order** first if you have the reference and private code. Only if prompted, repeat the unchanged submission once on the original form with the same bag. If the shop cannot verify an earlier attempt, **View your bag**. Never start another bag to recover this order.
+2. **Already sent to checkout:** the bag is read-only. Choose **Check with the same details** (retail: original name and phone) or **Check a trade order** (same signed-in buyer). If checkout instead shows **Find your order**, choose **Check your order**. The check opens in place without new totals or a purchase button.
+3. Match the original pickup or delivery choice and any address. Confirm and choose **Show my order**. This retrieves the existing order, never places another. Correct a typo once. Changed prices or options can prevent a match even with correct details; after a second mismatch the form closes.
+4. **Stop if the bag changed or disappeared, the original fulfilment is unavailable or the check fails.** A stale check or **Start a new bag** in an old tab must leave a replacement bag untouched. Check the other tab or tracking, then ask the pilot operator if unresolved. A missing match is not proof that no order exists.
 
 ### UAT-06 — Counter (assisted) retail sale with partial payment
 
 - **Who:** cashier or sales (sale and balance); branch manager (discount, `discount.apply`).
 - **UI — build the basket:** **Point of sale** → **Stock location** → **Find item by name or SKU** → **Find items**. Choose **Product option** and **Quantity**. Select a synthetic customer or leave blank for guest. Enter test cash, search a second SKU, **Add sale line** and choose that option. Try a no-match search, then **Clear search**. Both lines, quantities, location, customer, channel, discount and tender should remain. Searching does not sell or reserve.
 - **UI — check the quote:** compare each price, available units and line total. Only a manager/admin sees **Sale channel** and **Apply a discount**; enter a reason if discounting. Example: 2 × KES 50.25 plus KES 30.10, less KES 3.25 = KES 127.35. KES 50.00 cash leaves **Balance after tender** KES 77.35. Without the discount, expect KES 80.60 outstanding.
-- **UI — post once:** insufficient stock disables **Record sale**. Otherwise confirm the final quote and **Record sale**. Look up the `HI-…` or `RCT-…`, enter the balance under **Additional cash tender**, confirm and **Record payment**. **View receipt** → **Print receipt**.
-- **Verify before sign-off:** both SKUs appear on one receipt; stock fell once at the selling location. After collection the order balance is zero, but a reprint retains **Initial tender** and **Balance at issue**.
+- **UI — post once:** insufficient stock disables **Record sale**. Confirm the final quote and **Record sale**. Only after confirming the original sale, use **Additional cash tender** → **Record payment** for a genuinely new balance collection, never to recover a missing receipt.
+- **Verify before sign-off:** **View receipt** shows both SKUs, **Initial tender** and **Balance at issue**. After collection check **Since issue** → **Current balance** is zero. **Print receipt** reprints only the original. Stock fell once at the selling location.
 - **Evidence:** `counter-search.spec.ts`, `counter.spec.ts`, `counter-receipt.spec.ts`, `crm-history.spec.ts`; `tests/integration/counter.test.ts`.
+
+#### If the register does not open the sale
+
+- **Sale not recorded:** **Refresh quote** and check pricing, stock and tender before confirming.
+- **Sale already recorded** or **The register could not confirm this sale:** keep the original register open and unchanged. **Do not take or record another payment.** Open **Orders** in a separate tab, clear filters and check newest first. Match time, channel, total and items; open **View receipt** to verify the original tender and receipt number.
+- **Already recorded:** changed details were not saved. Recover the original receipt; reload only for a different sale.
+- **Unconfirmed and no sale found:** choose **Record sale** again only on the unchanged original form. If already posted, the same sale should open. If the form is lost, details changed or the match is uncertain, stop and escalate.
 
 ### Approved wholesale (trade) sale
 
@@ -109,7 +125,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 - **UI — new account:** **Base prices** → enter list name, variant, trade unit price and SKU minimum → **Create base price list**. Under **Branch price lists**, choose that list and minimum → **Assign branch price list**. Find the prepared **Customer** by name or phone, enter the synthetic business name, choose the branch list and **Create trade account**.
 - **UI — approval:** open the correct account, check the terms, select **Approved** under **Account status**, confirm the change and **Save account status**. Proceed only with an approved rehearsal account.
 - **UI — buyer:** sign in via **Account** → **Add to bag** → **Review approved trade pricing**. The buyer's minimum per option is the higher of the SKU and branch minimums. Example: at KES 25.00 with minimum 2, one unit shows **Trade quote not available**. With stock, **Change to 2** → **Trade quote** for KES 50.00. Review and **Place test trade order**, then follow the payment steps above.
-- **Correction drill:** eligible lines keep their prices. With no approved price or too little stock for the minimum, remove the line or choose retail separately. A minimum of 1,000 is possible online with enough stock; above 1,000, expect **Remove** and **Contact the team**, not a quantity increase. Do not send a message or change the buyer's terms.
+- **Correction drill:** eligible lines keep their prices. With no approved price or too little stock for the minimum, remove the line or choose retail separately. A minimum of 1,000 is possible online with enough stock; above 1,000, expect **Remove** and **Contact the team**, not a quantity increase.
 - **UI — counter:** manager/admin chooses **Sale channel** → **Trade (approved account only)** and an **Approved trade customer**. Meet the minimum and tender the full approved price. No discount or credit; partial tender disables **Record sale**.
 - **Verify before sign-off:** other buyers and retail shoppers cannot see this buyer's terms. Count each settled trade sale once under **Sales by channel**.
 - **Evidence:** `trade.spec.ts`, `bag-quantity-limit.spec.ts`, `counter.spec.ts`; `tests/integration/operations.test.ts`, `bag.test.ts`.
@@ -118,7 +134,8 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 
 - **Who:** customer support (enquiry, link); synthetic shopper; manager (opening the order).
 - **UI:** **Inbox → Simulate WhatsApp enquiry**: **Test event ID**, **Synthetic phone number**, **Enquiry text**, **Record simulated enquiry**. On the contact record, assign it under **Team member** → **Assign record** (a staff member, not the customer).
-- **UI — support:** **Public product link** → **Product name or SKU** → **Search shop** → **In-stock retail option**. Check the exact SKU, attributes and retail price. **Copy product link** (or select **Public shop link** manually). Nothing is sent or reserved. If links are unavailable, ask the engineer to check the storefront address.
+- **UI — support:** **Public product link** → **Product name or SKU** → **Search shop** → **In-stock retail option**. Check SKU, attributes and price. **Copy product link** or select **Public shop link** manually. Nothing is sent or reserved.
+- **Local — engineer:** if links are unavailable, check `APP_ENV=local` and a loopback `STOREFRONT_URL` without path or query. ERP development can take these from the root environment file; explicit shell or ERP settings take precedence. Never substitute a live shop.
 - **UI — shopper:** paste the link into a separate shopper session on the same machine. Never send it. Verify the selected option and current price; stop and recheck any changed option. Add it to the bag, place a pickup order using the enquiry's synthetic phone and note the `HI-…` reference.
 - **UI (support):** reload the record; under **Order attribution**, optionally **Search orders** by reference; pick it in **Related customer order**, add **Campaign (optional)**, **Link order**.
 - **Verify before sign-off:** a conflicting repeat event ID is rejected; one enquiry remains. The matching order is linked once, without changing payment or consent. Support sees the reference; a manager with `orders.read` opens the order and checks attribution. Never add attribution counts to sales.
@@ -142,11 +159,11 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 ### UAT-09..12 — Service jobs
 
 - **Who:** service desk or manager (intake, assignment, quote, settlement); technician; customer.
-- **UI — customer:** in **Services**, choose **Demo custom wig consultation**, branch, description and synthetic name. Try **Submit service request** with no preference and an invalid phone. Follow the error links to enter a preference and correct the synthetic number. Other fields should remain. Expect one **Request received** reference (`REQ-…`); **Start a new request** is for different work.
-- **UI — service desk:** find the reference in **Service requests** → **Record intake**. Check the specification, enter item, verified phone, condition, instructions and expected collector → **Create job and issue receipt**. **Reveal private code** is available only at issue. Give the customer the receipt; never copy the code elsewhere. The job number stays searchable, not the code. A repeat intake must not issue a second code.
+- **UI — customer:** in **Services**, choose **Demo custom wig consultation** and branch, then enter a description and name. Try **Submit service request** with no preference and an invalid phone. Follow the error links to correct both; other entries should remain. **Request received** is not a booking. Give the pilot operator the `REQ-…` reference and the fictional number entered.
+- **UI — service desk:** find the request in **Service requests** → **Record intake**. Check specification, item, phone, condition, instructions and expected collector → **Create job and issue receipt**. Only now does the customer get a searchable `JOB-…` number and private service code for **Service updates**. **Reveal private code** is available only at issue; a repeat intake must not issue another.
 - **UI — assignment and quote:** **Assign technician → Save assignment**. Record any physical change of holder separately under **Transfer custody** with a reason. **Update work stage** to assessment. **Issue a quote revision** with specification, scope, lines, due time and optional deposit → **Issue quote**. Correct a deposit above the total in place; line entries should remain.
-- **UI — change drill:** at `/services/status`, the customer enters the job number and **Private service code** → **Open job card**. Leave revision 1 open. At the desk, revise texture, lace, scope and price, check retained preferences and issue revision 2. Approval from the old page must be refused. In **My jobs** the assigned technician should see _No approved revision is current_. Do not start work.
-- **UI — fresh approval:** customer reloads **Current quote**, checks the new specification, lines, total, deposit and due time, selects **Your decision → Approve quote**, confirms and chooses **Record decision**. Match revision 2 to the technician's **Approved work instructions** without prices. The desk retains revision 1 separately.
+- **UI — change drill:** at `/services/status` enter job number and **Private service code** → **Open job card**. Leave revision 1 open. At the desk, revise texture, lace, scope and price; issue revision 2. Check _Specification changed from revision 1: Texture, Lace preference_. The old approval attempt must be refused. In **My jobs**, expect **Assigned to you** but _No approved revision is current_. Wait.
+- **UI — fresh approval:** customer reloads **Current quote**, checks specification, lines, total, deposit and due time → **Your decision → Approve quote** → confirm → **Record decision**. The desk still names the technician and retains revision 1. Reopen the workshop card: **Assigned to you** remains; **Approved work instructions** now show revision 2 without prices.
 - **UI — technician:** move the assigned job to **In progress** → **Issue materials**, choose material, location, quantity and reference → **Post material movement**. Have the stock lead verify the deduction. Move to **Quality check** → **Record quality check** → outcome and notes → **Record check**. **Needs rework** returns to work; **Pass** makes the job **Ready for collection**.
 - **UI — service desk:** **Record test settlement** with a synthetic reference. Match **Recorded payments** to **Approved total**. **Verify and hand over**: collector name, customer's private code, **Collector acknowledgement**, confirm in-person verification → **Complete handover**.
 - **Verify before sign-off:** check custody history, stock movements and inspection. An unpaid balance, wrong collector or wrong code blocks handover. Expect **Completed** only after full settlement and verified collection.
@@ -159,7 +176,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 - **UI — request:** choose a fully settled, completed synthetic sale. On its captured tender, **Request a test refund** → amount and reason → **Return item (optional)**, quantity, condition and **Stock disposition** → **Quarantine**. Confirm and **Submit for approval**. Check that no refund or stock movement posts while awaiting review.
 - **UI — decision:** another manager or admin chooses **Refund decision** (**Approve test refund** or **Reject request**), **Decision reason**, confirms the original tender and disposition, **Record decision**. The requester never sees the decision form, and the API rejects a self-approval (_An independent approver is required_).
 - **UI — verify quarantine:** for one approved unit, find **Return damaged** in **Inventory**. On hand and unavailable each rise by 1; available is unchanged. Match **Refunded** to the original tender and approved amount once. Paid stays at the original capture; no new balance is due. Rejection changes neither stock nor refunded amount.
-- **Eng — compare outcomes:** `counter.spec.ts` walks through **Quarantine** in the browser. The separate `tests/integration/commerce.test.ts` cases at `8f1caf3` compare all three dispositions: **Restock** adds 1 on hand and 1 available; **Discard** adds no units and no return movement. Check one reversal per approval even on replay. Do not sign off unobserved browser steps.
+- **Eng — compare outcomes:** `counter.spec.ts` covers **Quarantine** in the browser. The integrated `tests/integration/commerce.test.ts` scenario (`c7a5322`) compares all three: **Restock** adds 1 on hand and 1 available; **Discard** adds no units or movement. Check one reversal per approval even on replay. This is not browser sign-off for all three.
 - **Limits:** pending and approved requests count against captured funds and units sold. No outstanding balance; partial refunds require completed fulfilment. Return windows and live refund policy need finance approval.
 
 ### UAT-14 — Access, audit and data protection
@@ -201,7 +218,7 @@ On the customer record, **Record consent decision → Save decision** per channe
 
 1. Stop that activity. Do not start a new sale, initiate another payment while one is pending, change a status by hand or edit the database.
 2. Log a defect (below) with the reference (`HI-`, `RCT-`, job number) and the request ID if shown. Never record private codes, passwords, phone numbers or tokens.
-3. Read the order or job timeline before acting. A command that failed before posting may be submitted again once the cause is fixed; if it may have posted, ask the engineer to check by reference first.
+3. Check the order or job timeline. For an uncertain result use the [checkout](#missing-checkout-confirmation-retail-or-trade) or [register](#if-the-register-does-not-open-the-sale) steps above; otherwise ask the engineer to check before retrying.
 4. Payment declined or simulator rejected: check tracking and the hold deadline. Never record a manual success.
 5. Stock difference: trace actor, time, reason and source; correct only with a reasoned **Adjust stock** by `inventory.adjust`; never alter posted history.
 6. Engineer on duty: check health, worker and logs; if data integrity is in doubt, pause intake and follow [go / no-go and rollback](#go--no-go-and-rollback).
