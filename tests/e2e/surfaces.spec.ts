@@ -61,6 +61,7 @@ test("@smoke @a11y staff access requires a valid session and sales cannot manage
     page.getByRole("heading", { name: "Access restricted" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/);
   await page.goto(`${erp}/catalogue`);
   await expect(page).toHaveURL(/\/login/);
 });
