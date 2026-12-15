@@ -243,7 +243,7 @@ test("a two-line quote keeps its entries on error and reaches the customer with 
   await page.getByLabel("Price for line 2 (KES)").fill("15.05");
   await page.getByLabel("Agreed deposit (KES, optional)").fill("999");
   await page.getByRole("button", { name: "Issue quote", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "deposit cannot be more than the quote total",
   );
   await expect(page.getByLabel("Line description")).toHaveValue(
