@@ -18,6 +18,11 @@ import {
 } from "./api";
 import { saleChoices, type SaleSearch } from "./sale-choices";
 import { saleFailure } from "./sale-outcome";
+import {
+  sameSignIn,
+  saleSignInChanged,
+  tenderSignInChanged,
+} from "./sign-in-guard";
 import { tenderFailure } from "./tender-outcome";
 
 // Finds register options without navigating, so a basket in progress is kept. An empty term returns the
@@ -78,6 +83,7 @@ export async function makeSale(
   const u = await requirePerm("sales.create"),
     ids = f.getAll("variantId"),
     qty = f.getAll("quantity");
+  if (!sameSignIn(f, u)) return { error: saleSignInChanged };
   if (
     !f.has("confirm") ||
     !ids.length ||
@@ -144,13 +150,15 @@ export async function changeOrder(
   _: Result,
   f: FormData,
 ): Promise<Result> {
-  await requirePerm(
+  const u = await requirePerm(
     op === "tender"
       ? "sales.create"
       : op === "decision"
         ? "payments.refund"
         : "orders.manage",
   );
+  if (op === "tender" && !sameSignIn(f, u))
+    return { error: tenderSignInChanged };
   if (!f.has("confirm"))
     return { error: "Confirm the change before submitting." };
   const get = (k: string) => text(f, k, 240),

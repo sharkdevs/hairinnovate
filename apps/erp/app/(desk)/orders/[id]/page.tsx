@@ -4,6 +4,7 @@ import { Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm, seg } from "@/lib/api";
 import { changeOrder } from "@/lib/sale-actions";
+import { openedBy, SIGN_IN_FIELD } from "@/lib/sign-in-guard";
 import type { Detail } from "@/lib/orders";
 function Confirm({ text }: { text: string }) {
   return (
@@ -262,6 +263,11 @@ export default async function OrderPage({
                   key={`${o.payments.length}:${o.paid}`}
                   action={action("", "tender")}
                 >
+                  <input
+                    type="hidden"
+                    name={SIGN_IN_FIELD}
+                    value={openedBy(u)}
+                  />
                   <Field label="Additional cash tender">
                     <input
                       name="amount"

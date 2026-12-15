@@ -5,11 +5,13 @@
 // has a new key, so an amount that still fits the balance would be recorded again: unless the API
 // states that this attempt rolled back, staff must check before using another form.
 const reusedKey = "Conflicting idempotency key";
-// Conflicts the tender path raises inside its transaction, so nothing from this attempt was saved.
+// Conflicts the tender path states after `once` has checked this form's key, so this attempt saved
+// nothing and no earlier attempt from the form was recorded. A generic database conflict ("Conflicting
+// record or concurrent change") can end an attempt before or during that check, so it says nothing
+// about an earlier request and stays unconfirmed.
 const rolledBack = new Set([
   "Order is not awaiting a branch balance payment",
   "Refund review pending",
-  "Conflicting record or concurrent change",
 ]);
 
 export const tenderAlreadyRecorded =
@@ -17,7 +19,7 @@ export const tenderAlreadyRecorded =
 export const tenderUnconfirmed =
   "The register could not confirm this payment. Do not take more cash or record it on another form. Keep this form open and, in a separate tab, check this order's Payments and View receipt → Since issue. Only if the payment is not there, enter the same amount here, confirm and choose Record payment again: a payment already recorded from this form then opens instead of being added twice.";
 export const tenderNotRecorded =
-  "This payment was not recorded: the order cannot take it now, for example because it is already settled, a refund is under review or it changed at the same time. Reload the order and check its balance and Payments before recording cash.";
+  "This payment was not recorded: the order cannot take it now, for example because it is already settled or a refund is under review. Reload the order and check its balance and Payments before recording cash.";
 
 export function tenderFailure(status: number, reason?: string) {
   if (status === 409) {

@@ -15,12 +15,14 @@ test("a balance payment reads as not recorded only for a stated rollback; any ot
   for (const reason of [
     "Order is not awaiting a branch balance payment",
     "Refund review pending",
-    "Conflicting record or concurrent change",
   ])
     assert.equal(tenderFailure(409, reason), tenderNotRecorded);
   for (const reason of [
     undefined,
     "",
+    // A generic database conflict can end an attempt before its key is checked, so it does not say
+    // whether an earlier request from the same form posted.
+    "Conflicting record or concurrent change",
     "Conflict",
     "Conflicting idempotency key ",
     "order is not awaiting a branch balance payment",
