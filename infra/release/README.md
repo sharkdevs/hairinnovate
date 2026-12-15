@@ -47,6 +47,26 @@ shop rendering and SVG, staff login page, anonymous dashboard rejection and a
 worker reservation scan. Exit tears down only that smoke project. Never use the
 smoke overlay with real data. This is not a checkout, settlement or UAT test.
 
+**Rehearse application rollback.** CI builds the candidate and the verified
+same-repository revision `15ded4511c770e5be2dec2bb870ea5fde0fd0960` once
+each. To repeat with two already loaded images, run
+`bash infra/release/smoke.sh "$candidate_id" "$previous_id"`. The single-ID
+command above only checks that candidate. The paired run:
+
+1. Migrates with the previous image and inserts a synthetic organisation with
+   a fresh UUID. Starts and checks the previous applications.
+2. Stops only the applications, applies the candidate migrations on that same
+   database and checks the candidate applications.
+3. Restarts the previous applications **without migrating**. Each phase reports
+   the revision and image ID, checks all four running images, repeats the probes
+   and verifies the same database container and sentinel. The final applied
+   Prisma migration IDs and checksums must still match the candidate's.
+
+An incompatible release fails the check. Do not reset the database or silently
+advance the baseline. This rehearses the tested paths, not every workflow or a
+database restore. If both revisions have identical migrations, the rehearsal
+checks application switching, not compatibility with a new schema change.
+
 ## Authorized environment only
 
 1. Require green platform checks (including dependency audit and browser tests)
@@ -142,5 +162,17 @@ checked separately. The context patterns also matched all 178 app/package/schema
 inputs at `f8663a9`, including the added declarations. That was an inventory
 check, **not** a build of that revision. Docker Desktop returned HTTP 500s
 during image pulls; the constrained host did not run the full image, Next
-servers or browser journeys. Require the integrated Linux gate and platform
-checks. No staging or production verification is claimed.
+servers or browser journeys.
+
+**Integrated baseline `15ded45`:** the [Linux image run](https://github.com/sharkdevs/hairinnovate/actions/runs/49539912320)
+built one image, applied six migrations, passed the shop and ERP probes and
+observed the worker sweep. The [platform run](https://github.com/sharkdevs/hairinnovate/actions/runs/49539912243)
+passed all five builds and 24 browser cases; the production audit reported no
+known vulnerabilities. Neither run exercised two images.
+
+**Paired rehearsal:** on a fresh local PostgreSQL 16.16 cluster, two Prisma
+deploys of the baseline retained the sentinel and all six migration IDs and
+checksums. A simulated Docker CLI verified the switch order and rejection of
+a stale worker image, missing sentinel and changed history. The actual paired
+Linux run is **pending integration**. No staging or production verification is
+claimed.

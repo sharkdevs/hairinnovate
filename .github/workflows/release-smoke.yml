@@ -28,5 +28,14 @@ jobs:
           persist-credentials: false
       - name: Build the committed release once
         run: bash infra/release/build.sh "$RUNNER_TEMP/release.id"
-      - name: Check the same image on disposable PostgreSQL
-        run: bash infra/release/smoke.sh "$(cat "$RUNNER_TEMP/release.id")"
+      - name: Check out the verified previous release
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 15ded4511c770e5be2dec2bb870ea5fde0fd0960
+          path: previous
+          persist-credentials: false
+      - name: Build the previous release once
+        working-directory: previous
+        run: bash infra/release/build.sh "$RUNNER_TEMP/previous.id"
+      - name: Rehearse upgrade and application rollback on one disposable database
+        run: bash infra/release/smoke.sh "$(cat "$RUNNER_TEMP/release.id")" "$(cat "$RUNNER_TEMP/previous.id")"
