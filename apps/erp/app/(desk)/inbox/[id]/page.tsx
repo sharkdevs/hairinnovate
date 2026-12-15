@@ -12,7 +12,13 @@ type Thread = {
   customer: { id: string; name: string; phone: string };
   assignments: { id: string; userId: string; createdAt: string }[];
 };
-type Message = { id: string; text: string; kind: string; createdAt: string };
+type Message = {
+  id: string;
+  text: string;
+  kind: string;
+  actorId: string | null;
+  createdAt: string;
+};
 type Touchpoint = {
   id: string;
   source: string;
@@ -61,13 +67,24 @@ export default async function InboxRecord({
       </Heading>
       <div className="split">
         <section className="panel stack">
-          <h2>Internal notes</h2>
+          <h2>Enquiries and internal notes</h2>
           {!notes.total && <p>No notes recorded.</p>}
           {notes.items.map((m) => (
             <div className="callout" key={m.id}>
+              <strong>
+                {m.kind === "SIMULATED_WHATSAPP_INBOUND"
+                  ? "Simulated WhatsApp enquiry"
+                  : m.kind === "MANUAL_NOTE"
+                    ? "Internal note"
+                    : statusLabel(m.kind)}
+              </strong>
               <p>{m.text}</p>
               <small>
-                {m.kind !== "MANUAL_NOTE" && `${statusLabel(m.kind)} · `}
+                Recorded by{" "}
+                {(m.actorId &&
+                  staff.items.find((s) => s.id === m.actorId)?.name) ??
+                  "Unknown staff member"}
+                {" · "}
                 {localDate(m.createdAt)} (Nairobi)
               </small>
             </div>

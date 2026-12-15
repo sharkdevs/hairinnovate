@@ -29,8 +29,9 @@ export default async function Inbox({
         Record contact and attribution internally. Nothing here sends a message
         to a customer.
       </Heading>
-      <p>
+      <p className="actions">
         <Link href="/inbox/notices">Review offline notices</Link>
+        <SimulationLink />
       </p>
       <div className="split">
         <section className="panel stack">
@@ -98,4 +99,13 @@ export default async function Inbox({
       </div>
     </>
   );
+}
+
+async function SimulationLink() {
+  const { enabled } = await call<{ enabled: boolean }>(
+    "admin/whatsapp-simulations",
+  );
+  return enabled ? (
+    <Link href="/inbox/simulate">Simulate WhatsApp enquiry</Link>
+  ) : null;
 }
