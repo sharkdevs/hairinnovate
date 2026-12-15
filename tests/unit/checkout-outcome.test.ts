@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   alreadySubmitted,
   bagNotOpen,
+  checkBag,
   checkMessages,
   checkMiss,
   conflictOutcome,
@@ -12,6 +13,21 @@ import { readCheckout } from "../../apps/storefront/lib/bag-review";
 
 const line = { variantId: "a", sku: "SYN-A", quantity: 2 };
 const bag = (extra: object = {}) => ({ items: [line], ...extra });
+
+test("only the original submitted bag can open or continue an order check", () => {
+  const original = { id: "original", submitted: true };
+  assert.equal(checkBag("original", original), undefined);
+  for (const submitted of [true, false])
+    assert.equal(
+      checkBag("original", { id: "replacement", submitted }),
+      checkMessages.changed,
+    );
+  assert.equal(
+    checkBag("original", { ...original, submitted: false }),
+    checkMessages.changed,
+  );
+  assert.equal(checkBag("original", null), checkMessages.notOpen);
+});
 
 test("a rejected checkout says nothing was ordered only when the re-read bag has no order", () => {
   assert.equal(conflictOutcome(bag({ submitted: true })), alreadySubmitted);
@@ -74,7 +90,7 @@ test("checking an existing order never invites a new one and stops after a repea
   }
   assert.match(
     checkMessages.changed,
-    /wasn.t sent.*current bag wasn.t ordered/,
+    /wasn.t sent.*didn.t change your current bag/,
   );
   assert.deepEqual(
     [checkMiss(1).closed, checkMiss(2).closed, checkMiss(3).closed],
@@ -92,4 +108,11 @@ test("checking an existing order never invites a new one and stops after a repea
     readCheckout(blank, false).errors.confirm!,
     /Confirm the items, total/,
   );
+  const delivery = (key: string) =>
+    key === "method" ? "DELIVERY" : key === "deliveryReviewKey" ? "key" : null;
+  for (const trade of [false, true]) {
+    const { errors } = readCheckout(delivery, trade, true);
+    assert.match(errors.address!, /address you used/);
+    assert.doesNotMatch(errors.address!, /choose pickup/i);
+  }
 });

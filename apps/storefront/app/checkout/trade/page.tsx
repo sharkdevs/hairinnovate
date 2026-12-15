@@ -15,7 +15,7 @@ import { bagQuantityLimit, minimumCorrection, units } from "@/lib/bag-quantity";
 import { tradeCheckout, updateBag } from "@/lib/cart-actions";
 import { CheckoutForm } from "@/components/checkout-form";
 import { SelectionLine } from "@/components/selection-line";
-import { OrderCheck } from "@/components/submitted-bag";
+import { OrderCheck, Recovery } from "@/components/submitted-bag";
 
 function Correction({
   variantId,
@@ -114,41 +114,46 @@ export default async function Trade() {
     } catch (e) {
       if (!(e instanceof ShopError) || e.status >= 500) throw e;
     }
-  if (bag?.submitted)
-    return <OrderCheck bag={bag} action={tradeCheckout} trade />;
+  if (bag?.submitted) return <OrderCheck bag={bag} trade />;
   if (bag?.unavailableItems?.length) redirect("/cart");
   const short = bag ? stockIssues(bag) : [];
   const units = new Map(bag?.stock?.map((s) => [s.variantId, s.available]));
   const issues = bag?.tradeIssues ?? [];
+  const heading = (
+    <Heading eyebrow="Customer account / Wholesale" title="Trade checkout">
+      Review account-specific prices and minimums before placing a test order.
+    </Heading>
+  );
+  if (bag?.items.length && !issues.length && !short.length)
+    return (
+      <CheckoutForm
+        action={tradeCheckout}
+        review={bag.review}
+        currency={bag.currency}
+        subtotal={bag.subtotal}
+        trade
+        heading={heading}
+        recovery={<Recovery bag={bag} trade />}
+      >
+        <section className="panel stack">
+          <h2>Trade quote</h2>
+          {bag.items.map((i) => (
+            <SelectionLine key={i.variantId} line={i}>
+              {i.quantity} ×{" "}
+              <Money amount={i.unitPrice} currency={bag.currency} /> ·{" "}
+              <Money amount={i.lineTotal} currency={bag.currency} />
+            </SelectionLine>
+          ))}
+          <p>
+            Subtotal: <Money amount={bag.subtotal} currency={bag.currency} />
+          </p>
+        </section>
+      </CheckoutForm>
+    );
   return (
     <>
-      <Heading eyebrow="Customer account / Wholesale" title="Trade checkout">
-        Review account-specific prices and minimums before placing a test order.
-      </Heading>
-      {bag?.items.length && !issues.length && !short.length ? (
-        <div className="checkout-layout">
-          <section className="panel stack">
-            <h2>Trade quote</h2>
-            {bag.items.map((i) => (
-              <SelectionLine key={i.variantId} line={i}>
-                {i.quantity} ×{" "}
-                <Money amount={i.unitPrice} currency={bag.currency} /> ·{" "}
-                <Money amount={i.lineTotal} currency={bag.currency} />
-              </SelectionLine>
-            ))}
-            <p>
-              Subtotal: <Money amount={bag.subtotal} currency={bag.currency} />
-            </p>
-          </section>
-          <CheckoutForm
-            action={tradeCheckout}
-            review={bag.review}
-            currency={bag.currency}
-            subtotal={bag.subtotal}
-            trade
-          />
-        </div>
-      ) : bag && (bag.items.length || issues.length) ? (
+      {heading}
+      {bag && (bag.items.length || issues.length) ? (
         <div className="checkout-layout">
           <section className="panel stack">
             <h2>Trade quote not available</h2>

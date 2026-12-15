@@ -15,12 +15,21 @@ export const checkMessages = {
   notOpen:
     "This device no longer has the bag that was ordered, so nothing was sent. If the order opened in another tab, use Track your order; otherwise contact the team.",
   changed:
-    "The bag on this device has changed since this page loaded, so this check wasn’t sent and your current bag wasn’t ordered. It’s kept as it is. To find the earlier order, use Track your order or contact the team.",
+    "The bag on this device has changed since this page loaded. This check wasn’t sent and didn’t change your current bag. To find the earlier order, use Track your order or contact the team.",
   unchecked:
     "We couldn’t check the bag on this device just now, so nothing was sent. Try again in a moment, or use Track your order.",
   unknown:
     "We couldn’t confirm the result of this check. This bag can’t be ordered twice, so nothing new was placed. Try the check once more in a moment, or use Track your order.",
 };
+
+export function checkBag(
+  original: string,
+  current: { id: string; submitted?: boolean } | null,
+) {
+  if (!current) return checkMessages.notOpen;
+  if (current.id !== original || !current.submitted)
+    return checkMessages.changed;
+}
 
 /** A check that didn't match. After a second miss, stop offering checks: the exact review may no longer be recoverable. */
 export function checkMiss(misses: number) {

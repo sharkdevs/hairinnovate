@@ -63,6 +63,9 @@ export function CheckoutForm({
   subtotal,
   trade = false,
   check = false,
+  heading,
+  children,
+  recovery,
 }: {
   action: (state: CheckoutState, form: FormData) => Promise<CheckoutState>;
   review: CheckoutReview;
@@ -71,17 +74,19 @@ export function CheckoutForm({
   trade?: boolean;
   /** The bag already has an order: the same submission only retrieves it. */
   check?: boolean;
+  heading?: React.ReactNode;
+  children?: React.ReactNode;
+  recovery?: React.ReactNode;
 }) {
   const [state, dispatch] = useActionState(action, {});
   const summary = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (state.error) summary.current?.focus();
   }, [state]);
+  if (state.submitted) return recovery;
   const errors = state.errors ?? {},
     values = state.values,
-    listed = order.filter((k) => errors[k]),
-    // Placing (or checking again) can't help: only safe ways to find the existing order remain.
-    ended = state.closed || (state.submitted && !check);
+    listed = order.filter((k) => errors[k]);
   const alert = state.error && (
     <div
       role="alert"
@@ -112,31 +117,22 @@ export function CheckoutForm({
       )}
     </div>
   );
-  if (ended)
+  if (state.closed)
     return (
       <div className="panel form checkout-form">
         {alert}
         <div className="actions">
-          {!check && (
-            <a
-              className="button"
-              href={trade ? "/checkout/trade" : "/checkout"}
-            >
-              Check your order
-            </a>
-          )}
-          <a className={check ? "button" : undefined} href="/track">
+          <a className="button" href="/track">
             Track your order
           </a>
           <a href="/contact">Contact the team</a>
-          {check && <a href="/cart">Back to bag</a>}
+          <a href="/cart">Back to bag</a>
         </div>
       </div>
     );
-  return (
+  const form = (
     <form action={dispatch} className="panel form checkout-form" noValidate>
       {alert}
-      {check && <input type="hidden" name="check" value="1" />}
       {!trade && (
         <>
           <p className="eyebrow">Your details</p>
@@ -213,5 +209,15 @@ export function CheckoutForm({
         </a>
       )}
     </form>
+  );
+  if (check) return form;
+  return (
+    <>
+      {heading}
+      <div className="checkout-layout">
+        {children}
+        {form}
+      </div>
+    </>
   );
 }

@@ -202,7 +202,9 @@ test("a lost confirmation is retrieved once with the same details, and a changed
     ).toBeVisible();
     await noAxeViolations(other);
 
-    await panel(other).getByRole("link", { name: "Check your order" }).click();
+    await panel(other)
+      .getByRole("button", { name: "Check your order" })
+      .click();
     await expect(
       other.getByRole("heading", { name: "Check your order" }),
     ).toBeVisible();
@@ -249,6 +251,14 @@ test("a lost confirmation is retrieved once with the same details, and a changed
       other.getByRole("button", { name: "Update quantity" }),
     ).toHaveCount(0);
     await noAxeViolations(other);
+    await other.getByRole("button", { name: "Check a trade order" }).click();
+    await expect(alert).toContainText("Sign in to the same customer account");
+    await expect(
+      other.getByRole("button", { name: /Place test|Show my order/ }),
+    ).toHaveCount(0);
+    await expect(
+      other.getByText(/Trade quote|Items subtotal|Order total/),
+    ).toHaveCount(0);
     await addOne(other, f);
     await expect(submittedPanel(other)).toBeVisible();
     await expect(
@@ -256,7 +266,7 @@ test("a lost confirmation is retrieved once with the same details, and a changed
     ).toBeVisible();
 
     await other
-      .getByRole("link", { name: "Check with the same details" })
+      .getByRole("button", { name: "Check with the same details" })
       .click();
     await fill(other, name, phone);
     await other.getByRole("button", { name: "Show my order" }).click();
@@ -276,7 +286,7 @@ test("a lost confirmation is retrieved once with the same details, and a changed
     );
     await page.goto(`${shop}/cart`);
     await expect(
-      page.getByRole("heading", { name: "Your bag is empty" }),
+      page.getByText("Your bag is empty", { exact: true }),
     ).toBeVisible();
 
     const orders = await placedFor(f);
@@ -300,13 +310,26 @@ test("a changed catalogue ends in tracking guidance, and stale tabs never order 
   const f = await fixture();
   const staleCheck = await page.context().newPage();
   const staleBag = await page.context().newPage();
+  const staleConflict = await page.context().newPage();
   try {
     const phone = `07${randomInt(10000000, 99999999)}`,
       name = "Synthetic catalogue change";
     await addOne(page, f);
     await page.getByRole("link", { name: "Continue to checkout" }).click();
     await fill(page, name, phone);
+    await staleConflict.goto(`${shop}/checkout`);
+    await fill(staleConflict, "Synthetic changed details", phone);
     await loseConfirmation(f, () => placeUnconfirmed(page));
+    await staleConflict
+      .getByRole("button", { name: "Place test order" })
+      .click();
+    await expect(alertOf(staleConflict)).toContainText(
+      "An order was already created",
+    );
+    const check = panel(staleConflict).getByRole("button", {
+      name: "Check your order",
+    });
+    await expect(check).toBeVisible();
 
     // The disposable option's price changes after the order, so its exact review can't be rebuilt.
     await withDb((db) =>
@@ -327,6 +350,9 @@ test("a changed catalogue ends in tracking guidance, and stale tabs never order 
     await page.getByRole("button", { name: "Show my order" }).click();
     const alert = alertOf(page);
     await expect(alert).toContainText(/try once more/);
+    await page.getByRole("checkbox").uncheck();
+    await page.getByRole("button", { name: "Show my order" }).click();
+    await expect(alert).toContainText("Complete the highlighted details");
     await fill(page, name, phone);
     await page.getByRole("button", { name: "Show my order" }).click();
     await expect(alert).toContainText(/still don.t match.*can.t be shown here/);
@@ -349,11 +375,36 @@ test("a changed catalogue ends in tracking guidance, and stale tabs never order 
     await addOne(page, f);
     await expect(page.getByLabel(`Quantity for ${f.sku}`)).toHaveValue("1");
 
+    // Neither recovery entry may take the shopper to the replacement bag's checkout.
+    await check.click();
+    await staleBag
+      .getByRole("button", { name: "Check with the same details" })
+      .click();
+    for (const tab of [staleConflict, staleBag]) {
+      const main = tab.getByRole("main");
+      await expect(alertOf(tab)).toContainText(
+        /bag on this device has changed/,
+      );
+      await expect(
+        main.getByRole("button", { name: /Place test|Show my order/ }),
+      ).toHaveCount(0);
+      await expect(
+        main.getByText(/Order total|Items subtotal|Subtotal:/),
+      ).toHaveCount(0);
+      await expect(main.getByLabel("Full name")).toHaveCount(0);
+      await expect(
+        main.getByRole("link", { name: "Track your order" }),
+      ).toBeVisible();
+      await expect(
+        main.getByRole("link", { name: "Contact the team" }),
+      ).toBeVisible();
+    }
+
     // A check left open from the earlier bag never reaches the new, open bag.
     await fill(staleCheck, name, phone);
     await staleCheck.getByRole("button", { name: "Show my order" }).click();
     await expect(alertOf(staleCheck)).toContainText(
-      /changed since this page loaded.*current bag wasn.t ordered/,
+      /changed since this page loaded.*didn.t change your current bag/,
     );
     await expect(
       staleCheck.getByRole("button", { name: "Show my order" }),
@@ -378,6 +429,7 @@ test("a changed catalogue ends in tracking guidance, and stale tabs never order 
       [1, true],
     ]);
   } finally {
+    await staleConflict.close();
     await staleCheck.close();
     await staleBag.close();
     await retire(f);

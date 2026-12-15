@@ -94,11 +94,17 @@ export function readCheckout(
   }
   const method = field(read, "method");
   if (method !== "PICKUP" && method !== "DELIVERY")
-    errors.method = "Choose pickup or delivery.";
+    errors.method = check
+      ? "Choose the pickup or delivery option you used."
+      : "Choose pickup or delivery.";
   else if (method === "DELIVERY" && !field(read, "deliveryReviewKey"))
-    errors.method = "Delivery isn’t offered for this order. Choose pickup.";
+    errors.method = check
+      ? "Delivery can’t be checked here. Use Track your order or contact the team."
+      : "Delivery isn’t offered for this order. Choose pickup.";
   else if (method === "DELIVERY" && !values.address)
-    errors.address = "Enter a delivery address, or choose pickup.";
+    errors.address = check
+      ? "Enter the delivery address you used for this order."
+      : "Enter a delivery address, or choose pickup.";
   else if (method === "DELIVERY" && values.address.length > 360)
     errors.address = "Shorten the delivery address to 360 characters or fewer.";
   if (!read("confirm"))

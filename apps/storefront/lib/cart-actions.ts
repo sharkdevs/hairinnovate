@@ -13,10 +13,12 @@ import {
   text,
   type Cart,
   type Order,
+  type ReviewedCart,
 } from "./api";
 import { readCheckout, type CheckoutState } from "./bag-review";
 import {
   bagNotOpen,
+  checkBag,
   checkMessages,
   checkMiss,
   conflictOutcome,
@@ -67,9 +69,10 @@ export async function addToCart(_: Result, form: FormData): Promise<Result> {
   }
   redirect("/cart");
 }
-/** Forgets this device's bag only once it has an order. A different, still-open bag is kept. */
-export async function startNewBag(_: Result): Promise<Result> {
+/** Only dismiss the original submitted bag, not a replacement from another tab. */
+export async function startNewBag(original: string): Promise<Result> {
   const c = await capability("bag");
+  if (c && c.id !== original) redirect("/cart");
   let open = false;
   if (c) {
     try {
@@ -125,47 +128,82 @@ export async function tradeCheckout(
 ): Promise<CheckoutState> {
   return checkout(true, form, state);
 }
+
+async function checkoutSession(trade: boolean, check?: { original: string }) {
+  const bag = await capability("bag");
+  if (!bag) return { error: check ? checkMessages.notOpen : bagNotOpen };
+  if (check && bag.id !== check.original)
+    return { error: checkMessages.changed };
+  const buyer = trade ? await capability("buyer") : null;
+  if (trade && !buyer)
+    return {
+      error: check
+        ? "Sign in to the same customer account to check this trade order."
+        : "Sign in to your customer account again to place a trade order.",
+    };
+  return {
+    id: bag.id,
+    headers: {
+      "X-Cart-Token": bag.token,
+      ...(buyer ? { Authorization: `Bearer ${buyer.token}` } : {}),
+    },
+  };
+}
+
+async function submittedBag(original: string, trade: boolean) {
+  const bag = await checkoutSession(trade, { original });
+  if (!bag.headers) return { error: bag.error };
+  const current = await reread(trade, bag.id, bag.headers);
+  if (typeof current === "number")
+    return {
+      error: current === 404 ? checkMessages.notOpen : checkMessages.unchecked,
+    };
+  const error = checkBag(original, current);
+  if (error) return { error };
+  return { ...bag, current };
+}
+
+export async function openCheck(
+  original: string,
+  trade: boolean,
+): Promise<
+  | { error: string }
+  | (Pick<ReviewedCart, "review" | "currency" | "subtotal"> & {
+      trade: boolean;
+    })
+> {
+  const result = await submittedBag(original, trade);
+  if (!("current" in result)) return { error: result.error };
+  const { review, currency, subtotal } = result.current;
+  return { review, currency, subtotal, trade };
+}
+
+export async function checkOrder(
+  original: string,
+  trade: boolean,
+  state: CheckoutState,
+  form: FormData,
+): Promise<CheckoutState> {
+  const next = await checkout(trade, form, state, { original });
+  return { misses: state.misses, ...next };
+}
+
 async function checkout(
   trade: boolean,
   form: FormData,
   previous: CheckoutState,
+  check?: { original: string },
 ): Promise<CheckoutState> {
-  // A check only retrieves the order already made from this bag; it must never order anything.
-  const check = form.get("check") === "1";
   const { values, errors, reviewKey } = readCheckout(
     (k) => form.get(k),
     trade,
-    check,
+    !!check,
   );
-  const bag = await capability("bag"),
-    buyer = trade ? await capability("buyer") : null;
-  if (!bag || (trade && !buyer))
-    return {
-      values,
-      ...(trade && bag
-        ? {
-            error: check
-              ? "Sign in to your customer account again to check this trade order."
-              : "Sign in to your customer account again to place a trade order.",
-          }
-        : check
-          ? { error: checkMessages.notOpen, closed: true }
-          : { error: bagNotOpen }),
-    };
-  const headers = {
-    "X-Cart-Token": bag.token,
-    ...(buyer ? { Authorization: `Bearer ${buyer.token}` } : {}),
-  };
-  if (check) {
-    // This device's bag may have changed since the page loaded (e.g. a new bag from another tab).
-    const current = await reread(trade, bag.id, headers);
-    if (current === 404)
-      return { values, error: checkMessages.notOpen, closed: true };
-    if (typeof current === "number")
-      return { values, error: checkMessages.unchecked };
-    if (!current.submitted)
-      return { values, error: checkMessages.changed, closed: true };
-  }
+  const bag = check
+    ? await submittedBag(check.original, trade)
+    : await checkoutSession(trade);
+  if ("error" in bag) return { values, error: bag.error, closed: !!check };
+  const { headers } = bag;
   if (Object.keys(errors).length)
     return {
       values,
@@ -227,9 +265,9 @@ async function reread(
   trade: boolean,
   id: string,
   headers: Record<string, string>,
-): Promise<Cart | number> {
+): Promise<ReviewedCart | number> {
   try {
-    return await api<Cart>(
+    return await api<ReviewedCart>(
       `carts/${segment(id)}${trade ? "/trade" : ""}`,
       "GET",
       undefined,

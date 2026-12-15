@@ -93,15 +93,22 @@ export function FulfilmentFields({
               </small>
             </span>
           </label>
-        ) : (
+        ) : estimates ? (
           <p className="muted">Delivery isn’t offered for this test order.</p>
+        ) : (
+          <p className="muted">
+            Used delivery? It can’t be checked here. Use Track your order or
+            contact the team.
+          </p>
         )}
       </fieldset>
       {delivery && (
         <div className="field">
           <label htmlFor="checkout-address">Delivery address</label>
           <p id="checkout-address-hint" className="field-hint">
-            Building, street, area and town. Use a fictional address.
+            {estimates
+              ? "Building, street, area and town. Use a fictional address."
+              : "Use the same fictional address as before."}
           </p>
           {errors.address && (
             <p id="checkout-address-error" className="field-error">
