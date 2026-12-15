@@ -19,7 +19,7 @@ x-health: &health
 
 x-web: &web
   <<: *app
-  environment:
+  environment: &web-env
     API_BASE_URL: http://api:4100/api/v1
   networks: [edge, services]
   depends_on:
@@ -88,6 +88,10 @@ services:
 
   erp:
     <<: *web
+    environment:
+      <<: *web-env
+      APP_ENV: ${RELEASE_ENV:?Set staging or production}
+      STOREFRONT_URL: ${STOREFRONT_URL:-}
     ports: ["127.0.0.1:3101:3101"]
     tmpfs: [/tmp, /app/apps/erp/.next/cache]
     command:

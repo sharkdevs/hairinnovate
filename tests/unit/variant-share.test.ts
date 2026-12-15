@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { optionHref } from "@hair/shared";
 import { withRevision } from "@hair/shared/option-revision";
+import { storefrontOrigin } from "../../packages/config";
 import { catalogueCard } from "../../apps/storefront/lib/catalogue-selection";
 import {
   initialChoice,
@@ -24,6 +25,44 @@ const second = {
   revision: "b",
   attributes: { Texture: "Curly", Length: "18 in" },
 };
+test("the desk only accepts an explicit public HTTPS shop origin in release environments", () => {
+  const shop = "https://shop.example.test";
+  assert.equal(storefrontOrigin("production", `${shop}/`), shop);
+  assert.equal(storefrontOrigin("staging", `${shop}:8443`), `${shop}:8443`);
+  for (const value of [
+    undefined,
+    "not a URL",
+    "http://shop.example.test",
+    "https://localhost:3100",
+    "https://127.0.0.1",
+    "https://[::1]",
+    "https://shop.localhost",
+    "https://user:pass@shop.example.test",
+    "https://shop.example.test:65536",
+    `${shop}/shop`,
+    `${shop}/..`,
+    `${shop}?ref=private`,
+    `${shop}#`,
+    `${shop}\\other`,
+  ])
+    assert.equal(storefrontOrigin("production", value), null);
+  assert.equal(storefrontOrigin(undefined, shop), null);
+});
+test("local and test product links require a configured loopback shop", () => {
+  for (const env of ["local", "test"]) {
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+      const shop = `http://${host}:3100`;
+      assert.equal(storefrontOrigin(env, shop), shop);
+    }
+    for (const value of [
+      undefined,
+      "http://localhost.example.test:3100",
+      "http://127.0.0.1:3100?order=private",
+      "https://shop.example.test",
+    ])
+      assert.equal(storefrontOrigin(env, value), null);
+  }
+});
 test("exact links remain compatible across surfaces, stock changes and attribute ordering", () => {
   const option = withRevision("Studio piece", {
     ...second,

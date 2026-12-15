@@ -11,6 +11,7 @@
   "globalPassThroughEnv": [
     "DATABASE_URL",
     "API_BASE_URL",
+    "STOREFRONT_URL",
     "SEED_PASSWORD",
     "PAYMENT_*",
     "STORE_*",

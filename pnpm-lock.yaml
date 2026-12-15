@@ -109,6 +109,9 @@ importers:
 
   apps/erp:
     dependencies:
+      '@hair/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@hair/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

@@ -112,6 +112,9 @@ checks application switching, not compatibility with a new schema change.
    secrets. Verify the target independently before migrating.
 4. Terminate HTTPS at an approved host proxy; point separate storefront and
    access-restricted ERP origins at `127.0.0.1:3100` and `127.0.0.1:3101`.
+   For manual inbox links, export `STOREFRONT_URL` as this environment's
+   approved public HTTPS shop origin only, without credentials, path, query
+   or fragment. Missing or invalid configuration disables copying, not the inbox.
    Preserve the correct host and scheme. Both Next servers reach the private
    API via [server-side runtime configuration](https://nextjs.org/docs/app/guides/self-hosting#environment-variables);
    do not expose the API, Swagger or database publicly.

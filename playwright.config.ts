@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { assertTestEnvironment } from "./scripts/test-environment";
 if (existsSync(".env.test")) process.loadEnvFile(".env.test");
 assertTestEnvironment(process.env);
+const shopOrigin = "http://127.0.0.1:3100";
+process.env.STOREFRONT_URL = shopOrigin;
 // Synthetic fee for the disposable browser API only; never a merchant rate or a pilot default.
 const browserDeliveryFee = "250.00";
 if (
@@ -28,7 +30,7 @@ export default defineConfig({
     ["./scripts/browser-summary.ts"],
   ],
   use: {
-    baseURL: "http://127.0.0.1:3100",
+    baseURL: shopOrigin,
     actionTimeout: 20000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -50,7 +52,7 @@ export default defineConfig({
       command:
         "node ../../node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100",
       cwd: "apps/storefront",
-      url: "http://127.0.0.1:3100",
+      url: shopOrigin,
       timeout: startupTimeout,
     },
     {

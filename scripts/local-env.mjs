@@ -12,6 +12,7 @@ await writeFile(
     `DATABASE_URL=postgresql://hair:${password}@127.0.0.1:${testing ? 55433 : 55432}/${testing ? "hair_test" : "hair_local"}`,
     `SEED_PASSWORD=${secret()}`,
     "API_BASE_URL=http://127.0.0.1:4100/api/v1",
+    "STOREFRONT_URL=http://127.0.0.1:3100",
     `COMMERCE_TEST_CALLBACK_SECRET=${secret()}`,
     "NEXT_TELEMETRY_DISABLED=1",
     "",

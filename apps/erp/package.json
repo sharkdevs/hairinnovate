@@ -9,6 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@hair/config": "workspace:*",
     "@hair/contracts": "workspace:*",
     "@hair/shared": "workspace:*",
     "@hair/ui": "workspace:*",
