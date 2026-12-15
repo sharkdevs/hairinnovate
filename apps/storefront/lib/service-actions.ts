@@ -1,4 +1,5 @@
 "use server";
+import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import {
@@ -8,47 +9,86 @@ import {
   problem,
   saveCapability,
   segment,
+  ShopError,
   text,
 } from "./api";
+import {
+  isRequestKey,
+  readServiceRequest,
+  serviceSummary,
+  type OfferedServices,
+  type ServiceRequestState,
+} from "./service-request";
 
 export async function requestService(
-  key: string,
-  _: Result,
+  previous: ServiceRequestState,
   f: FormData,
-): Promise<Result> {
-  const name = text(f, "name", 120),
-    phone = text(f, "phone", 35),
-    serviceTypeId = text(f, "type", 100),
-    branchId = text(f, "branch", 100),
-    description = text(f, "description", 1500);
-  if (!name || !phone || !serviceTypeId || !branchId || !description)
+): Promise<ServiceRequestState> {
+  return { ...(await submitRequest(f)), attempt: (previous.attempt ?? 0) + 1 };
+}
+async function submitRequest(f: FormData): Promise<ServiceRequestState> {
+  const read = (key: string) => f.get(key);
+  let offered: OfferedServices;
+  try {
+    offered = await api<OfferedServices>("service-types");
+  } catch {
     return {
-      error: "Complete the service, branch, description and contact details.",
+      values: readServiceRequest(read).values,
+      error:
+        "We couldn’t reach the service desk. Your details are still here; nothing has been sent yet. Please try again.",
     };
-  const specification = Object.fromEntries(
-    ["style", "hairType", "length", "texture", "color", "cap", "lace"]
-      .map((k) => [k, text(f, k, 120)])
-      .filter(([, v]) => v),
-  );
+  }
+  const { values, errors, body } = readServiceRequest(read, offered);
+  if (!body) return { values, errors, error: serviceSummary };
+  // One key per request: corrections and retries reuse it, so a resend cannot duplicate.
+  const key = f.get("requestKey");
+  if (!isRequestKey(key))
+    return {
+      values,
+      error:
+        "This form has expired and nothing has been sent. Refresh the page to start again.",
+    };
   try {
     const r = await api<{ reference: string }>(
       "service-requests",
       "POST",
+      body,
       {
-        name,
-        phone,
-        serviceTypeId,
-        branchId,
-        description,
-        ...(Object.keys(specification).length ? { specification } : {}),
+        "Idempotency-Key": key,
       },
-      { "Idempotency-Key": key },
     );
-    return {
-      message: `Request received. Save your reference: ${r.reference}.`,
-    };
+    return { reference: r.reference, nextKey: randomUUID() };
   } catch (e) {
-    return { error: problem(e) };
+    const status = e instanceof ShopError ? e.status : 503;
+    if (status === 409)
+      return {
+        values,
+        conflict: true,
+        nextKey: randomUUID(),
+        error:
+          "An earlier attempt from this form may already have reached the service desk with different details. Check with the branch, or send these details as a new request.",
+      };
+    if (status === 404)
+      return {
+        values,
+        errors: {
+          type: "Choose a service and branch that are offered right now.",
+        },
+        error: serviceSummary,
+      };
+    if (status === 400 || status === 422)
+      return {
+        values,
+        error:
+          "The service desk didn’t accept these details. Check them and send again; nothing has been sent yet.",
+      };
+    if (status >= 500)
+      return {
+        values,
+        error:
+          "We couldn’t confirm that your request arrived. Your details are still here: send them again unchanged and it won’t create a duplicate.",
+      };
+    return { values, error: problem(e) };
   }
 }
 export async function lookupJob(_: Result, f: FormData): Promise<Result> {

@@ -1,0 +1,360 @@
+"use client";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Submit } from "@hair/ui/forms";
+import {
+  customKinds,
+  preferenceFields,
+  serviceFieldOrder,
+  type ServiceErrors,
+  type ServiceField,
+  type ServiceRequestState,
+  type ServiceValues,
+} from "@/lib/service-request";
+
+type Action = (
+  state: ServiceRequestState,
+  form: FormData,
+) => Promise<ServiceRequestState>;
+type Offer = { id: string; name: string; kind: string };
+
+const fieldId = (k: ServiceField) =>
+  `service-${k === "preferences" ? "style" : k}`;
+
+function describe(k: ServiceField, errors: ServiceErrors, hint?: boolean) {
+  const ids = [
+    hint && `service-${k}-hint`,
+    errors[k] && `service-${k}-error`,
+  ].filter(Boolean);
+  return {
+    id: fieldId(k),
+    "aria-invalid": errors[k] ? true : undefined,
+    "aria-describedby": ids.length ? ids.join(" ") : undefined,
+  } as const;
+}
+
+function Labelled({
+  k,
+  label,
+  errors,
+  hint,
+  children,
+}: {
+  k: ServiceField;
+  label: string;
+  errors: ServiceErrors;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="field">
+      <label htmlFor={fieldId(k)}>{label}</label>
+      {hint && (
+        <p id={`service-${k}-hint`} className="field-hint">
+          {hint}
+        </p>
+      )}
+      {errors[k] && (
+        <p id={`service-${k}-error`} className="field-error">
+          {errors[k]}
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function RequestForm({
+  action,
+  requestKey,
+  types,
+  branches,
+  initial,
+  focusFirst,
+  onNew,
+}: {
+  action: Action;
+  requestKey: string;
+  types: Offer[];
+  branches: { id: string; name: string }[];
+  initial?: ServiceValues;
+  focusFirst: boolean;
+  onNew: (
+    key: string,
+    outcome: { reference?: string; values?: ServiceValues },
+  ) => void;
+}) {
+  const [state, dispatch] = useActionState(action, {});
+  const errors = state.errors ?? {},
+    values = state.values ?? initial ?? {};
+  const custom = (id?: string) =>
+    customKinds.includes(types.find((t) => t.id === id)?.kind ?? "");
+  const [specOpen, setSpecOpen] = useState(
+    () =>
+      custom(values.type) || preferenceFields.some(([k]) => values[k]?.trim()),
+  );
+  const summary = useRef<HTMLDivElement>(null),
+    done = useRef<HTMLDivElement>(null),
+    first = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (focusFirst) first.current?.focus();
+  }, [focusFirst]);
+  useEffect(() => {
+    if (state.reference) done.current?.focus();
+    else if (state.error) {
+      const e = state.errors ?? {},
+        v = state.values ?? {};
+      if (e.preferences || preferenceFields.some(([k]) => e[k] || v[k]?.trim()))
+        setSpecOpen(true);
+      summary.current?.focus();
+    }
+  }, [state]);
+
+  if (state.reference)
+    return (
+      <div className="stack">
+        <div role="status" className="notice" tabIndex={-1} ref={done}>
+          <p>
+            Request received. Save your reference:{" "}
+            <strong>{state.reference}</strong>.
+          </p>
+          <p>
+            Keep this reference to hand when you contact or visit the branch
+            about this request.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="button secondary"
+          onClick={() => onNew(state.nextKey!, { reference: state.reference })}
+        >
+          Start a new request
+        </button>
+      </div>
+    );
+
+  const listed = serviceFieldOrder.filter((k) => errors[k]);
+  return (
+    <form
+      key={state.attempt ?? 0}
+      action={dispatch}
+      className="form"
+      noValidate
+    >
+      <input type="hidden" name="requestKey" value={requestKey} />
+      {state.error && (
+        <div
+          role="alert"
+          className="notice error error-summary"
+          tabIndex={-1}
+          ref={summary}
+        >
+          <p>{state.error}</p>
+          {listed.length > 0 && (
+            <ul>
+              {listed.map((k) => (
+                <li key={k}>
+                  <a
+                    href={`#${fieldId(k)}`}
+                    onClick={(e) => {
+                      const target = document.getElementById(fieldId(k));
+                      if (!target) return;
+                      e.preventDefault();
+                      const details = target.closest("details");
+                      if (details && !details.open) {
+                        details.open = true;
+                        setSpecOpen(true);
+                      }
+                      target.focus();
+                      target.scrollIntoView({ block: "center" });
+                    }}
+                  >
+                    {errors[k]}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {state.conflict && state.nextKey && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => onNew(state.nextKey!, { values })}
+            >
+              Send these details as a new request
+            </button>
+          )}
+        </div>
+      )}
+      <div className="two">
+        <Labelled k="type" label="Service" errors={errors}>
+          <select
+            ref={first}
+            name="type"
+            required
+            defaultValue={values.type ?? ""}
+            onChange={(e) => {
+              if (custom(e.target.value)) setSpecOpen(true);
+            }}
+            {...describe("type", errors)}
+          >
+            <option value="" disabled>
+              Choose a service
+            </option>
+            {types.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.name}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+        <Labelled k="branch" label="Branch" errors={errors}>
+          <select
+            name="branch"
+            required
+            defaultValue={values.branch || undefined}
+            {...describe("branch", errors)}
+          >
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+      </div>
+      <Labelled
+        k="description"
+        label="What do you have in mind?"
+        errors={errors}
+      >
+        <textarea
+          name="description"
+          maxLength={1500}
+          required
+          defaultValue={values.description}
+          {...describe("description", errors)}
+        />
+      </Labelled>
+      <details
+        open={specOpen}
+        onToggle={(e) => setSpecOpen(e.currentTarget.open)}
+      >
+        <summary>Custom wig specification</summary>
+        <p id="service-preferences-hint" className="muted">
+          For a custom request, describe at least one preference.
+        </p>
+        {errors.preferences && (
+          <p id="service-preferences-error" className="field-error">
+            {errors.preferences}
+          </p>
+        )}
+        <div className="two">
+          {preferenceFields.map(([key, label, max]) => {
+            const own = describe(key, errors);
+            const shared = [
+              "service-preferences-hint",
+              errors.preferences && "service-preferences-error",
+            ].filter(Boolean);
+            return (
+              <Labelled key={key} k={key} label={label} errors={errors}>
+                <input
+                  name={key}
+                  maxLength={max}
+                  defaultValue={values[key]}
+                  {...own}
+                  aria-invalid={
+                    own["aria-invalid"] ??
+                    (errors.preferences ? true : undefined)
+                  }
+                  aria-describedby={[own["aria-describedby"], ...shared]
+                    .filter(Boolean)
+                    .join(" ")}
+                />
+              </Labelled>
+            );
+          })}
+        </div>
+      </details>
+      <div className="two">
+        <Labelled k="name" label="Full name" errors={errors}>
+          <input
+            name="name"
+            autoComplete="name"
+            maxLength={120}
+            required
+            defaultValue={values.name}
+            {...describe("name", errors)}
+          />
+        </Labelled>
+        <Labelled
+          k="phone"
+          label="Phone number"
+          errors={errors}
+          hint="Kenyan mobile, for example 0712 345 678 or +254 712 345 678."
+        >
+          <input
+            type="tel"
+            name="phone"
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={35}
+            required
+            defaultValue={values.phone}
+            {...describe("phone", errors, true)}
+          />
+        </Labelled>
+      </div>
+      <Submit>Submit service request</Submit>
+    </form>
+  );
+}
+
+export function ServiceRequestForm({
+  action,
+  initialKey,
+  types,
+  branches,
+}: {
+  action: Action;
+  initialKey: string;
+  types: Offer[];
+  branches: { id: string; name: string }[];
+}) {
+  const [current, setCurrent] = useState<{
+    key: string;
+    initial?: ServiceValues;
+    started?: boolean;
+  }>({ key: initialKey });
+  const [references, setReferences] = useState<string[]>([]);
+  return (
+    <>
+      {references.length > 0 && (
+        <p className="muted">
+          {references.length === 1
+            ? "Request sent from this page: "
+            : "Requests sent from this page: "}
+          <strong>{references.join(", ")}</strong>
+        </p>
+      )}
+      <RequestForm
+        key={current.key}
+        action={action}
+        requestKey={current.key}
+        types={types}
+        branches={branches}
+        initial={current.initial}
+        focusFirst={!!current.started}
+        onNew={(key, { reference, values }) => {
+          if (reference) setReferences((r) => [...r, reference]);
+          setCurrent({ key, initial: values, started: true });
+        }}
+      />
+    </>
+  );
+}
