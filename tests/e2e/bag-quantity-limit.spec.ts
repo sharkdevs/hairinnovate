@@ -165,6 +165,19 @@ async function addToBag(page: Page, line: Line, quantity: number) {
   await page.getByLabel("Quantity to add").fill(String(quantity));
   await page.getByRole("button", { name: "Add to bag" }).click();
 }
+
+async function signInBuyer(page: Page, f: Fixture) {
+  const buyer = await approvedBuyer(f);
+  await page.goto(`${shop}/account`);
+  await page.getByLabel("Phone number").fill(buyer.phone);
+  await page.getByLabel("Password", { exact: true }).fill(buyer.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Your account" }),
+  ).toBeVisible();
+  return buyer;
+}
+
 // The typed value proves nothing: wait for the bag update, then its stored quantity and recalculated line total.
 async function setQuantity(
   page: Page,
@@ -261,14 +274,7 @@ test("an approved trade minimum of 1,000 offers its correction, and one above th
   const f = await bulkStock();
   const [atLimit, aboveLimit] = f.lines;
   try {
-    const buyer = await approvedBuyer(f);
-    await page.goto(`${shop}/account`);
-    await page.getByLabel("Phone number").fill(buyer.phone);
-    await page.getByLabel("Password", { exact: true }).fill(buyer.password);
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Your account" }),
-    ).toBeVisible();
+    const buyer = await signInBuyer(page, f);
     await addToBag(page, atLimit, 1);
     await expect(page.getByLabel(`Quantity for ${atLimit.sku}`)).toHaveValue(
       "1",
@@ -352,6 +358,148 @@ test("an approved trade minimum of 1,000 offers its correction, and one above th
       [aboveLimit.variantId, "20.00", 1500],
     ]);
   } finally {
+    await retire(f);
+  }
+});
+
+test("old tabs cannot change a replacement bag or pay or close a different order", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const f = await bulkStock();
+  const [first, second] = f.lines;
+  const oldBag = await page.context().newPage();
+  const oldTrade = await page.context().newPage();
+  const current = await page.context().newPage();
+  try {
+    const buyer = await signInBuyer(page, f);
+    const place = async (tab: Page) => {
+      await tab.getByRole("link", { name: "Continue to checkout" }).click();
+      await tab.getByLabel("Full name").fill("Synthetic multi-tab buyer");
+      await tab.getByLabel("Phone number").fill(buyer.phone);
+      await tab.getByRole("checkbox").check();
+      await tab.getByRole("button", { name: "Place test order" }).click();
+      return tab.getByRole("heading", { name: /^HI-/ }).innerText();
+    };
+    await addToBag(page, first, 1);
+    await expect(page.getByLabel(`Quantity for ${first.sku}`)).toHaveValue("1");
+    await addToBag(page, second, 1);
+    await expect(page.getByLabel(`Quantity for ${second.sku}`)).toHaveValue(
+      "1",
+    );
+    await oldBag.goto(`${shop}/cart`);
+    await oldTrade.goto(`${shop}/checkout/trade`);
+    const correct = oldTrade.getByRole("button", {
+      name: `Change to 1000 for ${first.sku}`,
+    });
+    const remove = oldTrade.getByRole("button", {
+      name: `Remove ${second.sku}`,
+      exact: true,
+    });
+    await expect(correct).toBeVisible();
+    await expect(remove).toBeVisible();
+    const orderA = await place(page);
+    await addToBag(current, first, 2);
+    await expect(current.getByLabel(`Quantity for ${first.sku}`)).toHaveValue(
+      "2",
+    );
+    await addToBag(current, second, 3);
+    await expect(current.getByLabel(`Quantity for ${second.sku}`)).toHaveValue(
+      "3",
+    );
+    const openLines = () =>
+      withDb((db) =>
+        db.cartItem.findMany({
+          where: {
+            variantId: { in: [first.variantId, second.variantId] },
+            cart: { order: null },
+          },
+          select: { cartId: true, variantId: true, quantity: true },
+          orderBy: { quantity: "asc" },
+        }),
+      );
+    const original = await openLines();
+    expect(original).toMatchObject([
+      { variantId: first.variantId, quantity: 2 },
+      { variantId: second.variantId, quantity: 3 },
+    ]);
+    const stale = /bag is no longer open.*edit wasn.t applied.*refresh/i;
+    const line = oldBag
+      .locator("article")
+      .filter({ has: oldBag.getByLabel(`Quantity for ${first.sku}`) });
+    await line.getByRole("spinbutton").fill("5");
+    await line.getByRole("button", { name: "Update quantity" }).click();
+    await expect(line.getByRole("alert")).toContainText(stale);
+    expect(await openLines()).toEqual(original);
+    for (const button of [correct, remove]) {
+      await button.click();
+      await expect(
+        oldTrade.locator("form").filter({ has: button }).getByRole("alert"),
+      ).toContainText(stale);
+      expect(await openLines()).toEqual(original);
+    }
+    await expect(oldTrade.getByText(/nothing has been ordered/i)).toHaveCount(
+      0,
+    );
+
+    // An edit in the new bag still works and checkout opens a different order.
+    await current.getByLabel(`Quantity for ${second.sku}`).fill("0");
+    await current
+      .locator("article")
+      .filter({ has: current.getByLabel(`Quantity for ${second.sku}`) })
+      .getByRole("button", { name: "Update quantity" })
+      .click();
+    await expect(current.getByLabel(`Quantity for ${second.sku}`)).toHaveCount(
+      0,
+    );
+    expect(await openLines()).toEqual([original[0]]);
+    const orderB = await place(current);
+    expect(orderB).not.toBe(orderA);
+
+    const payment = (orderNumber: string) =>
+      withDb((db) =>
+        db.order.findUniqueOrThrow({
+          where: { orderNumber },
+          select: {
+            paymentStatus: true,
+            paid: true,
+            payments: { select: { attempts: { select: { status: true } } } },
+          },
+        }),
+      ).then(({ paid, ...order }) => ({ ...order, paid: paid.toFixed(2) }));
+    const untouched = { paymentStatus: "UNPAID", paid: "0.00", payments: [] };
+    const initiate = "Initiate test payment";
+    const close = "Close order on this device";
+    await page.getByRole("button", { name: initiate }).click();
+    const alerts = page.getByRole("main").getByRole("alert");
+    await expect(alerts).toContainText(
+      /order is no longer open.*no test payment was started.*refresh status/i,
+    );
+    await expect(page.getByRole("button", { name: initiate })).toHaveCount(0);
+    await page.getByRole("button", { name: close }).click();
+    await expect(
+      alerts.filter({ hasText: /no order was closed/i }),
+    ).toContainText(/refresh status/i);
+    expect(await payment(orderA)).toEqual(untouched);
+    expect(await payment(orderB)).toEqual(untouched);
+    await current.reload();
+    await expect(current.getByRole("heading", { name: orderB })).toBeVisible();
+    await current.getByRole("button", { name: initiate }).click();
+    await expect(current.getByRole("status")).toContainText(
+      "Test payment initiated",
+    );
+    expect(await payment(orderB)).toEqual({
+      paymentStatus: "PENDING",
+      paid: "0.00",
+      payments: [{ attempts: [{ status: "PENDING" }] }],
+    });
+    expect(await payment(orderA)).toEqual(untouched);
+    await current.getByRole("button", { name: close }).click();
+    await expect(current.getByLabel("Order reference")).toBeVisible();
+  } finally {
+    await current.close();
+    await oldTrade.close();
+    await oldBag.close();
     await retire(f);
   }
 });

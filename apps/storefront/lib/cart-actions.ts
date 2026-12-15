@@ -93,13 +93,18 @@ export async function startNewBag(original: string): Promise<Result> {
   redirect(open ? "/cart" : "/shop");
 }
 export async function updateBag(
+  original: string,
   variantId: string,
   _: Result,
   form: FormData,
 ): Promise<Result> {
-  const quantity = qty(form),
-    c = await capability("bag");
-  if (!c) return { error: "Your bag has expired. Add the item again." };
+  const c = await capability("bag");
+  if (!c || c.id !== original)
+    return {
+      error:
+        "This bag is no longer open on this device. Your edit wasn’t applied. Refresh the page to review your current bag.",
+    };
+  const quantity = qty(form);
   if (quantity < 0)
     return {
       error: "Enter a whole number from 0 to 1,000. 0 removes the item.",
@@ -293,13 +298,27 @@ export async function openOrder(_: Result, form: FormData): Promise<Result> {
   }
   redirect("/track");
 }
-export async function closeOrder() {
+export async function closeOrder(original: string): Promise<Result> {
+  const order = await capability("order");
+  if (!order || order.id !== original)
+    return {
+      error:
+        "This order is no longer open on this device. No order was closed by this action. Use Refresh status to see what’s open.",
+    };
   await forget("order");
   redirect("/track");
 }
-export async function startPayment(key: string, _: Result): Promise<Result> {
+export async function startPayment(
+  original: string,
+  key: string,
+  _: Result,
+): Promise<Result> {
   const order = await capability("order");
-  if (!order) return { error: "Open your order first." };
+  if (!order || order.id !== original)
+    return {
+      error:
+        "This order is no longer open on this device. No test payment was started by this action. Use Refresh status and check the order reference before paying.",
+    };
   try {
     await api(
       "payments/initiate",

@@ -58,7 +58,7 @@ export default async function Track() {
   const { note } = paymentGuidance[step];
   const pay =
     canInitiate(step) && order?.expiresAt
-      ? startPayment.bind(null, randomUUID())
+      ? startPayment.bind(null, order.orderNumber, randomUUID())
       : undefined;
   return (
     <>
@@ -180,11 +180,9 @@ export default async function Track() {
                 <summary>Show private access code</summary>
                 <p className="token">{c.token}</p>
               </details>
-              <form action={closeOrder}>
-                <button className="button secondary">
-                  Close order on this device
-                </button>
-              </form>
+              <ActionForm action={closeOrder.bind(null, order.orderNumber)}>
+                <Submit secondary>Close order on this device</Submit>
+              </ActionForm>
             </aside>
           </div>
         </PaymentFlow>

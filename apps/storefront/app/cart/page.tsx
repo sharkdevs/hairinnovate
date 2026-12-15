@@ -73,7 +73,7 @@ export default async function Bag() {
                   )}
                   <ActionForm
                     key={i.quantity}
-                    action={updateBag.bind(null, i.variantId)}
+                    action={updateBag.bind(null, bag.id, i.variantId)}
                     className="row"
                   >
                     <Field label={`Quantity for ${i.sku}`}>
@@ -93,7 +93,7 @@ export default async function Bag() {
                   </ActionForm>
                   {issue && (
                     <ActionForm
-                      action={updateBag.bind(null, i.variantId)}
+                      action={updateBag.bind(null, bag.id, i.variantId)}
                       className="row"
                     >
                       <input
@@ -126,7 +126,7 @@ export default async function Bag() {
               >
                 <h2>Unavailable item</h2>
                 <p>{i.quantity} in bag · Remove before checking out.</p>
-                <ActionForm action={updateBag.bind(null, i.variantId)}>
+                <ActionForm action={updateBag.bind(null, bag.id, i.variantId)}>
                   <input type="hidden" name="quantity" value="0" />
                   <Submit secondary>Remove unavailable item</Submit>
                 </ActionForm>

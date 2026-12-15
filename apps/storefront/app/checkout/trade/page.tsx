@@ -18,18 +18,20 @@ import { SelectionLine } from "@/components/selection-line";
 import { OrderCheck, Recovery } from "@/components/submitted-bag";
 
 function Correction({
+  bagId,
   variantId,
   sku,
   quantity,
   label,
 }: {
+  bagId: string;
   variantId: string;
   sku: string;
   quantity: number;
   label: string;
 }) {
   return (
-    <ActionForm action={updateBag.bind(null, variantId)} className="row">
+    <ActionForm action={updateBag.bind(null, bagId, variantId)} className="row">
       <input type="hidden" name="quantity" value={quantity} />
       <input type="hidden" name="returnTo" value="trade" />
       <Submit secondary>
@@ -41,10 +43,12 @@ function Correction({
 }
 
 function IssueLine({
+  bagId,
   issue,
   available,
   currency,
 }: {
+  bagId: string;
   issue: TradeLineIssue;
   available: number;
   currency: string;
@@ -57,7 +61,7 @@ function IssueLine({
           {issue.sku} has no approved trade price on your account. Remove it to
           continue with a trade order, or use retail checkout.
         </p>
-        <Correction {...issue} quantity={0} label="Remove" />
+        <Correction {...issue} bagId={bagId} quantity={0} label="Remove" />
       </article>
     );
   const fix = minimumCorrection(issue.minimum, available);
@@ -78,12 +82,13 @@ function IssueLine({
       {fix === "change" ? (
         <Correction
           {...issue}
+          bagId={bagId}
           quantity={issue.minimum}
           label={`Change to ${issue.minimum}`}
         />
       ) : (
         <div className="actions">
-          <Correction {...issue} quantity={0} label="Remove" />
+          <Correction {...issue} bagId={bagId} quantity={0} label="Remove" />
           {fix === "over-limit" && (
             <Link href="/contact">
               Contact the team
@@ -158,12 +163,13 @@ export default async function Trade() {
           <section className="panel stack">
             <h2>Trade quote not available</h2>
             <p>
-              Nothing has been ordered. Lines that meet your approved terms keep
-              their trade price; adjust the highlighted lines to continue.
+              Lines that meet your approved terms keep their trade price; adjust
+              the highlighted lines to continue.
             </p>
             {issues.map((issue) => (
               <IssueLine
                 key={issue.variantId}
+                bagId={bag.id}
                 issue={issue}
                 available={units.get(issue.variantId) ?? 0}
                 currency={bag.currency}
