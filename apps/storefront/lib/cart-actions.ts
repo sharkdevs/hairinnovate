@@ -21,6 +21,7 @@ import {
   type CheckoutState,
 } from "./bag-review";
 import { addedQuantity, parseBagQuantity } from "./bag-quantity";
+import { paymentProblem } from "./payment-step";
 import type { Result } from "@hair/ui/forms";
 
 function qty(form: FormData) {
@@ -209,10 +210,13 @@ export async function startPayment(key: string, _: Result): Promise<Result> {
       { "X-Order-Token": order.token, "Idempotency-Key": key },
     );
   } catch (e) {
-    return { error: problem(e) };
+    return {
+      error:
+        paymentProblem(e instanceof ShopError ? e.status : 503) ?? problem(e),
+    };
   }
   return {
     message:
-      "Test payment initiated. Give the local pilot operator your order reference, not your private code. Refresh after they run the simulation. No money moves.",
+      "Test payment initiated. It’s now pending, so don’t initiate it again. Give the local pilot operator your order reference, not your private code, then use Refresh status after they run the simulation. No money moves.",
   };
 }

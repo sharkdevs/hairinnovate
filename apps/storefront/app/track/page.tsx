@@ -3,14 +3,21 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { randomUUID } from "node:crypto";
 import { api, capability, problem, segment, type Order } from "@/lib/api";
 import { closeOrder, openOrder, startPayment } from "@/lib/cart-actions";
+import {
+  canInitiate,
+  paymentGuidance,
+  paymentStep,
+  type PaymentStep,
+} from "@/lib/payment-step";
 import { SelectionLine } from "@/components/selection-line";
+import { TestPayment } from "@/components/test-payment";
 
 // Pilot guidance only: staff record each step; nothing schedules a real courier or collection.
-function nextStep(order: Order) {
+function nextStep(order: Order, payment: PaymentStep) {
   const delivery = order.fulfilmentMethod === "DELIVERY";
   switch (order.status) {
     case "PENDING_PAYMENT":
-      return "Complete the test payment before the stock hold ends.";
+      return paymentGuidance[payment].next;
     case "CONFIRMED":
       return "Payment is confirmed. The team will start preparing your order.";
     case "PROCESSING":
@@ -40,7 +47,10 @@ export default async function Track() {
     } catch (e) {
       error = problem(e);
     }
-  const next = order ? nextStep(order) : "";
+  const step = order ? paymentStep(order) : "settled";
+  const next = order ? nextStep(order, step) : "";
+  const held = step !== "ended" && step !== "unresolved";
+  const { note } = paymentGuidance[step];
   return (
     <>
       <Heading
@@ -75,7 +85,7 @@ export default async function Track() {
             </dl>
             {order.status === "PENDING_PAYMENT" && order.expiresAt && (
               <p>
-                Stock hold ends{" "}
+                {held ? "Stock hold ends" : "Stock hold ended"}{" "}
                 <time dateTime={order.expiresAt}>
                   {localDate(order.expiresAt)} (Nairobi)
                 </time>
@@ -111,10 +121,21 @@ export default async function Track() {
                 ))}
               </dl>
             </section>
-            {order.status === "PENDING_PAYMENT" && (
-              <ActionForm action={startPayment.bind(null, randomUUID())}>
-                <Submit>Initiate test payment</Submit>
-              </ActionForm>
+            {note && (
+              <p
+                className={
+                  step === "start"
+                    ? undefined
+                    : step === "waiting"
+                      ? "notice"
+                      : "notice error"
+                }
+              >
+                {note}
+              </p>
+            )}
+            {canInitiate(step) && (
+              <TestPayment action={startPayment.bind(null, randomUUID())} />
             )}
             <a href="/track" className="quiet-link">
               Refresh status
