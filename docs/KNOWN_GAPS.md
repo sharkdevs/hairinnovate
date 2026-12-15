@@ -16,7 +16,7 @@ The pilot database is at migration 009 (see the [status log](IMPLEMENTATION_STAT
 
 - **Shop:** review-bound checkout and delivery choice, campaign context on orders (008), a 1,000-unit bag limit with trade minimum guidance, stale-category recovery, recovery of a lost checkout confirmation that never places a second order, pilot-only notices before details are entered, and distinct pilot support and sign-in contacts.
 - **Staff:** worker expiry of unpaid holds, order status/deadline/charge filters, payment review with late-success exceptions, Nairobi-date sales and CSV, POS whole-catalogue search and a warning when a register sale may already be recorded, damaged-unit adjustment, stock transfers and counts, assisted CRM and trade terms, a manual WhatsApp inbox with product links, and custom specification revisions with re-approval.
-- **Database:** posted orders, receipts, payments, movements and job records are append-only, and amounts are checked (009).
+- **Database (009):** issued details (order lines, receipts, payment callbacks, returns, shipments and delivery events, transfers, counts, goods receipts, inventory commands, and job items, assignments, quotes, materials, quality checks, settlements and handovers) and history tables (movements, status and payment history, custody, approvals, consent, audit) reject edits and truncation. Order, Payment and ServiceJob summaries still update as their workflows advance. Amount columns are checked.
 
 ## Pilot approval checklist
 
