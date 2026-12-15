@@ -28,17 +28,20 @@ import {
 import {
   adjustmentInput,
   countInput,
+  documentPageInput,
   identifier,
   orderInput,
   pageInput,
   parse,
   receiptInput,
+  searchPageInput,
   stockPageInput,
   supplierInput,
   transferInput,
 } from "./inputs";
 import { available, postMovement } from "./ledger";
 import { reconciliation } from "./reconciliation";
+import { contains, movements, pageOf } from "./registers";
 
 const CommandHeader = () =>
   ApiHeader({
@@ -50,17 +53,46 @@ const CommandHeader = () =>
   });
 
 async function supplierChoices(db: Db, actor: StockStaff, query: unknown) {
-  const { limit, offset } = parse(pageInput, query);
-  return {
-    items: await db.supplier.findMany({
-      where: { branchId: staffBranch(actor) },
-      take: limit,
+  const { limit, offset, q } = parse(searchPageInput, query);
+  return pageOf(
+    await db.supplier.findMany({
+      where: { branchId: staffBranch(actor), name: contains(q) },
+      take: limit + 1,
       skip: offset,
       orderBy: [{ name: "asc" }, { id: "asc" }],
       select: { id: true, name: true },
     }),
+    limit,
+  );
+}
+
+function documentPage(actor: StockStaff, query: unknown) {
+  const { limit, offset, q, variantId, locationId, supplier } = parse(
+    documentPageInput,
+    query,
+  );
+  const branchId = staffBranch(actor);
+  const line = { variantId, variant: { sku: contains(q) } };
+  return {
+    limit,
+    line,
+    where: {
+      locationId,
+      location: { branchId },
+      supplier: { branchId, name: contains(supplier) },
+      lines: { some: line },
+    },
+    skip: offset,
+    take: limit + 1,
+    orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
   };
 }
+
+const names = {
+  supplier: { select: { name: true } },
+  location: { select: { name: true } },
+  actor: { select: { name: true } },
+} as const;
 
 @Controller("admin/inventory")
 export class InventoryController {
@@ -69,17 +101,18 @@ export class InventoryController {
   @Get()
   @Requires("inventory.read")
   async list(@Actor() actor: StockStaff, @Query() query: unknown) {
-    const { limit, offset, variantId, locationId } = parse(
+    const { limit, offset, variantId, locationId, q } = parse(
       stockPageInput,
       query,
     );
     const rows = await this.db.inventoryBalance.findMany({
       where: {
         variantId,
+        variant: { sku: contains(q) },
         locationId,
         location: { branchId: staffBranch(actor) },
       },
-      take: limit,
+      take: limit + 1,
       skip: offset,
       orderBy: [{ locationId: "asc" }, { variantId: "asc" }],
       select: {
@@ -89,15 +122,49 @@ export class InventoryController {
         reserved: true,
         unavailable: true,
         variant: { select: { sku: true } },
+        location: names.location,
       },
     });
-    return {
-      items: rows.map(({ variant, ...b }) => ({
+    return pageOf(
+      rows.map(({ variant, location, ...b }) => ({
         ...b,
         sku: variant.sku,
+        locationName: location.name,
         available: available(b),
       })),
-    };
+      limit,
+    );
+  }
+
+  @Get("variants")
+  @Requires("inventory.read", "catalogue.read")
+  async variants(@Actor() actor: StockStaff, @Query() query: unknown) {
+    const { limit, offset, q } = parse(searchPageInput, query);
+    const branchId = staffBranch(actor);
+    const rows = await this.db.productVariant.findMany({
+      where: {
+        OR: [
+          { product: { archived: false } },
+          { balances: { some: { location: { branchId } } } },
+        ],
+        ...(q && {
+          AND: {
+            OR: [{ sku: contains(q) }, { product: { name: contains(q) } }],
+          },
+        }),
+      },
+      take: limit + 1,
+      skip: offset,
+      orderBy: [{ sku: "asc" }, { id: "asc" }],
+      select: { id: true, sku: true, product: { select: { name: true } } },
+    });
+    return pageOf(
+      rows.map(({ id, sku, product }) => ({
+        id,
+        name: `${product.name} · ${sku}`,
+      })),
+      limit,
+    );
   }
 
   @Get("locations")
@@ -118,37 +185,7 @@ export class InventoryController {
   @Get("movements")
   @Requires("inventory.read")
   async movements(@Actor() actor: StockStaff, @Query() query: unknown) {
-    const { limit, offset, variantId, locationId } = parse(
-      stockPageInput,
-      query,
-    );
-    const rows = await this.db.inventoryMovement.findMany({
-      where: {
-        variantId,
-        locationId,
-        location: { branchId: staffBranch(actor) },
-      },
-      select: {
-        id: true,
-        type: true,
-        variantId: true,
-        locationId: true,
-        quantityDelta: true,
-        unavailableDelta: true,
-        reason: true,
-        actorId: true,
-        referenceId: true,
-        referenceType: true,
-        createdAt: true,
-        variant: { select: { sku: true } },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: offset,
-      take: limit,
-    });
-    return {
-      items: rows.map(({ variant, ...m }) => ({ ...m, sku: variant.sku })),
-    };
+    return movements(this.db, staffBranch(actor), parse(stockPageInput, query));
   }
 
   @Get("reconciliation")
@@ -240,14 +277,12 @@ export class InventoryController {
   @Get("receipts")
   @Requires("inventory.read")
   async receipts(@Actor() actor: StockStaff, @Query() query: unknown) {
-    const { limit, offset } = parse(pageInput, query);
-    return {
-      items: await this.db.goodsReceipt.findMany({
-        where: { location: { branchId: staffBranch(actor) } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip: offset,
-        take: limit,
+    const { limit, line, ...page } = documentPage(actor, query);
+    return pageOf(
+      await this.db.goodsReceipt.findMany({
+        ...page,
         select: {
+          ...names,
           id: true,
           locationId: true,
           supplierId: true,
@@ -256,7 +291,10 @@ export class InventoryController {
           deliveryReference: true,
           createdAt: true,
           lines: {
+            where: line,
+            orderBy: { variantId: "asc" },
             select: {
+              variant: { select: { sku: true } },
               variantId: true,
               accepted: true,
               damaged: true,
@@ -265,7 +303,8 @@ export class InventoryController {
           },
         },
       }),
-    };
+      limit,
+    );
   }
 }
 
@@ -299,14 +338,12 @@ export class ProcurementController {
   @Get("purchase-orders")
   @Requires("procurement.manage")
   async orders(@Actor() actor: StockStaff, @Query() query: unknown) {
-    const { limit, offset } = parse(pageInput, query);
+    const { limit, line, ...page } = documentPage(actor, query);
     const showCosts = actor.permissions.includes("cost.read");
     const rows = await this.db.purchaseOrder.findMany({
-      where: { location: { branchId: staffBranch(actor) } },
-      take: limit,
-      skip: offset,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...page,
       select: {
+        ...names,
         id: true,
         supplierId: true,
         locationId: true,
@@ -314,7 +351,10 @@ export class ProcurementController {
         status: true,
         createdAt: true,
         lines: {
+          where: line,
+          orderBy: { variantId: "asc" },
           select: {
+            variant: { select: { sku: true } },
             variantId: true,
             quantity: true,
             receivedQuantity: true,
@@ -323,15 +363,16 @@ export class ProcurementController {
         },
       },
     });
-    return {
-      items: rows.map(({ lines, ...order }) => ({
+    return pageOf(
+      rows.map(({ lines, ...order }) => ({
         ...order,
         lines: lines.map(({ unitCost, ...line }) => ({
           ...line,
           ...(showCosts ? { unitCost: unitCost?.toFixed(2) ?? null } : {}),
         })),
       })),
-    };
+      limit,
+    );
   }
 
   @Post("purchase-orders")

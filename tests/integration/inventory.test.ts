@@ -561,6 +561,173 @@ test("transfers pair movements, counts check their expected balance, and branch 
   );
 });
 
+test("registers page the filtered branch, including a later mismatch and an unstocked variant", async () => {
+  const prefix = `PAGE_${randomUUID()}`;
+  const [a, b, c] = await Promise.all(
+    ["A", "B", "C"].map((suffix) =>
+      db.productVariant.create({
+        data: { productId, sku: `${prefix}-${suffix}`, price: "8.00" },
+      }),
+    ),
+  );
+  for (const [variantId, site] of [
+    [a.id, locationId],
+    [b.id, locationId],
+    [b.id, secondaryLocation],
+    [a.id, foreignLocation],
+  ]) {
+    await db.$transaction((tx) =>
+      postMovement(tx, {
+        variantId,
+        locationId: site,
+        actorId,
+        type: "OPENING",
+        quantityDelta: 4,
+        reason: "Page sample",
+        referenceId: randomUUID(),
+      }),
+    );
+  }
+  const query = { q: prefix.toLowerCase(), locationId, limit: 1 };
+  for (const read of [
+    (q: unknown) => inventory.list(staff(), q),
+    (q: unknown) => inventory.movements(staff(), q),
+    (q: unknown) => inventory.reconcile(staff(), q),
+  ]) {
+    const first = await read(query);
+    const last = await read({ ...query, offset: 1 });
+    assert.equal(first.hasMore, true);
+    assert.equal(last.hasMore, false);
+    assert.deepEqual([...first.items, ...last.items].map((r) => r.sku).sort(), [
+      a.sku,
+      b.sku,
+    ]);
+    assert.deepEqual(
+      (await read({ ...query, locationId: foreignLocation })).items,
+      [],
+    );
+    assert.deepEqual((await read({ ...query, q: "%" })).items, []);
+  }
+  const last = await inventory.reconcile(staff(), { ...query, offset: 1 });
+  const rollback = new Error("Rollback missing projection");
+  await assert.rejects(
+    db.$transaction(async (tx) => {
+      await tx.inventoryBalance.delete({
+        where: {
+          variantId_locationId: {
+            locationId,
+            variantId: last.items[0].variantId,
+          },
+        },
+      });
+      const {
+        items: [row],
+      } = await reconciliation(tx, branchId, { ...query, offset: 1 });
+      assert.equal(row.matches, false);
+      assert.equal(row.missingBalance, true);
+      assert.equal(row.ledgerOnHand, 4);
+      throw rollback;
+    }),
+    (e) => e === rollback,
+  );
+  const variants = await inventory.variants(staff(), {
+    q: prefix,
+    offset: 2,
+    limit: 1,
+  });
+  assert.equal(variants.items[0].id, c.id);
+  assert.equal(variants.hasMore, false);
+  await assert.rejects(
+    inventory.list(staff(), { q: "x".repeat(121) }),
+    /invalid/i,
+  );
+});
+
+test("older suppliers, PO lines and receipts stay identifiable off the choice page without costs", async () => {
+  const name = `Paged ${randomUUID()}`;
+  for (const suffix of ["A", "B"])
+    await procurement.supplier(
+      staff(),
+      { name: `${name} ${suffix}` },
+      randomUUID(),
+    );
+  const older = await inventory.receiptSuppliers(staff(), {
+    q: name,
+    limit: 1,
+    offset: 1,
+  });
+  assert.equal(older.items[0].name, `${name} B`);
+  assert.equal(
+    (await procurement.suppliers(staff(), { q: name, limit: 1 })).hasMore,
+    true,
+  );
+  const supplierId = older.items[0].id;
+  const { variantId } = await stockFixture();
+  const other = await stockFixture();
+  const { sku } = await db.productVariant.findUniqueOrThrow({
+    where: { id: variantId },
+  });
+  for (const deliveryReference of ["BOX-1", "BOX-2"]) {
+    const po = await procurement.purchaseOrder(
+      staff(["cost.read"]),
+      {
+        locationId,
+        supplierId,
+        lines: [variantId, other.variantId].map((id) => ({
+          variantId: id,
+          quantity: 5,
+          unitCost: "7.50",
+        })),
+      },
+      randomUUID(),
+    );
+    await inventory.receive(
+      staff(),
+      {
+        locationId,
+        supplierId,
+        purchaseOrderId: po.id,
+        deliveryReference,
+        lines: [variantId, other.variantId].map((id) => ({
+          variantId: id,
+          accepted: 1,
+          damaged: 1,
+          short: 2,
+        })),
+      },
+      randomUUID(),
+    );
+  }
+  const filter = { locationId, q: sku, limit: 1 };
+  for (const read of [
+    (q: unknown) => procurement.orders(staff(), q),
+    (q: unknown) => inventory.receipts(staff(), q),
+  ]) {
+    const first = await read(filter);
+    const last = await read({ ...filter, offset: 1 });
+    assert.equal(first.hasMore, true);
+    assert.equal(last.hasMore, false);
+    assert.notEqual(first.items[0].id, last.items[0].id);
+    assert.equal(last.items[0].supplier.name, `${name} B`);
+    assert.equal(last.items[0].location.name, "Synthetic A");
+    assert.deepEqual(
+      last.items[0].lines.map((l) => l.variant.sku),
+      [sku],
+    );
+    assert.ok(!JSON.stringify(last).includes("unitCost"));
+    for (const site of [secondaryLocation, foreignLocation])
+      assert.deepEqual((await read({ ...filter, locationId: site })).items, []);
+  }
+  const cost = await procurement.orders(staff(["cost.read"]), filter);
+  assert.equal(cost.items[0].lines[0].unitCost, "7.50");
+  const receipt = (await inventory.receipts(staff(), filter)).items[0];
+  assert.equal(receipt.actor.name, "Inventory tester");
+  assert.equal(receipt.lines[0].short, 2);
+  const movement = (await inventory.movements(staff(), filter)).items[0];
+  assert.equal(movement.actorName, "Inventory tester");
+  assert.equal(movement.source, `${name} B · ${receipt.deliveryReference}`);
+});
+
 test("posted movement and reservation history reject rewrites in the database itself", async () => {
   const { variantId } = await stockFixture(1);
   const orderId = (await order()).id;
@@ -664,6 +831,12 @@ test("HTTP staff guard enforces specific permission, branch and revocation for e
     assert.equal((await fetch(costUrl, { headers })).status, 403);
     const suppliersUrl = `${base}/receipt-suppliers`;
     assert.equal((await fetch(suppliersUrl, { headers })).status, 403);
+    assert.equal((await fetch(`${base}/variants`, { headers })).status, 403);
+    await grant("catalogue.read");
+    assert.equal(
+      (await fetch(`${base}/variants?limit=1`, { headers })).status,
+      200,
+    );
     await grant("inventory.receive");
     const ownSupplier = await procurement.supplier(
       staff(),

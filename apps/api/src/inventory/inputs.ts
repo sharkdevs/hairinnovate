@@ -106,13 +106,13 @@ const page = {
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 };
 export const pageInput = z.object(page).strict();
-export const stockPageInput = z
-  .object({
-    ...page,
-    variantId: identifier.optional(),
-    locationId: identifier.optional(),
-  })
-  .strict();
+const search = z.string().trim().max(120).optional();
+export const searchPageInput = pageInput.extend({ q: search });
+export const stockPageInput = searchPageInput.extend({
+  variantId: identifier.optional(),
+  locationId: identifier.optional(),
+});
+export const documentPageInput = stockPageInput.extend({ supplier: search });
 
 export function parse<T extends z.ZodTypeAny>(
   schema: T,
