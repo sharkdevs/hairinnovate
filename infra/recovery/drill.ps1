@@ -1,0 +1,211 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [string] $PostgresBin
+)
+
+$ErrorActionPreference = 'Stop'
+$bin = (Resolve-Path -LiteralPath $PostgresBin).Path
+foreach ($name in @('initdb', 'pg_ctl', 'createdb', 'psql', 'pg_dump', 'pg_restore')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $bin "$name.exe") -PathType Leaf)) {
+        throw "Missing PostgreSQL executable: $name.exe"
+    }
+}
+
+function Invoke-Pg {
+    param([string] $Name, [string[]] $Arguments, [string] $InputSql)
+    if ($InputSql) {
+        $InputSql | & (Join-Path $bin "$Name.exe") @Arguments | Out-Null
+    } else {
+        & (Join-Path $bin "$Name.exe") @Arguments | Out-Null
+    }
+    if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE" }
+}
+
+$previousPg = @{}
+Get-ChildItem Env: | Where-Object Name -Like 'PG*' | ForEach-Object {
+    $previousPg[$_.Name] = $_.Value
+    Remove-Item -LiteralPath "Env:$($_.Name)"
+}
+$root = Join-Path ([System.IO.Path]::GetTempPath()) ("hairinnovate-recovery-" + [guid]::NewGuid().ToString('N'))
+$data = Join-Path $root 'cluster'
+$started = $false
+$startAttempted = $false
+$rootCreated = $false
+$canRemove = $true
+try {
+    New-Item -ItemType Directory -Path $root | Out-Null
+    $rootCreated = $true
+    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetOwner($identity)
+    $acl.SetAccessRuleProtection($true, $false)
+    $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+        $identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($rule)
+    Set-Acl -LiteralPath $root -AclObject $acl
+    function New-DrillPassword {
+        $bytes = [byte[]]::new(32)
+        [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+        [Convert]::ToHexString($bytes)
+    }
+    $adminPassword = New-DrillPassword
+    $sourcePassword = New-DrillPassword
+    $backupPassword = New-DrillPassword
+    $restorePassword = New-DrillPassword
+    $pwfile = Join-Path $root 'init-password'
+    $passfile = Join-Path $root 'pgpass.conf'
+    [System.IO.File]::WriteAllText($pwfile, "$adminPassword`n")
+
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $credentials = @(
+        "127.0.0.1:${port}:*:drill_admin:$adminPassword"
+        "127.0.0.1:${port}:*:drill_source:$sourcePassword"
+        "127.0.0.1:${port}:*:drill_backup:$backupPassword"
+        "127.0.0.1:${port}:*:drill_restore:$restorePassword"
+    )
+    [System.IO.File]::WriteAllText($passfile, (($credentials -join "`n") + "`n"))
+
+    Invoke-Pg 'initdb' @('-D', $data, '-U', 'drill_admin', '--auth', 'scram-sha-256', '--pwfile', $pwfile, '--no-instructions')
+    $serverLog = Join-Path $root 'server.log'
+    $startArgs = @('-D', "`"$data`"", '-l', "`"$serverLog`"", '-o', "`"-h 127.0.0.1 -p $port`"", '-w', 'start')
+    $startAttempted = $true
+    $start = Start-Process -FilePath (Join-Path $bin 'pg_ctl.exe') -ArgumentList $startArgs `
+        -RedirectStandardOutput (Join-Path $root 'startup.out') `
+        -RedirectStandardError (Join-Path $root 'startup.err') -PassThru
+    $start.WaitForExit()
+    if ($start.ExitCode -ne 0) {
+        throw "PostgreSQL startup failed: $(Get-Content -LiteralPath (Join-Path $root 'startup.err') -Raw)"
+    }
+    $started = $true
+    $env:PGHOST = '127.0.0.1'
+    $env:PGPORT = "$port"
+    $env:PGPASSFILE = $passfile
+    $env:PGSSLMODE = 'disable'
+    $env:PGCONNECT_TIMEOUT = '5'
+    $env:PGUSER = 'drill_admin'
+    $env:PGDATABASE = 'postgres'
+
+    $setup = @"
+CREATE ROLE drill_source LOGIN PASSWORD '$sourcePassword';
+CREATE ROLE drill_backup LOGIN PASSWORD '$backupPassword';
+CREATE ROLE drill_restore LOGIN PASSWORD '$restorePassword';
+"@
+    Invoke-Pg 'psql' @('-X', '-v', 'ON_ERROR_STOP=1', '-q') $setup
+    Invoke-Pg 'createdb' @('-O', 'drill_source', 'drill_source')
+    Invoke-Pg 'createdb' @('-O', 'drill_restore', 'drill_restored')
+    Invoke-Pg 'createdb' @('-O', 'drill_restore', 'drill_corrupt')
+
+    $env:PGUSER = 'drill_source'
+    $env:PGDATABASE = 'drill_source'
+    $seed = @'
+CREATE TABLE inventory (
+    id integer PRIMARY KEY,
+    sku text NOT NULL UNIQUE,
+    quantity integer NOT NULL CHECK (quantity >= 0)
+);
+CREATE TABLE movements (
+    id integer PRIMARY KEY,
+    inventory_id integer NOT NULL REFERENCES inventory(id),
+    delta integer NOT NULL CHECK (delta <> 0)
+);
+INSERT INTO inventory VALUES (1, 'SYNTHETIC-A', 7), (2, 'SYNTHETIC-B', 3);
+INSERT INTO movements VALUES (1, 1, 7), (2, 2, 3);
+GRANT USAGE ON SCHEMA public TO drill_backup;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO drill_backup;
+'@
+    Invoke-Pg 'psql' @('-X', '-v', 'ON_ERROR_STOP=1', '-q') $seed
+
+    $env:PGUSER = 'drill_backup'
+    $denial = "INSERT INTO inventory VALUES (3, 'UNAUTHORISED', 1);" |
+        & (Join-Path $bin 'psql.exe') -X -v ON_ERROR_STOP=1 -q 2>&1
+    if ($LASTEXITCODE -eq 0 -or ($denial -join "`n") -notmatch 'permission denied') {
+        throw 'Backup role write-denial check failed'
+    }
+    Write-Output 'PASS: backup role is read-only'
+    $archive = Join-Path $root 'synthetic.dump'
+    Invoke-Pg 'pg_dump' @('-Fc', '--no-owner', '--no-acl', '-f', $archive)
+
+    $env:PGUSER = 'drill_restore'
+    $env:PGDATABASE = 'drill_restored'
+    Invoke-Pg 'pg_restore' @('--exit-on-error', '--no-owner', '--no-acl', '-d', 'drill_restored', $archive)
+    $verify = @'
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM inventory) <> 2 OR
+       (SELECT sum(quantity) FROM inventory) <> 10 OR
+       (SELECT count(*) FROM movements) <> 2 OR
+       NOT EXISTS (SELECT 1 FROM inventory WHERE id = 1 AND sku = 'SYNTHETIC-A' AND quantity = 7) OR
+       NOT EXISTS (SELECT 1 FROM inventory WHERE id = 2 AND sku = 'SYNTHETIC-B' AND quantity = 3) OR
+       NOT EXISTS (SELECT 1 FROM movements WHERE id = 1 AND inventory_id = 1 AND delta = 7) OR
+       NOT EXISTS (SELECT 1 FROM movements WHERE id = 2 AND inventory_id = 2 AND delta = 3) THEN
+        RAISE EXCEPTION 'restored data differs from fixture';
+    END IF;
+    BEGIN
+        INSERT INTO inventory VALUES (1, 'SYNTHETIC-C', 1);
+        RAISE EXCEPTION 'primary key constraint missing';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO inventory VALUES (3, 'SYNTHETIC-A', 1);
+        RAISE EXCEPTION 'unique constraint missing';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO inventory VALUES (3, 'SYNTHETIC-C', -1);
+        RAISE EXCEPTION 'check constraint missing';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO movements VALUES (3, 999, 1);
+        RAISE EXCEPTION 'foreign key constraint missing';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO inventory VALUES (3, NULL, 1);
+        RAISE EXCEPTION 'not-null constraint missing';
+    EXCEPTION WHEN not_null_violation THEN NULL;
+    END;
+END $$;
+'@
+    Invoke-Pg 'psql' @('-X', '-v', 'ON_ERROR_STOP=1', '-q') $verify
+    Write-Output 'PASS: restored records and constraints'
+
+    $contents = [System.IO.File]::ReadAllBytes($archive)
+    $truncated = Join-Path $root 'truncated.dump'
+    [System.IO.File]::WriteAllBytes($truncated, $contents[0..([int]($contents.Length / 2) - 1)])
+    $env:PGDATABASE = 'drill_corrupt'
+    $corruptOutput = & (Join-Path $bin 'pg_restore.exe') --exit-on-error --no-owner --no-acl -d drill_corrupt $truncated 2>&1
+    if ($LASTEXITCODE -eq 0) { throw 'Truncated archive unexpectedly restored successfully' }
+    Write-Output 'PASS: truncated archive rejected'
+} finally {
+    if ($startAttempted -and -not $started) {
+        & (Join-Path $bin 'pg_ctl.exe') -D $data status | Out-Null
+        if ($LASTEXITCODE -eq 0) { $started = $true }
+        elseif ($LASTEXITCODE -ne 3) { $canRemove = $false }
+    }
+    if ($started) {
+        & (Join-Path $bin 'pg_ctl.exe') -D $data -m fast -w stop | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            $canRemove = $false
+            Write-Error "Could not stop the isolated cluster; inspect $root" -ErrorAction Continue
+        }
+    }
+    try {
+        if ($canRemove -and $rootCreated -and (Test-Path -LiteralPath $root)) {
+            Remove-Item -LiteralPath $root -Recurse -Force
+        }
+    } finally {
+        Get-ChildItem Env: | Where-Object Name -Like 'PG*' | ForEach-Object {
+            Remove-Item -LiteralPath "Env:$($_.Name)"
+        }
+        foreach ($entry in $previousPg.GetEnumerator()) {
+            [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, 'Process')
+        }
+    }
+    if (-not $canRemove) { throw 'Isolated PostgreSQL cluster cleanup failed' }
+}
+Write-Output 'PASS: isolated recovery drill completed'
