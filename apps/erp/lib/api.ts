@@ -35,7 +35,6 @@ export async function call<T>(
   data?: unknown,
   auth = true,
   key?: string,
-  timeout = 12000,
 ): Promise<T> {
   const token = auth ? (await cookies()).get(STAFF_COOKIE)?.value : undefined;
   if (auth && !token) throw new StaffError(401);
@@ -45,7 +44,7 @@ export async function call<T>(
       method,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(timeout),
+      signal: AbortSignal.timeout(12000),
       headers: {
         ...(data !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),

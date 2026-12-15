@@ -120,7 +120,7 @@ test("idempotency ignores property order, not value changes; guest capability is
   assert.ok(!matchesCapability(undefined, capabilityHash(lookup)));
 });
 
-test("a register sale reads as recorded only for a reused form key; stated conflicts as not recorded; no reply as unknown", () => {
+test("a register sale reads as not recorded only for a recognised sale conflict, as recorded for a reused form key, otherwise as unconfirmed", () => {
   assert.equal(
     saleFailure(409, "Conflicting idempotency key"),
     saleAlreadyRecorded,
@@ -128,16 +128,23 @@ test("a register sale reads as recorded only for a reused form key; stated confl
   for (const reason of [
     "Basket pricing changed. Review the current quote before recording the sale.",
     "Not enough available stock at this location.",
-    "Conflicting record or concurrent change",
+    "Insufficient stock or stock limit exceeded",
   ])
     assert.equal(saleFailure(409, reason), saleNotRecorded);
-  for (const status of [409, 500, 503])
-    assert.equal(saleFailure(status), saleUnconfirmed);
+  // A generic or unfamiliar conflict, a server error or no reply may follow a committed sale.
+  for (const [status, reason] of [
+    [409, "Conflicting record or concurrent change"],
+    [409, "Basket pricing changed"],
+    [409, undefined],
+    [500, "Internal server error"],
+    [503, undefined],
+  ] as const)
+    assert.equal(saleFailure(status, reason), saleUnconfirmed);
   assert.equal(saleFailure(400, "tender.amount: Invalid"), undefined);
   for (const guidance of [saleAlreadyRecorded, saleUnconfirmed])
     assert.match(
       guidance,
-      /Do not take or record the payment again.*Orders.*original receipt/,
+      /Do not take or record the payment again.*Keep this register open.*Orders.*another tab.*original receipt/,
     );
 });
 

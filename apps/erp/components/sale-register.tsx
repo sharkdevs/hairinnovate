@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Field, Money } from "@hair/ui";
 import { Submit } from "@hair/ui/forms";
 import type { CounterBasket, CounterQuote } from "@hair/contracts";
@@ -67,8 +67,18 @@ export function SaleRegister({
     [customerId, setCustomer] = useState("");
   const [channel, setChannel] = useState<CounterBasket["channel"]>("POS");
   const [discount, setDiscount] = useState(""),
+    [reason, setReason] = useState(""),
     [paid, setPaid] = useState("");
   const [revision, refresh] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  // React resets this form after every attempt, and a controlled select then shows its default option
+  // rather than its state (facebook/react#30580). Keeping each chosen option as the default, as React
+  // does for inputs, keeps the basket for a retry; the unticked confirmation must be ticked again.
+  useEffect(() => {
+    root.current?.querySelectorAll("option").forEach((o) => {
+      if (o.defaultSelected !== o.selected) o.defaultSelected = o.selected;
+    });
+  });
   const basket = useMemo<CounterBasket | null>(() => {
     if (
       !locationId ||
@@ -97,6 +107,7 @@ export function SaleRegister({
   const quote = result && "items" in result ? result : undefined;
   return (
     <div
+      ref={root}
       className="split"
       onKeyDown={(e) => {
         // Enter in a field never records the sale; staff choose Record sale.
@@ -141,6 +152,7 @@ export function SaleRegister({
               onChange={(e) => {
                 setChannel(e.target.value === "TRADE" ? "TRADE" : "POS");
                 setDiscount("");
+                setReason("");
               }}
             >
               <option value="POS">Walk-in retail</option>
@@ -177,7 +189,13 @@ export function SaleRegister({
               />
             </Field>
             <Field label="Discount reason">
-              <input name="reason" required={!!discount} maxLength={240} />
+              <input
+                name="reason"
+                required={!!discount}
+                maxLength={240}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
             </Field>
           </details>
         )}

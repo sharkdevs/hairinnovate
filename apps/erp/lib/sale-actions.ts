@@ -17,7 +17,7 @@ import {
   type List,
 } from "./api";
 import { saleChoices, type SaleSearch } from "./sale-choices";
-import { saleFailure, saleWait } from "./sale-outcome";
+import { saleFailure } from "./sale-outcome";
 
 // Finds register options without navigating, so a basket in progress is kept. An empty term returns the
 // first page, as when the register opens.
@@ -123,7 +123,6 @@ export async function makeSale(
       },
       true,
       key,
-      saleWait,
     );
     id = r.id;
   } catch (e) {
