@@ -46,6 +46,22 @@ type Summary = ReturnType<typeof summary>;
 const problems = (report: Discovery, result: unknown) =>
   browserEvidenceProblems(report as unknown as JSONReport, result).problems;
 
+test("same-titled specs in different files cannot supply each other's missing project", () => {
+  const report = discovery();
+  const first = report.suites[0].specs[0];
+  report.suites.push({
+    title: "private-path.spec.ts",
+    specs: [{ title: first.title, tests: first.tests.splice(1) }],
+  });
+  const found = problems(report, summary());
+  assert.ok(found.includes("Ambiguous discovered journey: first journey"));
+  for (const project of projects)
+    assert.ok(
+      found.includes(`Journey not discovered on ${project}: first journey`),
+    );
+  assert.ok(found.every((problem) => !problem.includes(".spec.ts")));
+});
+
 test("complete synthetic evidence passes and each gap is rejected", () => {
   assert.deepEqual(problems(discovery(), summary()), []);
   const cases: [string, (r: Discovery, s: Summary) => unknown][] = [
@@ -97,7 +113,14 @@ test("complete synthetic evidence passes and each gap is rejected", () => {
     ],
     [
       "Duplicate discovered journey on chromium: first journey",
-      (r) => r.suites.push({ ...r.suites[0], title: "b.spec.ts" }),
+      (r) => {
+        const { tests } = r.suites[0].specs[0];
+        tests.push({ ...tests[0] });
+      },
+    ],
+    [
+      "Journey not discovered on mobile: empty journey",
+      (r) => r.suites[0].specs.push({ title: "empty journey", tests: [] }),
     ],
     [
       "Unknown browser project firefox.",

@@ -25,35 +25,40 @@ export function browserEvidenceProblems(report: JSONReport, summary: unknown) {
         `${project.name} must run each journey once, without retries.`,
       );
 
-  const required = new Map(browserProjects.map((p) => [p, new Set<string>()]));
+  const journeys = new Set<string>();
   const walk = (suite: JSONReportSuite, chain: string[]) => {
-    for (const spec of suite.specs)
+    for (const spec of suite.specs) {
+      // Playwright groups tests by source location. Check that group before
+      // reducing it to the path-free title used by the published summary.
+      const title = [...chain, spec.title].join(" › ");
+      if (journeys.has(title))
+        problems.add(`Ambiguous discovered journey: ${title}`);
+      journeys.add(title);
+      const projects = new Set<string>();
       for (const test of spec.tests) {
-        const title = [...chain, spec.title].join(" › ");
-        const titles = required.get(test.projectName);
-        if (!titles)
+        if (!browserProjects.includes(test.projectName))
           problems.add(`Unknown browser project ${test.projectName}.`);
-        else if (titles.has(title))
+        else if (projects.has(test.projectName))
           problems.add(
             `Duplicate discovered journey on ${test.projectName}: ${title}`,
           );
-        else titles.add(title);
+        else projects.add(test.projectName);
         if (test.expectedStatus !== "passed")
           problems.add(
             `Discovered journey is marked ${test.expectedStatus} on ${test.projectName}: ${title}`,
           );
       }
+      for (const project of browserProjects)
+        if (!projects.has(project))
+          problems.add(`Journey not discovered on ${project}: ${title}`);
+    }
     for (const child of suite.suites ?? [])
       walk(child, [...chain, child.title]);
   };
   for (const file of report.suites) walk(file, []);
-  const journeys = new Set([...required.values()].flatMap((t) => [...t]));
-  for (const [project, titles] of required) {
-    if (!titles.size) problems.add(`No journeys discovered on ${project}.`);
-    for (const title of journeys)
-      if (!titles.has(title))
-        problems.add(`Journey not discovered on ${project}: ${title}`);
-  }
+  if (!journeys.size)
+    for (const project of browserProjects)
+      problems.add(`No journeys discovered on ${project}.`);
 
   const tests = (summary as { tests?: unknown } | null)?.tests;
   const status = (summary as { status?: unknown } | null)?.status;
@@ -90,7 +95,7 @@ export function browserEvidenceProblems(report: JSONReport, summary: unknown) {
     if (titles.has(outcome.title))
       problems.add(`Duplicate outcome on ${label}`);
     titles.add(outcome.title);
-    if (!required.get(outcome.project)!.has(outcome.title))
+    if (!journeys.has(outcome.title))
       problems.add(`Outcome for an undiscovered journey on ${label}`);
     if (outcome.status !== "passed")
       problems.add(`Journey ${outcome.status} on ${label}`);
@@ -101,9 +106,9 @@ export function browserEvidenceProblems(report: JSONReport, summary: unknown) {
     )
       problems.add(`Journey has no positive measured duration on ${label}`);
   }
-  for (const [project, titles] of required)
-    for (const title of titles)
-      if (!seen.get(project)!.has(title))
+  for (const [project, titles] of seen)
+    for (const title of journeys)
+      if (!titles.has(title))
         problems.add(`Missing outcome on ${project}: ${title}`);
   return { problems: [...problems], journeys: journeys.size };
 }
