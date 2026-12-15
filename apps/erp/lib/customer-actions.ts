@@ -2,6 +2,35 @@
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, seg, text } from "./api";
+import type { Paged } from "./queue";
+
+export type CustomerMatches =
+  | {
+      items: { id: string; name: string; phone: string }[];
+      total: number;
+      hasMore: boolean;
+    }
+  | { error: string };
+// Branch-scoped search for pickers that must not navigate away (for example a basket in progress).
+export async function searchCustomers(term: string): Promise<CustomerMatches> {
+  await requirePerm("customers.manage");
+  const query = new URLSearchParams({
+    limit: "20",
+    q: String(term).trim().slice(0, 80),
+  });
+  try {
+    const r = await call<Paged<{ id: string; name: string; phone: string }>>(
+      `admin/customers?${query}`,
+    );
+    return {
+      items: r.items.map(({ id, name, phone }) => ({ id, name, phone })),
+      total: r.total,
+      hasMore: r.hasMore,
+    };
+  } catch (e) {
+    return { error: issue(e) };
+  }
+}
 export async function saveCustomer(_: Result, f: FormData): Promise<Result> {
   await requirePerm("customers.manage");
   let id;

@@ -223,6 +223,20 @@ class CustomerController {
   @Get(":id") profile(@Actor() a: Staff, @Param("id") k: string) {
     return this.crm.profile(a, k);
   }
+  @Get(":id/orders") orders(
+    @Actor() a: Staff,
+    @Param("id") k: string,
+    @Query() q: unknown,
+  ) {
+    return this.crm.customerOrders(a, k, q);
+  }
+  @Get(":id/jobs") jobs(
+    @Actor() a: Staff,
+    @Param("id") k: string,
+    @Query() q: unknown,
+  ) {
+    return this.crm.customerJobs(a, k, q);
+  }
   @Post(":id/addresses") address(
     @Actor() a: Staff,
     @Param("id") k: string,
@@ -323,6 +337,30 @@ class CommunicationsController {
   }
   @Get("conversations/:id") detail(@Actor() a: Staff, @Param("id") k: string) {
     return this.crm.conversation(a, k);
+  }
+  @Get("conversations/:id/messages") messages(
+    @Actor() a: Staff,
+    @Param("id") k: string,
+    @Query() q: unknown,
+  ) {
+    return this.crm.conversationMessages(a, k, q);
+  }
+  @Get("conversations/:id/links") links(
+    @Actor() a: Staff,
+    @Param("id") k: string,
+    @Query() q: unknown,
+  ) {
+    return this.crm.conversationLinks(a, k, q);
+  }
+  // Order references belong to the customer's profile, so this keeps the profile permission as well.
+  @Requires("communications.manage", "customers.manage")
+  @Get("conversations/:id/orders")
+  customerOrders(
+    @Actor() a: Staff,
+    @Param("id") k: string,
+    @Query() q: unknown,
+  ) {
+    return this.crm.conversationOrders(a, k, q);
   }
   @Post("conversations/:id/assignments") assign(
     @Actor() a: Staff,

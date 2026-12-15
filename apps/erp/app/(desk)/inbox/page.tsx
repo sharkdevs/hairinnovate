@@ -1,18 +1,28 @@
 import Link from "next/link";
 import { Field, Heading, Empty } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
-import { call, requirePerm, seg, type List } from "@/lib/api";
+import { call, requirePerm, seg } from "@/lib/api";
 import { threadChange } from "@/lib/relationships-actions";
+import { queueQuery, readQueue, type Paged, type Params } from "@/lib/queue";
+import { Pager, QueueControls } from "@/components/queue-controls";
 import { manualChannels } from "@hair/shared";
-export default async function Inbox() {
+
+const keys = { q: "q", status: "show", offset: "offset" };
+export default async function Inbox({
+  searchParams,
+}: {
+  searchParams: Promise<Params>;
+}) {
   await requirePerm("communications.manage");
+  const params = await searchParams;
+  const state = readQueue(params, keys, "ALL", ["ALL"]);
   const r = await call<
-    List<{
+    Paged<{
       id: string;
       channel: keyof typeof manualChannels;
       customer: { name: string; phone: string };
     }>
-  >("admin/conversations");
+  >(`admin/conversations?${queueQuery(state)}`);
   return (
     <>
       <Heading eyebrow="Relationships / Assisted sales" title="Manual inbox">
@@ -25,6 +35,15 @@ export default async function Inbox() {
       <div className="split">
         <section className="panel stack">
           <h2>Conversations</h2>
+          <QueueControls
+            path="/inbox"
+            params={params}
+            keys={keys}
+            state={state}
+            label="Find conversations"
+            searchLabel="Search by name or phone"
+            submitLabel="Search conversations"
+          />
           {r.items.length ? (
             r.items.map((c) => (
               <div key={c.id} className="record">
@@ -36,10 +55,21 @@ export default async function Inbox() {
               </div>
             ))
           ) : (
-            <Empty title="No conversations">
-              Open an internal contact record to begin.
+            <Empty
+              title={state.q ? "No matching conversations" : "No conversations"}
+            >
+              {state.q
+                ? "Check the spelling or phone number, or open a new record."
+                : "Open an internal contact record to begin."}
             </Empty>
           )}
+          <Pager
+            path="/inbox"
+            params={params}
+            keys={keys}
+            page={r}
+            noun="conversations"
+          />
         </section>
         <section className="panel stack">
           <h2>Open a record</h2>

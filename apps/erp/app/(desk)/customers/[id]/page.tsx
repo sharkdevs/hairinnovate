@@ -3,6 +3,8 @@ import { Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm, seg } from "@/lib/api";
 import { updateCustomer } from "@/lib/customer-actions";
+import { queueQuery, readQueue, type Paged, type Params } from "@/lib/queue";
+import { Pager, QueueControls } from "@/components/queue-controls";
 type Customer = {
   name: string;
   phone: string;
@@ -14,17 +16,32 @@ type Customer = {
     granted: boolean;
     createdAt: string;
   }[];
-  jobs: { id: string; jobNumber: string; status: string }[];
-  orders: { id: string; orderNumber: string; status: string }[];
 };
+type Activity = { id: string; status: string; createdAt: string };
+const orderKeys = { q: "oq", status: "os", offset: "oo" };
+const jobKeys = { q: "jq", status: "js", offset: "jo" };
 export default async function CustomerPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Params>;
 }) {
   const u = await requirePerm("customers.manage"),
     { id } = await params,
-    c = await call<Customer>(`admin/customers/${seg(id)}`);
+    query = await searchParams,
+    orderState = readQueue(query, orderKeys, "ALL", ["ALL"]),
+    jobState = readQueue(query, jobKeys, "ALL", ["ALL"]),
+    path = `/customers/${seg(id)}`;
+  const [c, orders, jobs] = await Promise.all([
+    call<Customer>(`admin/customers/${seg(id)}`),
+    call<Paged<Activity & { orderNumber: string }>>(
+      `admin/customers/${seg(id)}/orders?${queueQuery(orderState)}`,
+    ),
+    call<Paged<Activity & { jobNumber: string }>>(
+      `admin/customers/${seg(id)}/jobs?${queueQuery(jobState)}`,
+    ),
+  ]);
   return (
     <>
       <Heading eyebrow="Customers / Profile" title={c.name}>
@@ -34,29 +51,69 @@ export default async function CustomerPage({
       <div className="two">
         <section className="panel stack">
           <h2>Branch activity</h2>
-          {!c.jobs.length && !c.orders.length && (
+          {!orders.total && !jobs.total && !orderState.q && !jobState.q && (
             <p>No linked jobs or orders.</p>
           )}
-          {c.jobs.map((j) => (
-            <p key={j.id}>
-              {has(u, "services.manage") ? (
-                <Link href={`/services/jobs/${seg(j.id)}`}>{j.jobNumber}</Link>
-              ) : (
-                j.jobNumber
-              )}{" "}
-              · {statusLabel(j.status)}
-            </p>
-          ))}
-          {c.orders.map((o) => (
+          <h3>Orders</h3>
+          <QueueControls
+            path={path}
+            params={query}
+            keys={orderKeys}
+            state={orderState}
+            label="Find customer orders"
+            searchLabel="Find an order by reference"
+            submitLabel="Search orders"
+          />
+          {!orders.items.length && orderState.q && (
+            <p>No order in this branch matches that reference.</p>
+          )}
+          {orders.items.map((o) => (
             <p key={o.id}>
               {has(u, "orders.read") ? (
                 <Link href={`/orders/${seg(o.id)}`}>{o.orderNumber}</Link>
               ) : (
                 o.orderNumber
               )}{" "}
-              · {statusLabel(o.status)}
+              · {statusLabel(o.status)} · {localDate(o.createdAt)} (Nairobi)
             </p>
           ))}
+          <Pager
+            path={path}
+            params={query}
+            keys={orderKeys}
+            page={orders}
+            noun="orders"
+          />
+          <h3>Service jobs</h3>
+          <QueueControls
+            path={path}
+            params={query}
+            keys={jobKeys}
+            state={jobState}
+            label="Find customer service jobs"
+            searchLabel="Find a job by number"
+            submitLabel="Search jobs"
+          />
+          {!jobs.items.length && jobState.q && (
+            <p>No job in this branch matches that number.</p>
+          )}
+          {jobs.items.map((j) => (
+            <p key={j.id}>
+              {has(u, "services.manage") ? (
+                <Link href={`/services/jobs/${seg(j.id)}`}>{j.jobNumber}</Link>
+              ) : (
+                j.jobNumber
+              )}{" "}
+              · {statusLabel(j.status)} · {localDate(j.createdAt)} (Nairobi)
+            </p>
+          ))}
+          <Pager
+            path={path}
+            params={query}
+            keys={jobKeys}
+            page={jobs}
+            noun="jobs"
+          />
           <h2>Addresses</h2>
           {c.addresses.map((a) => (
             <p key={a.id}>

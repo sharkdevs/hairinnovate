@@ -178,7 +178,15 @@ export const basePriceList = z
     items: z
       .array(
         z
-          .object({ variantId: uuid, price: money, minimumQuantity: quantity })
+          .object({
+            variantId: uuid,
+            // Trade selection and checkout both reject non-positive prices, so a zero line is never accepted.
+            price: money.refine(
+              (v) => /[1-9]/.test(v),
+              "Price must be positive",
+            ),
+            minimumQuantity: quantity,
+          })
           .strict(),
       )
       .min(1)
@@ -196,9 +204,23 @@ export const accountStatus = z
   .object({ status: z.enum(["APPROVED", "SUSPENDED"]) })
   .strict();
 export const message = z.object({ text: text(1000) }).strict();
+// Staff may pick the order from a search or type its HI- reference; exactly one identifies it.
 export const orderLink = z
-  .object({ orderId: uuid, campaign: text(80).optional() })
-  .strict();
+  .object({
+    orderId: uuid.optional(),
+    orderNumber: z
+      .string()
+      .trim()
+      .regex(/^HI-[0-9a-fA-F]{24}$/)
+      .transform((value) => `HI-${value.slice(3).toLowerCase()}`)
+      .optional(),
+    campaign: text(80).optional(),
+  })
+  .strict()
+  .refine(
+    (v) => (v.orderId === undefined) !== (v.orderNumber === undefined),
+    "Provide an order id or reference",
+  );
 export const template = z
   .object({
     code: z.string().regex(/^[A-Z][A-Z0-9_]{1,79}$/),
@@ -222,6 +244,7 @@ export const noticeList = pagination.extend({
 });
 const search = z.string().trim().max(80).optional();
 export const customerSearch = pagination.extend({ q: search });
+export const recordSearch = pagination.extend({ q: search });
 export const requestQueue = pagination.extend({
   q: search,
   status: z.enum(["REQUESTED", "RECEIVED"]).optional(),

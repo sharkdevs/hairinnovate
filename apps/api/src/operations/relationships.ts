@@ -6,6 +6,7 @@ import {
   activeStaff,
   branch,
   contactSelect,
+  contains,
   eligibleStaff,
   id,
   matchContact,
@@ -132,6 +133,46 @@ export class RelationshipService {
     return c;
   }
 
+  async customerOrders(actor: Staff, customerId: string, query: unknown) {
+    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    return this.db.$transaction(async (tx) => {
+      await scopedCustomer(tx, actor, customerId);
+      const where = {
+        customerId,
+        branchId: branch(actor),
+        ...(q ? { orderNumber: contains(q) } : {}),
+      };
+      const rows = await tx.order.findMany({
+        where,
+        select: { id: true, orderNumber: true, status: true, createdAt: true },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: offset,
+        take: limit + 1,
+      });
+      return pageOf(rows, await tx.order.count({ where }), offset, limit);
+    });
+  }
+
+  async customerJobs(actor: Staff, customerId: string, query: unknown) {
+    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    return this.db.$transaction(async (tx) => {
+      await scopedCustomer(tx, actor, customerId);
+      const where = {
+        customerId,
+        branchId: branch(actor),
+        ...(q ? { jobNumber: contains(q) } : {}),
+      };
+      const rows = await tx.serviceJob.findMany({
+        where,
+        select: { id: true, jobNumber: true, status: true, createdAt: true },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: offset,
+        take: limit + 1,
+      });
+      return pageOf(rows, await tx.serviceJob.count({ where }), offset, limit);
+    });
+  }
+
   address(actor: Staff, customerId: string, raw: unknown) {
     const d = input.parse(input.address, raw);
     return this.db.$transaction(async (tx) => {
@@ -159,45 +200,64 @@ export class RelationshipService {
   }
 
   async lists(actor: Staff, query: unknown) {
-    return {
-      items: await this.db.tradePriceList.findMany({
-        where: { branchId: branch(actor), active: true },
-        orderBy: { id: "asc" },
-        select: listView,
-        ...page(query),
-      }),
+    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    const where = {
+      branchId: branch(actor),
+      active: true,
+      ...(q ? { priceList: { name: contains(q) } } : {}),
     };
+    const [rows, total] = await this.db.$transaction([
+      this.db.tradePriceList.findMany({
+        where,
+        orderBy: [{ priceList: { name: "asc" } }, { id: "asc" }],
+        select: listView,
+        skip: offset,
+        take: limit + 1,
+      }),
+      this.db.tradePriceList.count({ where }),
+    ]);
+    return pageOf(rows, total, offset, limit);
   }
 
   async baseLists(actor: Staff, query: unknown) {
-    return {
-      items: await this.db.priceList.findMany({
-        where: {
-          active: true,
-          currency: "KES",
-          OR: [
-            { tradeLists: { none: {} } },
-            { tradeLists: { some: { branchId: branch(actor) } } },
-          ],
-        },
+    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    const where = {
+      active: true,
+      currency: "KES",
+      OR: [
+        { tradeLists: { none: {} } },
+        { tradeLists: { some: { branchId: branch(actor) } } },
+      ],
+      ...(q ? { name: contains(q) } : {}),
+    };
+    const [rows, total] = await this.db.$transaction([
+      this.db.priceList.findMany({
+        where,
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        ...page(query),
+        skip: offset,
+        take: limit + 1,
         select: {
           id: true,
           name: true,
           currency: true,
           items: {
             take: 100,
+            orderBy: { variantId: "asc" },
             select: {
               variantId: true,
               price: true,
               minimumQuantity: true,
               currency: true,
+              variant: {
+                select: { sku: true, product: { select: { name: true } } },
+              },
             },
           },
         },
       }),
-    };
+      this.db.priceList.count({ where }),
+    ]);
+    return pageOf(rows, total, offset, limit);
   }
 
   createBaseList(actor: Staff, raw: unknown) {
@@ -305,14 +365,38 @@ export class RelationshipService {
   }
 
   async accounts(actor: Staff, query: unknown) {
-    return {
-      items: await this.db.tradeAccount.findMany({
-        where: { priceList: { branchId: branch(actor) } },
-        orderBy: { id: "asc" },
-        select: accountView,
-        ...page(query),
-      }),
+    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    const where = {
+      priceList: { branchId: branch(actor) },
+      ...(q
+        ? {
+            OR: [
+              { businessName: contains(q) },
+              { customer: { OR: nameOrPhone(q) } },
+            ],
+          }
+        : {}),
     };
+    const [rows, total] = await this.db.$transaction([
+      this.db.tradeAccount.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        select: {
+          ...accountView,
+          customer: { select: { name: true, phone: true } },
+          priceList: {
+            select: {
+              minimumUnits: true,
+              priceList: { select: { name: true } },
+            },
+          },
+        },
+        skip: offset,
+        take: limit + 1,
+      }),
+      this.db.tradeAccount.count({ where }),
+    ]);
+    return pageOf(rows, total, offset, limit);
   }
 
   account(actor: Staff, raw: unknown) {
@@ -411,11 +495,17 @@ export class RelationshipService {
   }
 
   async threads(actor: Staff, query: unknown) {
-    return {
-      items: await this.db.conversation.findMany({
-        where: { branchId: branch(actor) },
+    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    const where = {
+      branchId: branch(actor),
+      ...(q ? { customer: { OR: nameOrPhone(q) } } : {}),
+    };
+    const [rows, total] = await this.db.$transaction([
+      this.db.conversation.findMany({
+        where,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-        ...page(query),
+        skip: offset,
+        take: limit + 1,
         select: {
           id: true,
           channel: true,
@@ -428,7 +518,9 @@ export class RelationshipService {
           },
         },
       }),
-    };
+      this.db.conversation.count({ where }),
+    ]);
+    return pageOf(rows, total, offset, limit);
   }
 
   async assignees(actor: Staff, query: unknown) {
@@ -483,6 +575,87 @@ export class RelationshipService {
     return t;
   }
 
+  // Full note and link history is read a page at a time; the detail read above only carries the latest entries.
+  async conversationMessages(actor: Staff, threadId: string, query: unknown) {
+    const { offset, limit } = input.parse(input.recordSearch, query);
+    return this.db.$transaction(async (tx) => {
+      await thread(tx, actor, threadId);
+      const where = { conversationId: threadId };
+      const rows = await tx.conversationMessage.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: offset,
+        take: limit + 1,
+      });
+      return pageOf(
+        rows,
+        await tx.conversationMessage.count({ where }),
+        offset,
+        limit,
+      );
+    });
+  }
+
+  async conversationLinks(actor: Staff, threadId: string, query: unknown) {
+    const { offset, limit } = input.parse(input.recordSearch, query);
+    return this.db.$transaction(async (tx) => {
+      await thread(tx, actor, threadId);
+      const where = { conversationId: threadId };
+      const rows = await tx.attributionTouchpoint.findMany({
+        where,
+        include: { order: { select: { id: true, orderNumber: true } } },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: offset,
+        take: limit + 1,
+      });
+      return pageOf(
+        rows,
+        await tx.attributionTouchpoint.count({ where }),
+        offset,
+        limit,
+      );
+    });
+  }
+
+  // Orders of the conversation's own customer in this branch, found by their HI- reference.
+  async conversationOrders(actor: Staff, threadId: string, query: unknown) {
+    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    return this.db.$transaction(async (tx) => {
+      const conversation = await thread(tx, actor, threadId);
+      const where = {
+        customerId: conversation.customerId,
+        branchId: branch(actor),
+        ...(q ? { orderNumber: contains(q) } : {}),
+      };
+      const rows = await tx.order.findMany({
+        where,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          createdAt: true,
+          attributionTouchpoints: {
+            where: { conversationId: threadId },
+            select: { id: true },
+            take: 1,
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: offset,
+        take: limit + 1,
+      });
+      return pageOf(
+        rows.map(({ attributionTouchpoints, ...order }) => ({
+          ...order,
+          linked: attributionTouchpoints.length > 0,
+        })),
+        await tx.order.count({ where }),
+        offset,
+        limit,
+      );
+    });
+  }
+
   assign(actor: Staff, threadId: string, raw: unknown) {
     const d = input.parse(input.assignment, raw);
     return this.db.$transaction(async (tx) => {
@@ -515,14 +688,14 @@ export class RelationshipService {
         );
       const order = await tx.order.findFirst({
         where: {
-          id: d.orderId,
+          ...(d.orderId ? { id: d.orderId } : { orderNumber: d.orderNumber }),
           branchId: branch(actor),
           customerId: conversation.customerId,
         },
         select: { id: true },
       });
       if (!order) throw missing();
-      const key = { conversationId: threadId, orderId: d.orderId };
+      const key = { conversationId: threadId, orderId: order.id };
       await tx.attributionTouchpoint.createMany({
         data: [
           {

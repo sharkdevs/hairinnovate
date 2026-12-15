@@ -27,8 +27,8 @@ export default async function Pos({
     ),
     call<List<Location>>("admin/locations"),
     has(u, "customers.manage")
-      ? call<List<Option>>("admin/customers?limit=100")
-      : Promise.resolve({ items: [] } as List<Option>),
+      ? call<List<Option & { phone?: string }>>("admin/customers?limit=100")
+      : Promise.resolve({ items: [] } as List<Option & { phone?: string }>),
   ]);
   const variants = products.items
     .filter((p) => p.published && !p.archived)
@@ -64,7 +64,11 @@ export default async function Pos({
           <SaleRegister
             variants={variants}
             locations={locations.items.map(({ id, name }) => ({ id, name }))}
-            customers={customers.items.map(({ id, name }) => ({ id, name }))}
+            customers={customers.items.map(({ id, name, phone }) => ({
+              id,
+              name,
+              phone,
+            }))}
             canChooseCustomer={has(u, "customers.manage")}
             canTrade={has(u, "customers.manage") && has(u, "trade.manage")}
             canDiscount={has(u, "discount.apply")}

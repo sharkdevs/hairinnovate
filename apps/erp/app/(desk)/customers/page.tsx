@@ -1,23 +1,22 @@
 import Link from "next/link";
 import { Empty, Field, Heading } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
-import { call, requirePerm, seg, type List } from "@/lib/api";
+import { call, requirePerm, seg } from "@/lib/api";
 import { linkCustomer, saveCustomer } from "@/lib/customer-actions";
+import { queueQuery, readQueue, type Paged, type Params } from "@/lib/queue";
+import { Pager, QueueControls } from "@/components/queue-controls";
+
+const keys = { q: "q", status: "show", offset: "offset" };
 export default async function Customers({
   searchParams,
 }: {
-  searchParams: Promise<{ offset?: string }>;
+  searchParams: Promise<Params>;
 }) {
   await requirePerm("customers.manage");
-  const n = Math.max(
-    0,
-    Math.min(
-      100000,
-      Number.parseInt((await searchParams).offset ?? "0", 10) || 0,
-    ),
-  );
-  const r = await call<List<{ id: string; name: string; phone: string }>>(
-    `admin/customers?limit=50&offset=${n}`,
+  const params = await searchParams;
+  const state = readQueue(params, keys, "ALL", ["ALL"]);
+  const r = await call<Paged<{ id: string; name: string; phone: string }>>(
+    `admin/customers?${queueQuery(state)}`,
   );
   return (
     <>
@@ -27,6 +26,15 @@ export default async function Customers({
       <div className="split">
         <section className="panel stack">
           <h2>Branch customers</h2>
+          <QueueControls
+            path="/customers"
+            params={params}
+            keys={keys}
+            state={state}
+            label="Find branch customers"
+            searchLabel="Search by name or phone"
+            submitLabel="Search customers"
+          />
           {r.items.length ? (
             r.items.map((c) => (
               <div className="record" key={c.id}>
@@ -35,20 +43,19 @@ export default async function Customers({
               </div>
             ))
           ) : (
-            <Empty title="No customers">
-              Add or match a contact to get started.
+            <Empty title={state.q ? "No matching customers" : "No customers"}>
+              {state.q
+                ? "Check the spelling or phone number, or add the contact."
+                : "Add or match a contact to get started."}
             </Empty>
           )}
-          <div className="actions">
-            {n > 0 && (
-              <Link href={`/customers?offset=${Math.max(0, n - 50)}`}>
-                Previous contacts
-              </Link>
-            )}
-            {r.items.length === 50 && (
-              <Link href={`/customers?offset=${n + 50}`}>Next contacts</Link>
-            )}
-          </div>
+          <Pager
+            path="/customers"
+            params={params}
+            keys={keys}
+            page={r}
+            noun="contacts"
+          />
         </section>
         <section className="panel stack">
           <h2>Find or add contact</h2>

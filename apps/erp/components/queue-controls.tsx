@@ -19,15 +19,17 @@ export function QueueControls({
   statuses,
   label,
   searchLabel,
+  submitLabel = "Apply filters",
   focus,
 }: {
   path: string;
   params: Params;
   keys: QueueKeys;
   state: QueueState;
-  statuses: { value: string; label: string }[];
+  statuses?: QueueOption[];
   label: string;
   searchLabel: string;
+  submitLabel?: string;
   focus?: { key: string; value: string; options: QueueOption[] };
 }) {
   const own = new Set([...Object.values(keys), ...(focus ? [focus.key] : [])]);
@@ -44,7 +46,7 @@ export function QueueControls({
           <input key={key} type="hidden" name={key} value={value} />
         ),
       )}
-      <div className="two">
+      <div className={statuses ? "two" : undefined}>
         <Field label={searchLabel}>
           <input
             type="search"
@@ -53,15 +55,17 @@ export function QueueControls({
             maxLength={80}
           />
         </Field>
-        <Field label="Show">
-          <select name={keys.status} defaultValue={state.status}>
-            {statuses.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {statuses && (
+          <Field label="Show">
+            <select name={keys.status} defaultValue={state.status}>
+              {statuses.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
       </div>
       {focus && (
         <Field label="Due date or assignment (open jobs only)">
@@ -76,7 +80,7 @@ export function QueueControls({
       )}
       <div className="actions">
         <button type="submit" className="button secondary">
-          Apply filters
+          {submitLabel}
         </button>
         {(state.q || state.offset > 0 || focus?.value) && (
           <Link

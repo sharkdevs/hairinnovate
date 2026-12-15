@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, has, issue, requirePerm, seg, text } from "./api";
+import { readTradeLines } from "./trade-lines";
 export async function tradeChange(
   op: "base" | "list" | "account" | "approval",
   id: string,
@@ -14,22 +15,19 @@ export async function tradeChange(
     body,
     method = "POST";
   switch (op) {
-    case "base":
+    case "base": {
       if (!has(u, "prices.edit"))
         return { error: "Price-edit permission is required." };
+      const items = readTradeLines(f);
+      if (!items)
+        return {
+          error:
+            "Check every SKU line: choose a variant, a positive price and a minimum of at least 1.",
+        };
       path = "base-price-lists";
-      body = {
-        name: g("name"),
-        currency: "KES",
-        items: [
-          {
-            variantId: g("variantId"),
-            price: g("price"),
-            minimumQuantity: Number(g("minimum")),
-          },
-        ],
-      };
+      body = { name: g("name"), currency: "KES", items };
       break;
+    }
     case "list":
       path = "price-lists";
       body = { priceListId: g("listId"), minimumUnits: Number(g("minimum")) };

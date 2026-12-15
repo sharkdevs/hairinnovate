@@ -5,6 +5,8 @@ import { Field, Money } from "@hair/ui";
 import { Submit } from "@hair/ui/forms";
 import type { CounterBasket, CounterQuote } from "@hair/contracts";
 import { previewSale } from "@/lib/sale-actions";
+import type { Person } from "@/lib/customer-options";
+import { CustomerPicker } from "./customer-picker";
 import { PosItems, type Choice, type RegisterLine } from "./pos-items";
 
 type Option = { id: string; name: string };
@@ -52,7 +54,7 @@ export function SaleRegister({
 }: {
   variants: Choice[];
   locations: Option[];
-  customers: Option[];
+  customers: Person[];
   canTrade: boolean;
   canDiscount: boolean;
   canChooseCustomer: boolean;
@@ -139,29 +141,19 @@ export function SaleRegister({
           </Field>
         )}
         {canChooseCustomer && (
-          <Field
+          <CustomerPicker
+            name="customer"
             label={
               channel === "TRADE"
                 ? "Approved trade customer"
                 : "Customer (leave blank for guest)"
             }
-          >
-            <select
-              name="customer"
-              required={channel === "TRADE"}
-              value={customerId}
-              onChange={(e) => setCustomer(e.target.value)}
-            >
-              <option value="">
-                {channel === "TRADE" ? "Choose an account" : "Guest"}
-              </option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+            blankLabel={channel === "TRADE" ? "Choose an account" : "Guest"}
+            required={channel === "TRADE"}
+            initial={customers}
+            value={customerId}
+            onChange={setCustomer}
+          />
         )}
         {canDiscount && channel === "POS" && (
           <details>

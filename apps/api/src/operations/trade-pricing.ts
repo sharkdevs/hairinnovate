@@ -26,7 +26,7 @@ export async function tradeLinePrice(
       JOIN "Branch" b ON b.id = t."branchId"
       WHERE a."customerId" = ${id(customerId)}::uuid AND t."branchId" = ${id(branchId)}::uuid
         AND i."variantId" = ${id(variantId)}::uuid AND a.status = 'APPROVED' AND t.active AND p.active AND v.active
-        AND i.currency = p.currency AND p.currency = v.currency AND p.currency = 'KES' AND i.price >= 0
+        AND i.currency = p.currency AND p.currency = v.currency AND p.currency = 'KES' AND i.price > 0
         AND NOT prod.archived AND b.active
       FOR SHARE OF a,t,p,i,v,prod,b`;
   if (!line)
