@@ -3,6 +3,16 @@ import { existsSync } from "node:fs";
 import { assertTestEnvironment } from "./scripts/test-environment";
 if (existsSync(".env.test")) process.loadEnvFile(".env.test");
 assertTestEnvironment(process.env);
+// Synthetic fee for the disposable browser API only; never a merchant rate or a pilot default.
+const browserDeliveryFee = "250.00";
+if (
+  process.env.COMMERCE_TEST_DELIVERY_FEE_KES &&
+  process.env.COMMERCE_TEST_DELIVERY_FEE_KES !== browserDeliveryFee
+)
+  throw new Error(
+    `Browser verification uses COMMERCE_TEST_DELIVERY_FEE_KES=${browserDeliveryFee}.`,
+  );
+process.env.COMMERCE_TEST_DELIVERY_FEE_KES = browserDeliveryFee;
 const startupTimeout = process.env.CI ? 90_000 : 240_000;
 export default defineConfig({
   testDir: "./tests/e2e",
