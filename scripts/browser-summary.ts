@@ -6,6 +6,18 @@ import type {
   TestResult,
 } from "@playwright/test/reporter";
 
+/** Describe and test titles only; scripts/browser-evidence.ts uses the same journey identity. */
+function journeyTitle(test: TestCase) {
+  const titles = [test.title];
+  for (
+    let suite = test.parent;
+    suite.type === "describe";
+    suite = suite.parent!
+  )
+    titles.unshift(suite.title);
+  return titles.join(" › ");
+}
+
 /** CI can publish outcomes, not traces, callback arguments or signed-in screenshots. */
 export default class BrowserSummary implements Reporter {
   private readonly tests: {
@@ -17,7 +29,7 @@ export default class BrowserSummary implements Reporter {
 
   onTestEnd(test: TestCase, result: TestResult) {
     this.tests.push({
-      title: test.title,
+      title: journeyTitle(test),
       project: test.parent.project()?.name ?? "",
       status: result.status,
       durationMs: result.duration,
