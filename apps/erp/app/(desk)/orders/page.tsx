@@ -30,7 +30,8 @@ export default async function Orders({
       </Heading>
       <section className="panel stack">
         <h2>Order register</h2>
-        <form action="/orders" className="row">
+        {/* Remount on filter change: client navigation (Clear filters, back) does not re-apply a select's defaultValue. */}
+        <form key={orderQuery(filters, 0)} action="/orders" className="row">
           <Field label="Order or receipt reference">
             <input
               name="reference"

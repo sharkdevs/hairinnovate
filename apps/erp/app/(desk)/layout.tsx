@@ -43,7 +43,8 @@ export default async function DeskLayout({
         </div>
       </header>
       <Nav links={links} />
-      <main id="main" className="workspace shell">
+      {/* Focusable skip-link target, so keyboard focus (and the next Tab) lands inside main. */}
+      <main id="main" tabIndex={-1} className="workspace shell">
         {children}
       </main>
     </>

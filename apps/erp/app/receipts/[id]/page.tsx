@@ -51,7 +51,11 @@ export default async function ReceiptPage({
   const { original, current } = await readReceipt(id);
   const { currency } = original;
   return (
-    <main id="main" className="receipt-page shell workspace stack">
+    <main
+      id="main"
+      tabIndex={-1}
+      className="receipt-page shell workspace stack"
+    >
       <div className="actions">
         <Link href={`/orders/${seg(id)}`} prefetch={false}>
           Back to order

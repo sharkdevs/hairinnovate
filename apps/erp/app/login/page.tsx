@@ -4,7 +4,7 @@ import { login } from "@/lib/auth-actions";
 export const metadata = { title: "Staff sign-in" };
 export default function Login() {
   return (
-    <main className="login-wrap" id="main">
+    <main className="login-wrap" id="main" tabIndex={-1}>
       <div className="login-aside">
         <Brand staff />
         <p className="display">

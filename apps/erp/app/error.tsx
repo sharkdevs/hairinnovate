@@ -2,7 +2,7 @@
 import { Heading } from "@hair/ui";
 export default function ErrorPage({ reset }: { reset: () => void }) {
   return (
-    <main id="main" className="workspace shell">
+    <main id="main" tabIndex={-1} className="workspace shell">
       <Heading title="Workspace unavailable">
         The service couldn’t load this page. Please try again.
       </Heading>
