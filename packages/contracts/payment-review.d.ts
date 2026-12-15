@@ -20,6 +20,8 @@ export interface ReviewedPayment {
     status: string;
     createdAt: string;
     resolvedAt: string | null;
+    /** When a verified, fully matching success arrived after expiry; it was rejected and settled nothing. */
+    lateSuccessAt: string | null;
   }[];
   hasMoreAttempts: boolean;
 }
@@ -37,4 +39,7 @@ export interface PaymentReview {
   }[];
   unsettled: ReviewedPayment[];
   hasMore: boolean;
+  /** Late-success exceptions received on `date` (Nairobi), newest first. */
+  lateSuccesses: ReviewedPayment[];
+  moreLateSuccesses: boolean;
 }

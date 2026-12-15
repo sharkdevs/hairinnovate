@@ -154,6 +154,32 @@ export default async function Payments({
           )}
         </section>
         {report && (
+          <section
+            className="panel stack"
+            id="late-successes"
+            aria-labelledby="late-successes-title"
+          >
+            <h2 id="late-successes-title">Late success exceptions</h2>
+            <p>
+              Signed test successes received on this date after their payment
+              window expired. Each was rejected and is not in the closing above.
+              Times are in Nairobi.
+            </p>
+            {report.lateSuccesses.map((p) => (
+              <PaymentDetails payment={p} key={p.paymentId} />
+            ))}
+            {!report.lateSuccesses.length && (
+              <p>No late success exceptions on this date.</p>
+            )}
+            {report.moreLateSuccesses && (
+              <p className="notice">
+                Showing the latest {report.lateSuccesses.length}. Find earlier
+                exceptions by payment ID or provider reference.
+              </p>
+            )}
+          </section>
+        )}
+        {report && (
           <section className="panel stack" id="unsettled">
             <h2>Unsettled payments</h2>
             <p>

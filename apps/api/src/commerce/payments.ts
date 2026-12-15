@@ -1,4 +1,4 @@
-import type { Order, PrismaClient } from "@prisma/client";
+import type { Order, Prisma, PrismaClient } from "@prisma/client";
 import { commitReservation, releaseReservation } from "../inventory/ledger";
 import { paymentProvider } from "./payment-provider";
 import { fingerprint, type TestCallback } from "./rules";
@@ -53,6 +53,49 @@ export async function cancelUnpaid(
     where: { id: order.id },
     data: { paymentStatus: "CANCELLED" },
   });
+}
+
+/** Append-only evidence of a verified, fully matching success received after expiry. It settles nothing. */
+export const lateSuccessAction = "PAYMENT_LATE_SUCCESS_RECEIVED";
+type CallbackAttempt = Prisma.PaymentAttemptGetPayload<{
+  include: { payment: true };
+}>;
+
+// Only the reservation expiry cancels without a staff actor, and never after a capture.
+async function cancelledByExpiry(
+  tx: Tx,
+  order: Order,
+  attempt: CallbackAttempt,
+) {
+  return (
+    order.status === "CANCELLED" &&
+    attempt.status === "CANCELLED" &&
+    attempt.payment.status === "CANCELLED" &&
+    order.paid.isZero() &&
+    attempt.payment.captured.isZero() &&
+    !!order.expiresAt &&
+    !!attempt.resolvedAt &&
+    attempt.resolvedAt >= order.expiresAt &&
+    (await tx.orderStatusHistory.count({
+      where: { orderId: order.id, toStatus: "CANCELLED", actorId: null },
+    })) > 0
+  );
+}
+
+// Once per attempt: every delivery for the order already holds its lock, so this read-then-append cannot race.
+async function recordLateSuccess(
+  tx: Tx,
+  attemptId: string,
+  attemptState: "PENDING" | "CANCELLED",
+) {
+  const where = {
+    action: lateSuccessAction,
+    entityType: "PaymentAttempt",
+    entityId: attemptId,
+    actorId: null,
+  };
+  if (await tx.auditEvent.findFirst({ where, select: { id: true } })) return;
+  await tx.auditEvent.create({ data: { ...where, details: { attemptState } } });
 }
 
 /** Call from the local worker. Bounded and restartable; state is rechecked after taking the order lock. */
@@ -194,11 +237,21 @@ export async function verifiedCallback(
         attempt.status !== "PENDING" ||
         attempt.payment.status !== "PENDING"
       ) {
+        // Rejected either way; keep the evidence by committing before the conflict is raised.
+        if (
+          input.status === "SUCCEEDED" &&
+          (await cancelledByExpiry(tx, order, attempt))
+        ) {
+          await recordLateSuccess(tx, attempt.id, "CANCELLED");
+          return "TERMINAL";
+        }
         throw conflict("Terminal payment cannot transition");
       }
       const now = await dbTime(tx);
       if (!order.expiresAt || order.expiresAt <= now) {
         await cancelUnpaid(tx, order, true);
+        if (input.status === "SUCCEEDED" && order.expiresAt)
+          await recordLateSuccess(tx, attempt.id, "PENDING");
         return "EXPIRED";
       }
       if (input.status === "SUCCEEDED") {
@@ -258,5 +311,7 @@ export async function verifiedCallback(
     return "OK";
   });
   if (outcome === "EXPIRED") throw conflict("Order expired before settlement");
+  if (outcome === "TERMINAL")
+    throw conflict("Terminal payment cannot transition");
   return { received: true };
 }

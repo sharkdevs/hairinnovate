@@ -18,6 +18,7 @@ import { paymentClosing, paymentLookup } from "@hair/validation";
 import { Actor, Requires } from "../auth/access";
 import { Db } from "../db";
 import { read, uuid } from "./input";
+import { lateSuccessAction } from "./payments";
 import {
   commerceTx,
   dbTime,
@@ -30,6 +31,7 @@ import {
 
 const permissions = ["reports.read", "orders.read"];
 const pageSize = 20;
+const lateLimit = 50;
 const methods = ["CASH", "TEST"];
 function selection(
   take: number,
@@ -63,10 +65,14 @@ function selection(
     },
   } satisfies Prisma.PaymentSelect;
 }
+type Reviewed = Prisma.PaymentGetPayload<{
+  select: ReturnType<typeof selection>;
+}>;
 function project(
-  p: Prisma.PaymentGetPayload<{ select: ReturnType<typeof selection> }>,
+  p: Reviewed,
   limit: number,
   now: Date,
+  late: Map<string, Date>,
 ): ReviewedPayment {
   return {
     paymentId: p.id,
@@ -86,16 +92,68 @@ function project(
       ...a,
       createdAt: a.createdAt.toISOString(),
       resolvedAt: a.resolvedAt?.toISOString() ?? null,
+      lateSuccessAt: late.get(a.id)?.toISOString() ?? null,
     })),
     hasMoreAttempts: p.attempts.length > limit,
+  };
+}
+
+// Only the first receipt time is projected; the stored evidence detail stays internal.
+async function lateSuccesses(tx: Tx, payments: Reviewed[]) {
+  const ids = payments.flatMap((p) => p.attempts.map((a) => a.id));
+  const rows = ids.length
+    ? await tx.auditEvent.findMany({
+        where: {
+          action: lateSuccessAction,
+          entityType: "PaymentAttempt",
+          actorId: null,
+          entityId: { in: ids },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { entityId: true, createdAt: true },
+      })
+    : [];
+  return new Map(rows.map((r) => [r.entityId, r.createdAt]));
+}
+
+const nairobiDay = (date: string) => {
+  const start = new Date(`${date}T00:00:00+03:00`);
+  return { start, end: new Date(+start + 86400000) };
+};
+
+// Exceptions received on the business date, scoped to the branch in the database.
+async function lateOnDate(tx: Tx, branchId: string, date: string) {
+  const { start, end } = nairobiDay(date);
+  const ids = await tx.$queryRaw<{ id: string }[]>`
+    SELECT e."entityId" AS id
+    FROM "AuditEvent" e
+    JOIN "PaymentAttempt" a ON a.id = e."entityId"
+    JOIN "Payment" p ON p.id = a."paymentId"
+    JOIN "Order" o ON o.id = p."orderId"
+    WHERE e.action = ${lateSuccessAction} AND e."entityType" = 'PaymentAttempt'
+      AND e."actorId" IS NULL AND o."branchId" = ${branchId}::uuid
+      AND p.method = 'TEST' AND e."createdAt" >= ${start} AND e."createdAt" < ${end}
+    ORDER BY e."createdAt" DESC, e.id DESC
+    LIMIT ${lateLimit + 1}`;
+  const attemptIds = ids.slice(0, lateLimit).map((r) => r.id);
+  const where = { id: { in: attemptIds } };
+  const payments = attemptIds.length
+    ? await tx.payment.findMany({
+        where: { order: { branchId }, attempts: { some: where } },
+        select: selection(1, where),
+      })
+    : [];
+  const rank = (p: Reviewed) => attemptIds.indexOf(p.attempts[0]!.id);
+  return {
+    payments: payments.sort((a, b) => rank(a) - rank(b)),
+    more: ids.length > lateLimit,
   };
 }
 
 // Each payment contributes at most one capture, regardless of retries or later refunds.
 // A test intent is not a capture: use the successful resolution, never initiation.
 async function closing(tx: Tx, branchId: string, date: string) {
-  const start = new Date(`${date}T00:00:00+03:00`);
-  const end = new Date(+start + 86400000);
+  const { start, end } = nairobiDay(date);
   return tx.$queryRaw<PaymentReview["rows"]>`
     WITH tenders AS (
       SELECT p.id, p.method, p.currency, p.captured, p."createdAt"
@@ -143,7 +201,12 @@ export class PaymentReviewService {
           select: selection(pageSize, attempt, (page - 1) * pageSize),
         });
         if (!payment || (page > 1 && !payment.attempts.length)) throw missing();
-        return project(payment, pageSize, await dbTime(tx));
+        return project(
+          payment,
+          pageSize,
+          await dbTime(tx),
+          await lateSuccesses(tx, [payment]),
+        );
       },
       { isolationLevel: "RepeatableRead" },
     );
@@ -170,12 +233,20 @@ export class PaymentReviewService {
           take: pageSize + 1,
           select: selection(1),
         });
+        const late = await lateOnDate(tx, branchId, date);
+        const unsettled = payments.slice(0, pageSize);
+        const received = await lateSuccesses(tx, [
+          ...unsettled,
+          ...late.payments,
+        ]);
         const now = await dbTime(tx);
         return {
           date,
           rows,
-          unsettled: payments.slice(0, pageSize).map((p) => project(p, 1, now)),
+          unsettled: unsettled.map((p) => project(p, 1, now, received)),
           hasMore: payments.length > pageSize,
+          lateSuccesses: late.payments.map((p) => project(p, 1, now, received)),
+          moreLateSuccesses: late.more,
         };
       },
       { isolationLevel: "RepeatableRead" },

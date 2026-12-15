@@ -1,10 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
+import { lateSuccessAction } from "../../apps/api/src/commerce/payments";
+import {
+  signTestCallback,
+  type TestCallback,
+} from "../../apps/api/src/commerce/rules";
+import { callbackSecret } from "../../apps/api/src/commerce/shared";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 import { takeStaffLoginSlot } from "./staff-login-window";
 
 const erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
+const api = process.env.API_BASE_URL ?? "http://127.0.0.1:4100/api/v1";
 
 async function pendingPayment() {
   assertTestEnvironment(process.env);
@@ -56,12 +63,92 @@ async function pendingPayment() {
   }
 }
 
-test("manager closes by Nairobi date and reviews a test payment without exposing the lookup in URLs", async ({
+/** An expired synthetic test payment that then receives one signed, fully matching success. */
+async function lateSuccess() {
+  assertTestEnvironment(process.env);
+  const secret = callbackSecret();
+  const db = new PrismaClient();
+  try {
+    const { id: locationId, branchId } = await db.location.findUniqueOrThrow({
+      where: { code: "NBO-SHOP" },
+    });
+    const suffix = randomUUID().replaceAll("-", "").slice(0, 24);
+    const event: TestCallback = {
+      eventId: randomUUID(),
+      orderNumber: `HI-${suffix}`,
+      paymentId: randomUUID(),
+      attemptId: randomUUID(),
+      providerReference: `test-${suffix}`,
+      amount: "43.75",
+      currency: "KES",
+      status: "SUCCEEDED",
+    };
+    await db.order.create({
+      data: {
+        orderNumber: event.orderNumber,
+        locationId,
+        branchId,
+        channel: "ONLINE",
+        currency: event.currency,
+        status: "PENDING_PAYMENT",
+        paymentStatus: "PENDING",
+        total: event.amount,
+        subtotal: event.amount,
+        contactName: "Hidden late contact",
+        expiresAt: new Date(Date.now() - 1000),
+        payments: {
+          create: {
+            id: event.paymentId,
+            method: "TEST",
+            status: "PENDING",
+            currency: event.currency,
+            amount: event.amount,
+            attempts: {
+              create: {
+                id: event.attemptId,
+                provider: "test",
+                providerReference: event.providerReference,
+              },
+            },
+          },
+        },
+      },
+    });
+    // Signed in the test process only, never in the browser or its trace.
+    const response = await fetch(`${api}/webhooks/payments/test`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        "Content-Type": "application/json",
+        "x-test-signature": signTestCallback(event, secret),
+      },
+      body: JSON.stringify(event),
+    });
+    expect(response.status).toBe(409);
+    expect(
+      await db.auditEvent.count({
+        where: { action: lateSuccessAction, entityId: event.attemptId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.paymentCallbackEvent.count({
+        where: { attemptId: event.attemptId },
+      }),
+    ).toBe(0);
+    return event;
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+test("manager closes by Nairobi date and reviews test payments and a late success exception without exposing lookups in URLs", async ({
   page,
 }) => {
   test.setTimeout(180000);
   const { paymentId, orderNumber, providerReference, deadline } =
     await pendingPayment();
+  const late = await lateSuccess();
   const urls: string[] = [];
   page.on("request", (r) => urls.push(r.url()));
   await page.goto(`${erp}/login`);
@@ -77,11 +164,26 @@ test("manager closes by Nairobi date and reviews a test payment without exposing
   await expect(
     page.getByRole("heading", { name: "Payment review" }),
   ).toBeVisible();
+  // The default business date is today in Nairobi, when the late success arrived.
+  const exception = page
+    .getByRole("region", { name: "Late success exceptions" })
+    .locator("article")
+    .filter({ hasText: late.providerReference });
+  await expect(
+    exception.getByRole("link", { name: late.orderNumber }),
+  ).toBeVisible();
+  await expect(exception).toContainText("Captured KES 0.00");
+  await expect(
+    exception.getByRole("group", { name: "Late success exception" }),
+  ).toContainText("never a screenshot");
   await page.getByLabel("Business date (Nairobi)").fill("2001-02-03");
   await page.getByRole("button", { name: "View closing" }).click();
   await expect(page).toHaveURL(/payments\?date=2001-02-03$/);
   await expect(
     page.getByText("No tenders or approved refunds on this date."),
+  ).toBeVisible();
+  await expect(
+    page.getByText("No late success exceptions on this date."),
   ).toBeVisible();
   await expect(
     page.getByText(providerReference, { exact: true }),
@@ -101,18 +203,36 @@ test("manager closes by Nairobi date and reviews a test payment without exposing
     await expect(match).toContainText("KES 41.25");
     await expect(match).toContainText(providerReference);
   }
-  await expect(page.getByText("Hidden synthetic contact")).toHaveCount(0);
-  expect(
-    urls.some(
-      (url) => url.includes(providerReference) || url.includes(paymentId),
-    ),
-  ).toBe(false);
+  await field.fill(late.providerReference);
+  await page.getByRole("button", { name: "Find payment" }).click();
+  await expect(field).toHaveValue("");
+  await expect(match).toContainText("Cancelled");
+  await expect(
+    match.getByRole("group", { name: "Late success exception" }),
+  ).toContainText("Late success received");
+  for (const hidden of ["Hidden synthetic contact", "Hidden late contact"])
+    await expect(page.getByText(hidden)).toHaveCount(0);
+  const lookups = [
+    providerReference,
+    paymentId,
+    late.providerReference,
+    late.paymentId,
+  ];
+  expect(urls.some((url) => lookups.some((v) => url.includes(v)))).toBe(false);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
-  await match.getByRole("link", { name: orderNumber }).click();
+  // The late lookup replaced the details; reopen the original pending payment before following its order.
+  await field.fill(providerReference);
+  await page.getByRole("button", { name: "Find payment" }).click();
+  await expect(field).toHaveValue("");
+  await expect(match).toContainText("Pending");
+  await expect(match).toContainText("KES 41.25");
+  const original = match.getByRole("link", { name: orderNumber });
+  await expect(original).toBeVisible();
+  await original.click();
   await expect(
     page.getByRole("heading", { name: orderNumber, level: 1 }),
   ).toBeVisible({ timeout: 60000 });
@@ -175,9 +295,5 @@ test("manager closes by Nairobi date and reviews a test payment without exposing
   await expect(reference).toHaveValue("");
   await expect(status).toHaveValue("");
   await expect(page.getByText("Hidden synthetic contact")).toHaveCount(0);
-  expect(
-    urls.some(
-      (url) => url.includes(providerReference) || url.includes(paymentId),
-    ),
-  ).toBe(false);
+  expect(urls.some((url) => lookups.some((v) => url.includes(v)))).toBe(false);
 });

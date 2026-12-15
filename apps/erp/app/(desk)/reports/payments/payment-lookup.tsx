@@ -134,6 +134,28 @@ export function PaymentDetails({ payment: p }: { payment: ReviewedPayment }) {
                   ? `Resolved ${localDate(a.resolvedAt)}`
                   : "No resolution recorded"}
               </p>
+              {a.lateSuccessAt && (
+                <div
+                  className="notice stack"
+                  role="group"
+                  aria-label="Late success exception"
+                >
+                  <strong>
+                    Late success received {localDate(a.lateSuccessAt)}
+                  </strong>
+                  <p>
+                    A signed test success matched this attempt after the payment
+                    window expired, so it was rejected. Nothing was captured,
+                    the order was not marked paid and no stock was sold.
+                  </p>
+                  <p>
+                    Verify it with the provider using this payment ID and
+                    provider reference, never a screenshot. This page only
+                    records the exception; it cannot settle, reopen or refund
+                    the order.
+                  </p>
+                </div>
+              )}
             </div>
           ))}
         </div>
