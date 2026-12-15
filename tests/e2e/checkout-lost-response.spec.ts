@@ -93,6 +93,16 @@ const placedFor = (f: Fixture) =>
       },
     }),
   );
+const bagLines = (f: Fixture) =>
+  withDb((db) =>
+    db.cartItem.findMany({
+      where: { variantId: f.variantId },
+      select: {
+        quantity: true,
+        cart: { select: { order: { select: { id: true } } } },
+      },
+    }),
+  ).then((lines) => lines.map((l) => [l.quantity, !!l.cart.order]).sort());
 async function noAxeViolations(page: Page) {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 }
@@ -108,16 +118,54 @@ async function fill(page: Page, name: string, phone: string) {
   await page.getByLabel("Phone number").fill(phone);
   await page.getByRole("checkbox").check();
 }
-// The server committed, but the browser never received the confirmation or its cookies.
-async function loseConfirmation(page: Page, place: () => Promise<void>) {
-  const context = page.context();
-  const before = await context.cookies();
-  await place();
-  await context.clearCookies();
-  await context.addCookies(before);
-}
+const alertOf = (page: Page) => page.getByRole("main").getByRole("alert");
+const panel = (page: Page) => page.locator(".checkout-form");
 const submittedPanel = (page: Page) =>
   page.getByRole("heading", { name: /This bag can.t be ordered again/ });
+
+/**
+ * A real interrupted response, with the browser's cookies untouched: the disposable database holds
+ * this bag's own checkout lock, so the storefront's 12 s API timeout reports an unknown outcome;
+ * the lock is then released and the API commits the order the browser never heard about.
+ */
+async function loseConfirmation(f: Fixture, place: () => Promise<void>) {
+  const { cartId } = await withDb((db) =>
+    db.cartItem.findFirstOrThrow({
+      where: { variantId: f.variantId, cart: { order: { is: null } } },
+      select: { cartId: true },
+    }),
+  );
+  let release!: () => void, held!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const locked = new Promise<void>((resolve) => (held = resolve));
+  const holding = withDb((db) =>
+    db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`cart:${cartId}`}, 0))`;
+        held();
+        await released;
+      },
+      { maxWait: 5000, timeout: 60000 },
+    ),
+  );
+  await Promise.race([locked, holding]);
+  try {
+    await place();
+  } finally {
+    release();
+    await holding;
+  }
+  await expect
+    .poll(async () => (await placedFor(f)).length, { timeout: 30000 })
+    .toBe(1);
+}
+async function placeUnconfirmed(page: Page) {
+  await page.getByRole("button", { name: "Place test order" }).click();
+  await expect(alertOf(page)).toContainText(
+    /couldn.t confirm whether your order was placed/,
+    { timeout: 30000 },
+  );
+}
 
 test("a lost confirmation is retrieved once with the same details, and a changed second tab never orders again", async ({
   page,
@@ -134,25 +182,62 @@ test("a lost confirmation is retrieved once with the same details, and a changed
     await other.goto(`${shop}/checkout`);
     await fill(page, name, phone);
     await fill(other, changed, phone);
+    await loseConfirmation(f, () => placeUnconfirmed(page));
 
-    let reference = "";
-    await loseConfirmation(page, async () => {
-      await page.getByRole("button", { name: "Place test order" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Order details" }),
-      ).toBeVisible();
-      reference = await page.getByRole("heading", { name: /^HI-/ }).innerText();
-    });
-
+    // Different details are refused; only ways to find the existing order remain.
     await other.getByRole("button", { name: "Place test order" }).click();
-    const alert = other.getByRole("main").getByRole("alert");
+    const alert = alertOf(other);
     await expect(alert).toContainText(
       "An order was already created from this bag",
     );
     await expect(alert).toContainText(/didn.t place another/);
-    await expect(alert).not.toContainText("Nothing was ordered");
+    await expect(alert).not.toContainText(/Nothing (?:was|has been) ordered/);
     await expect(alert).toBeFocused();
-    await expect(other.getByLabel("Full name")).toHaveValue(changed);
+    await expect(other.getByRole("button", { name: /Place test/ })).toHaveCount(
+      0,
+    );
+    await expect(other.getByLabel("Full name")).toHaveCount(0);
+    await expect(
+      panel(other).getByRole("link", { name: "Track your order" }),
+    ).toBeVisible();
+    await noAxeViolations(other);
+
+    await panel(other).getByRole("link", { name: "Check your order" }).click();
+    await expect(
+      other.getByRole("heading", { name: "Check your order" }),
+    ).toBeVisible();
+    await expect(other.getByRole("button", { name: /Place test/ })).toHaveCount(
+      0,
+    );
+    await expect(other.getByText(/Order total|Items subtotal/)).toHaveCount(0);
+
+    // An incomplete check is corrected as a check, never as an unplaced order.
+    await other.getByRole("button", { name: "Show my order" }).click();
+    await expect(alert).toContainText(
+      "Complete the highlighted details to look up this bag’s order",
+    );
+    await expect(alert).not.toContainText(/Nothing (?:was|has been) ordered/);
+    await expect(alert).toBeFocused();
+    await expect(alert.getByRole("link")).toHaveCount(3);
+    await expect(other.getByLabel("Phone number")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await expect(other.locator("#checkout-confirm-error")).toContainText(
+      "exactly the details you used for this bag’s order",
+    );
+    await expect(other.getByText(/Order total|Items subtotal/)).toHaveCount(0);
+    await noAxeViolations(other);
+
+    await fill(other, changed, phone);
+    await other.getByRole("button", { name: "Show my order" }).click();
+    await expect(alert).toContainText(
+      /don.t match the order already made from this bag/,
+    );
+    await expect(alert).toContainText(/never places another order/);
+    await expect(
+      other.getByRole("button", { name: "Show my order" }),
+    ).toBeVisible();
 
     await other.goto(`${shop}/cart`);
     await expect(submittedPanel(other)).toBeVisible();
@@ -173,25 +258,25 @@ test("a lost confirmation is retrieved once with the same details, and a changed
     await other
       .getByRole("link", { name: "Check with the same details" })
       .click();
-    await expect(
-      other.getByRole("heading", { name: "Check your order" }),
-    ).toBeVisible();
-    await expect(
-      other.getByRole("button", { name: "Place test order" }),
-    ).toHaveCount(0);
-    await fill(other, changed, phone);
-    await other.getByRole("button", { name: "Show my order" }).click();
-    await expect(alert).toContainText(/exactly the same details/);
-    await noAxeViolations(other);
     await fill(other, name, phone);
     await other.getByRole("button", { name: "Show my order" }).click();
     await expect(
       other.getByRole("heading", { name: "Order details" }),
     ).toBeVisible();
-    await expect(other.getByRole("heading", { name: reference })).toBeVisible();
-    await other.goto(`${shop}/cart`);
+    const reference = await other
+      .getByRole("heading", { name: /^HI-/ })
+      .innerText();
+
+    // The original tab's form is now stale: it isn't told that nothing was ordered.
+    await fill(page, name, phone);
+    await page.getByRole("button", { name: "Place test order" }).click();
+    await expect(alertOf(page)).toContainText(/another tab or window/);
+    await expect(alertOf(page)).not.toContainText(
+      /Nothing (?:was|has been) ordered|add your items again/,
+    );
+    await page.goto(`${shop}/cart`);
     await expect(
-      other.getByRole("heading", { name: "Your bag is empty" }),
+      page.getByRole("heading", { name: "Your bag is empty" }),
     ).toBeVisible();
 
     const orders = await placedFor(f);
@@ -201,86 +286,100 @@ test("a lost confirmation is retrieved once with the same details, and a changed
       contactName: name,
       reservations: [{ quantity: 1, status: "ACTIVE" }],
     });
-    expect(
-      await withDb((db) =>
-        db.cartItem.findMany({
-          where: { cartId: orders[0]!.cartId! },
-          select: { quantity: true },
-        }),
-      ),
-    ).toEqual([{ quantity: 1 }]);
+    expect(await bagLines(f)).toEqual([[1, true]]);
   } finally {
     await other.close();
     await retire(f);
   }
 });
 
-test("a finished tab is not reported as unordered, and starting a new bag keeps a different open bag", async ({
+test("a changed catalogue ends in tracking guidance, and stale tabs never order or discard a new bag", async ({
   page,
 }) => {
   test.setTimeout(180000);
   const f = await fixture();
-  const other = await page.context().newPage();
+  const staleCheck = await page.context().newPage();
+  const staleBag = await page.context().newPage();
   try {
-    const phone = `07${randomInt(10000000, 99999999)}`;
+    const phone = `07${randomInt(10000000, 99999999)}`,
+      name = "Synthetic catalogue change";
     await addOne(page, f);
     await page.getByRole("link", { name: "Continue to checkout" }).click();
-    await other.goto(`${shop}/checkout`);
-    await fill(page, "Synthetic first tab", phone);
-    await fill(other, "Synthetic first tab", phone);
-    await loseConfirmation(page, async () => {
-      await page.getByRole("button", { name: "Place test order" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Order details" }),
-      ).toBeVisible();
-      // With the confirmation received, the other tab's bag is no longer open on this device.
-      await other.getByRole("button", { name: "Place test order" }).click();
-      const alert = other.getByRole("main").getByRole("alert");
-      await expect(alert).toContainText(/another tab or window/);
-      await expect(alert).not.toContainText(
-        /Nothing was ordered|add your items again/,
-      );
-    });
+    await fill(page, name, phone);
+    await loseConfirmation(f, () => placeUnconfirmed(page));
+
+    // The disposable option's price changes after the order, so its exact review can't be rebuilt.
+    await withDb((db) =>
+      db.productVariant.update({
+        where: { id: f.variantId },
+        data: { price: "41.00" },
+      }),
+    );
+    await staleCheck.goto(`${shop}/checkout`);
+    await expect(
+      staleCheck.getByRole("heading", { name: "Check your order" }),
+    ).toBeVisible();
+    await staleBag.goto(`${shop}/cart`);
+    await expect(submittedPanel(staleBag)).toBeVisible();
+
+    await page.goto(`${shop}/checkout`);
+    await fill(page, name, phone);
+    await page.getByRole("button", { name: "Show my order" }).click();
+    const alert = alertOf(page);
+    await expect(alert).toContainText(/try once more/);
+    await fill(page, name, phone);
+    await page.getByRole("button", { name: "Show my order" }).click();
+    await expect(alert).toContainText(/still don.t match.*can.t be shown here/);
+    await expect(alert).not.toContainText(/Nothing (?:was|has been) ordered/);
+    await expect(alert).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Show my order" }),
+    ).toHaveCount(0);
+    await expect(
+      panel(page).getByRole("link", { name: "Track your order" }),
+    ).toBeVisible();
+    await expect(
+      panel(page).getByRole("link", { name: "Contact the team" }),
+    ).toBeVisible();
+    await noAxeViolations(page);
 
     await page.goto(`${shop}/cart`);
-    await other.goto(`${shop}/cart`);
-    await expect(submittedPanel(page)).toBeVisible();
-    await expect(submittedPanel(other)).toBeVisible();
     await page.getByRole("button", { name: "Start a new bag" }).click();
     await expect(page).toHaveURL(`${shop}/shop`);
     await addOne(page, f);
-    const quantity = page.getByLabel(`Quantity for ${f.sku}`);
-    await expect(quantity).toHaveValue("1");
+    await expect(page.getByLabel(`Quantity for ${f.sku}`)).toHaveValue("1");
 
-    // The stale tab's request finds an open bag on this device and keeps it.
-    await other.getByRole("button", { name: "Start a new bag" }).click();
-    await expect(other).toHaveURL(`${shop}/cart`);
-    await expect(other.getByLabel(`Quantity for ${f.sku}`)).toHaveValue("1");
+    // A check left open from the earlier bag never reaches the new, open bag.
+    await fill(staleCheck, name, phone);
+    await staleCheck.getByRole("button", { name: "Show my order" }).click();
+    await expect(alertOf(staleCheck)).toContainText(
+      /changed since this page loaded.*current bag wasn.t ordered/,
+    );
     await expect(
-      other.getByRole("link", { name: "Continue to checkout" }),
+      staleCheck.getByRole("button", { name: "Show my order" }),
+    ).toHaveCount(0);
+
+    // A stale "Start a new bag" keeps the open bag.
+    await staleBag.getByRole("button", { name: "Start a new bag" }).click();
+    await expect(staleBag).toHaveURL(`${shop}/cart`);
+    await expect(staleBag.getByLabel(`Quantity for ${f.sku}`)).toHaveValue("1");
+    await expect(
+      staleBag.getByRole("link", { name: "Continue to checkout" }),
     ).toBeVisible();
 
     const orders = await placedFor(f);
     expect(orders).toHaveLength(1);
-    expect(orders[0]!.reservations).toEqual([
-      { quantity: 1, status: "ACTIVE" },
-    ]);
-    expect(
-      await withDb((db) =>
-        db.cartItem.findMany({
-          where: { variantId: f.variantId },
-          select: {
-            quantity: true,
-            cart: { select: { order: { select: { id: true } } } },
-          },
-        }),
-      ).then((lines) => lines.map((l) => [l.quantity, !!l.cart.order]).sort()),
-    ).toEqual([
+    expect(orders[0]).toMatchObject({
+      contactName: name,
+      reservations: [{ quantity: 1, status: "ACTIVE" }],
+    });
+    expect(await bagLines(f)).toEqual([
       [1, false],
       [1, true],
     ]);
   } finally {
-    await other.close();
+    await staleCheck.close();
+    await staleBag.close();
     await retire(f);
   }
 });

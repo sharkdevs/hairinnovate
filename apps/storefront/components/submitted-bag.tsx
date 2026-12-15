@@ -71,8 +71,10 @@ export function OrderCheck({
   return (
     <>
       <Heading eyebrow="Already sent to checkout" title="Check your order">
-        An order was already created from this bag. Send exactly the same
-        details you used to see it. This never places another order.
+        An order was already created from this bag. Enter exactly the same
+        details you used to see it; checking never places another order. If this
+        bag’s prices or options have changed since, it can’t be matched here:
+        use Track your order or contact the team.
       </Heading>
       <div className="checkout-layout">
         <section className="panel stack" aria-labelledby="checkout-review">

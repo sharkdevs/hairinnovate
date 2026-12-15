@@ -17,6 +17,8 @@ import {
 import { readCheckout, type CheckoutState } from "./bag-review";
 import {
   bagNotOpen,
+  checkMessages,
+  checkMiss,
   conflictOutcome,
   unknownOutcome,
 } from "./checkout-outcome";
@@ -112,43 +114,67 @@ export async function updateBag(
   redirect(form.get("returnTo") === "trade" ? "/checkout/trade" : "/cart");
 }
 export async function startCheckout(
-  _: CheckoutState,
+  state: CheckoutState,
   form: FormData,
 ): Promise<CheckoutState> {
-  return checkout(false, form);
+  return checkout(false, form, state);
 }
 export async function tradeCheckout(
-  _: CheckoutState,
+  state: CheckoutState,
   form: FormData,
 ): Promise<CheckoutState> {
-  return checkout(true, form);
+  return checkout(true, form, state);
 }
 async function checkout(
   trade: boolean,
   form: FormData,
+  previous: CheckoutState,
 ): Promise<CheckoutState> {
-  const { values, errors, reviewKey } = readCheckout((k) => form.get(k), trade);
+  // A check only retrieves the order already made from this bag; it must never order anything.
+  const check = form.get("check") === "1";
+  const { values, errors, reviewKey } = readCheckout(
+    (k) => form.get(k),
+    trade,
+    check,
+  );
   const bag = await capability("bag"),
     buyer = trade ? await capability("buyer") : null;
   if (!bag || (trade && !buyer))
     return {
       values,
-      error:
-        trade && bag
-          ? "Sign in to your customer account again to place a trade order."
-          : bagNotOpen,
+      ...(trade && bag
+        ? {
+            error: check
+              ? "Sign in to your customer account again to check this trade order."
+              : "Sign in to your customer account again to place a trade order.",
+          }
+        : check
+          ? { error: checkMessages.notOpen, closed: true }
+          : { error: bagNotOpen }),
     };
-  if (Object.keys(errors).length)
-    return {
-      values,
-      errors,
-      error: "Check the highlighted details. Nothing has been ordered yet.",
-    };
-  const { name, phone, method, address } = values;
   const headers = {
     "X-Cart-Token": bag.token,
     ...(buyer ? { Authorization: `Bearer ${buyer.token}` } : {}),
   };
+  if (check) {
+    // This device's bag may have changed since the page loaded (e.g. a new bag from another tab).
+    const current = await reread(trade, bag.id, headers);
+    if (current === 404)
+      return { values, error: checkMessages.notOpen, closed: true };
+    if (typeof current === "number")
+      return { values, error: checkMessages.unchecked };
+    if (!current.submitted)
+      return { values, error: checkMessages.changed, closed: true };
+  }
+  if (Object.keys(errors).length)
+    return {
+      values,
+      errors,
+      error: check
+        ? checkMessages.invalid
+        : "Check the highlighted details. Nothing has been ordered yet.",
+    };
+  const { name, phone, method, address } = values;
   try {
     const attribution = storedCampaign(
       (await cookies()).get(campaignCookie)?.value,
@@ -169,37 +195,49 @@ async function checkout(
     await saveCapability("order", order.orderNumber, order.lookupToken);
     await forget("bag");
   } catch (e) {
+    if (e instanceof ShopError && e.status === 409) {
+      // A 409 placed nothing; re-read the bag to say whether an earlier attempt did.
+      const current = await reread(trade, bag.id, headers);
+      const cart = typeof current === "number" ? null : current;
+      if (!check)
+        return {
+          values,
+          error: conflictOutcome(cart),
+          submitted: !!cart?.submitted,
+        };
+      if (!cart) return { values, error: checkMessages.unchecked };
+      if (!cart.submitted)
+        return { values, error: checkMessages.changed, closed: true };
+      const misses = (previous.misses ?? 0) + 1;
+      return { values, misses, ...checkMiss(misses) };
+    }
     return {
       values,
-      error: !(e instanceof ShopError)
-        ? unknownOutcome
-        : e.status === 409
-          ? await explainConflict(trade, bag.id, headers)
-          : e.status >= 500
-            ? unknownOutcome
-            : problem(e),
+      error:
+        !(e instanceof ShopError) || e.status >= 500
+          ? check
+            ? checkMessages.unknown
+            : unknownOutcome
+          : problem(e),
     };
   }
   redirect("/track");
 }
-// A 409 placed nothing; re-read the bag to say whether an earlier attempt did.
-async function explainConflict(
+async function reread(
   trade: boolean,
   id: string,
   headers: Record<string, string>,
-) {
-  let current: Cart | null = null;
+): Promise<Cart | number> {
   try {
-    current = await api<Cart>(
+    return await api<Cart>(
       `carts/${segment(id)}${trade ? "/trade" : ""}`,
       "GET",
       undefined,
       headers,
     );
-  } catch {
-    /* Reported as unchecked, never as unordered. */
+  } catch (e) {
+    return e instanceof ShopError ? e.status : 503;
   }
-  return conflictOutcome(current);
 }
 export async function openOrder(_: Result, form: FormData): Promise<Result> {
   const id = text(form, "number", 120),

@@ -10,12 +10,15 @@ export function FulfilmentFields({
   subtotal,
   initial,
   errors = {},
+  estimates = true,
 }: {
   review: CheckoutReview;
   currency: string;
   subtotal: string;
   initial?: { method: "PICKUP" | "DELIVERY"; address: string };
   errors?: { method?: string; address?: string };
+  /** Off when checking an existing order: today's fees and totals aren't what that order recorded. */
+  estimates?: boolean;
 }) {
   const [delivery, set] = useState(
     initial?.method === "DELIVERY" && !!review.DELIVERY,
@@ -55,8 +58,13 @@ export function FulfilmentFields({
           <span>
             <strong>Pickup</strong>
             <small>
-              Collect at the pilot showroom ·{" "}
-              <RetailMoney amount={review.PICKUP.fee} currency={currency} />
+              Collect at the pilot showroom
+              {estimates && (
+                <>
+                  {" · "}
+                  <RetailMoney amount={review.PICKUP.fee} currency={currency} />
+                </>
+              )}
             </small>
           </span>
         </label>
@@ -72,8 +80,16 @@ export function FulfilmentFields({
             <span>
               <strong>Delivery</strong>
               <small>
-                Test delivery fee ·{" "}
-                <RetailMoney amount={review.DELIVERY.fee} currency={currency} />
+                Test delivery
+                {estimates && (
+                  <>
+                    {" fee · "}
+                    <RetailMoney
+                      amount={review.DELIVERY.fee}
+                      currency={currency}
+                    />
+                  </>
+                )}
               </small>
             </span>
           </label>
@@ -108,26 +124,28 @@ export function FulfilmentFields({
           />
         </div>
       )}
-      <dl className="summary">
-        <div>
-          <dt>Items subtotal</dt>
-          <dd>
-            <RetailMoney amount={subtotal} currency={currency} />
-          </dd>
-        </div>
-        <div>
-          <dt>{delivery ? "Delivery fee" : "Pickup fee"}</dt>
-          <dd>
-            <RetailMoney amount={selected.fee} currency={currency} />
-          </dd>
-        </div>
-        <div>
-          <dt>Order total (before final availability check)</dt>
-          <dd>
-            <RetailMoney amount={selected.total} currency={currency} />
-          </dd>
-        </div>
-      </dl>
+      {estimates && (
+        <dl className="summary">
+          <div>
+            <dt>Items subtotal</dt>
+            <dd>
+              <RetailMoney amount={subtotal} currency={currency} />
+            </dd>
+          </div>
+          <div>
+            <dt>{delivery ? "Delivery fee" : "Pickup fee"}</dt>
+            <dd>
+              <RetailMoney amount={selected.fee} currency={currency} />
+            </dd>
+          </div>
+          <div>
+            <dt>Order total (before final availability check)</dt>
+            <dd>
+              <RetailMoney amount={selected.total} currency={currency} />
+            </dd>
+          </div>
+        </dl>
+      )}
       <p className="muted">
         Use fictional details only.{" "}
         <Link href="/guide#fulfilment">Pickup &amp; delivery guidance</Link>

@@ -3,9 +3,12 @@ import { test } from "node:test";
 import {
   alreadySubmitted,
   bagNotOpen,
+  checkMessages,
+  checkMiss,
   conflictOutcome,
   unknownOutcome,
 } from "../../apps/storefront/lib/checkout-outcome";
+import { readCheckout } from "../../apps/storefront/lib/bag-review";
 
 const line = { variantId: "a", sku: "SYN-A", quantity: 2 };
 const bag = (extra: object = {}) => ({ items: [line], ...extra });
@@ -53,7 +56,40 @@ test("an unknown outcome asks for the same details once more instead of a new or
   assert.match(unknownOutcome, /Don.t start a new bag or change these details/);
   assert.match(
     alreadySubmitted,
-    /didn.t place another.*exactly the same details/,
+    /didn.t place another.*Check your order with exactly the details/,
   );
   assert.match(bagNotOpen, /didn.t place an order.*another tab/);
+});
+
+test("checking an existing order never invites a new one and stops after a repeated mismatch", () => {
+  for (const message of [
+    ...Object.values(checkMessages),
+    checkMiss(1).error,
+    checkMiss(2).error,
+  ]) {
+    assert.doesNotMatch(
+      message,
+      /nothing (?:has been|was) ordered|order again|place (?:it|a new)|confirm the new total/i,
+    );
+  }
+  assert.match(
+    checkMessages.changed,
+    /wasn.t sent.*current bag wasn.t ordered/,
+  );
+  assert.deepEqual(
+    [checkMiss(1).closed, checkMiss(2).closed, checkMiss(3).closed],
+    [false, true, true],
+  );
+  assert.match(checkMiss(1).error, /try once more.*Track your order/);
+  assert.match(checkMiss(2).error, /can.t be shown here.*Track your order/);
+
+  const blank = (key: string) => (key === "method" ? "PICKUP" : null);
+  assert.match(
+    readCheckout(blank, false, true).errors.confirm!,
+    /exactly the details you used for this bag.s order/,
+  );
+  assert.match(
+    readCheckout(blank, false).errors.confirm!,
+    /Confirm the items, total/,
+  );
 });

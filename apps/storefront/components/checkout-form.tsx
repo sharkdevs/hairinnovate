@@ -79,39 +79,64 @@ export function CheckoutForm({
   }, [state]);
   const errors = state.errors ?? {},
     values = state.values,
-    listed = order.filter((k) => errors[k]);
+    listed = order.filter((k) => errors[k]),
+    // Placing (or checking again) can't help: only safe ways to find the existing order remain.
+    ended = state.closed || (state.submitted && !check);
+  const alert = state.error && (
+    <div
+      role="alert"
+      className="notice error error-summary"
+      tabIndex={-1}
+      ref={summary}
+    >
+      <p>{state.error}</p>
+      {listed.length > 0 && (
+        <ul>
+          {listed.map((k) => (
+            <li key={k}>
+              <a
+                href={`#checkout-${k}`}
+                onClick={(e) => {
+                  const target = document.getElementById(`checkout-${k}`);
+                  if (!target) return;
+                  e.preventDefault();
+                  target.focus();
+                  target.scrollIntoView({ block: "center" });
+                }}
+              >
+                {errors[k]}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+  if (ended)
+    return (
+      <div className="panel form checkout-form">
+        {alert}
+        <div className="actions">
+          {!check && (
+            <a
+              className="button"
+              href={trade ? "/checkout/trade" : "/checkout"}
+            >
+              Check your order
+            </a>
+          )}
+          <a className={check ? "button" : undefined} href="/track">
+            Track your order
+          </a>
+          <a href="/contact">Contact the team</a>
+          {check && <a href="/cart">Back to bag</a>}
+        </div>
+      </div>
+    );
   return (
     <form action={dispatch} className="panel form checkout-form" noValidate>
-      {state.error && (
-        <div
-          role="alert"
-          className="notice error error-summary"
-          tabIndex={-1}
-          ref={summary}
-        >
-          <p>{state.error}</p>
-          {listed.length > 0 && (
-            <ul>
-              {listed.map((k) => (
-                <li key={k}>
-                  <a
-                    href={`#checkout-${k}`}
-                    onClick={(e) => {
-                      const target = document.getElementById(`checkout-${k}`);
-                      if (!target) return;
-                      e.preventDefault();
-                      target.focus();
-                      target.scrollIntoView({ block: "center" });
-                    }}
-                  >
-                    {errors[k]}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {alert}
+      {check && <input type="hidden" name="check" value="1" />}
       {!trade && (
         <>
           <p className="eyebrow">Your details</p>
@@ -143,6 +168,7 @@ export function CheckoutForm({
         subtotal={subtotal}
         initial={values}
         errors={errors}
+        estimates={!check}
       />
       <div className="field">
         <label className="check">
@@ -175,7 +201,13 @@ export function CheckoutForm({
             ? "Place test trade order"
             : "Place test order"}
       </Submit>
-      {!check && (
+      {check ? (
+        <p className="muted">
+          Can’t match it? <a href="/track">Track your order</a>
+          {" · "}
+          <a href="/contact">Contact the team</a>
+        </p>
+      ) : (
         <a className="quiet-link" href="/cart">
           Review updated bag
         </a>

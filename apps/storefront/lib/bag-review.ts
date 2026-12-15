@@ -56,6 +56,12 @@ export type CheckoutState = {
   error?: string;
   errors?: Partial<Record<CheckoutField, string>>;
   values?: CheckoutValues;
+  /** This bag already has an order: only checking it remains, never placing one. */
+  submitted?: boolean;
+  /** Failed order checks from this form. */
+  misses?: number;
+  /** Checking can't help here; only tracking and assistance are offered. */
+  closed?: boolean;
 };
 
 const field = (read: (key: string) => unknown, key: string) => {
@@ -64,7 +70,11 @@ const field = (read: (key: string) => unknown, key: string) => {
 };
 
 /** Server-side validation with one specific, correctable message per field. */
-export function readCheckout(read: (key: string) => unknown, trade: boolean) {
+export function readCheckout(
+  read: (key: string) => unknown,
+  trade: boolean,
+  check = false,
+) {
   const values: CheckoutValues = {
     name: field(read, "name"),
     phone: field(read, "phone"),
@@ -92,8 +102,9 @@ export function readCheckout(read: (key: string) => unknown, trade: boolean) {
   else if (method === "DELIVERY" && values.address.length > 360)
     errors.address = "Shorten the delivery address to 360 characters or fewer.";
   if (!read("confirm"))
-    errors.confirm =
-      "Confirm the items, total and details for this test order.";
+    errors.confirm = check
+      ? "Confirm these are exactly the details you used for this bag’s order."
+      : "Confirm the items, total and details for this test order.";
   return {
     values,
     errors,
