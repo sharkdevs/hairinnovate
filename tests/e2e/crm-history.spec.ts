@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 import { takeStaffLoginSlot } from "./staff-login-window";
@@ -19,12 +19,16 @@ async function signIn(page: Page, role = "manager") {
 }
 
 // Trade changes redirect to the first page of /trade, where a new record may not be listed; wait for the action itself.
-async function submitTradeChange(page: Page, button: string) {
+async function submitTradeChange(
+  page: Page,
+  button: string,
+  scope: Page | Locator = page,
+) {
   const done = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" && new URL(r.url()).pathname === "/trade",
   );
-  await page.getByRole("button", { name: button }).click();
+  await scope.getByRole("button", { name: button }).click();
   expect((await done).status()).toBeLessThan(400);
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
 }
@@ -257,6 +261,7 @@ test("a wholesale list prices several SKUs and an older customer can be given an
       { exact: true },
     ),
   ).toBeVisible();
+  await expect(saved).not.toContainText(uuid);
 
   await page.getByText("Branch price lists", { exact: true }).click();
   await page
@@ -281,16 +286,23 @@ test("a wholesale list prices several SKUs and an older customer can be given an
   await submitTradeChange(page, "Create trade account");
 
   await page.goto(`${erp}/trade?aq=${encodeURIComponent(business)}`);
-  await page.locator("summary").filter({ hasText: business }).click();
-  await expect(page.getByText(person.name).first()).toBeVisible();
-  await expect(page.locator("main")).not.toContainText(uuid);
   const account = page
     .locator("details")
     .filter({ has: page.locator("summary").filter({ hasText: business }) });
+  await account.locator("summary").click();
+  // Other journeys' fixtures may appear elsewhere on /trade; this account shows its contact and terms, never an identifier.
+  await expect(
+    account.getByText(`${person.name} · ${person.phone} · ${list}`, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(account).not.toContainText(uuid);
   await account.getByLabel("Account status").selectOption("APPROVED");
   await account.getByRole("checkbox").check();
-  await account.getByRole("button", { name: "Save account status" }).click();
+  await submitTradeChange(page, "Save account status", account);
+
+  await page.goto(`${erp}/trade?aq=${encodeURIComponent(business)}`);
   await expect(
     page.locator("summary").filter({ hasText: business }),
-  ).toContainText("Approved");
+  ).toHaveText(`${business} · Approved`);
 });
