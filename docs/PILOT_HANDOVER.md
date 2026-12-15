@@ -1,6 +1,6 @@
 # One-branch pilot rehearsal and handover
 
-Rehearse one branch from opening to closing. Record only what each role observes in the private sign-off sheet. This is training, **not** business acceptance or merchant policy. See the [status log](IMPLEMENTATION_STATUS.md) for delivery evidence and [release gates](KNOWN_GAPS.md) for open decisions.
+Rehearse one branch from opening to closing. Record only what each role observes in the private sign-off sheet. This is training, **not** business acceptance or merchant policy. See [release gates](KNOWN_GAPS.md) for open decisions.
 
 Use only **synthetic** accounts, stock and settlements in an isolated rehearsal database. Before entering service or checkout details, look for **Pilot test: use fictional details only.** Use a fictional name, Kenyan mobile number, description and address where requested. The pilot stores these details. It makes no real booking, takes no payment, dispatches nothing and sends no message.
 
@@ -15,7 +15,7 @@ Use only **synthetic** accounts, stock and settlements in an isolated rehearsal 
 | **Eng**     | Engineer-run evidence that staff do not reproduce by hand: signed or duplicate callbacks, wrong amount or currency, concurrent stock races, direct API calls with the wrong role. Read the named test result instead. |
 | **Not yet** | The screen or rule exists, but no current test demonstrates the walkthrough. Observe it only as exploratory and record it as unproven.                                                                                |
 
-Browser scenarios are in `tests/e2e`, database scenarios in `tests/integration`. These are expected outcomes, not passes or approved terms. The application run at `c7a5322` did not fully pass; later results are pending. Mark unobserved steps **not rehearsed**.
+Browser scenarios (`tests/e2e`) and database scenarios (`tests/integration`) describe expected outcomes, not passes. For each rehearsal, match the exact revision under test to the [status log](IMPLEMENTATION_STATUS.md). Cite only results recorded for that revision and device. Mark unobserved steps **not rehearsed**.
 
 ## Roles and permissions
 
@@ -57,8 +57,8 @@ The worker checks for overdue holds and processes queued offline notices about e
 2. **Orders → Order register:** choose **Order status** → **Pending payment** → **Find reference**. Page through results; repeat for orders awaiting fulfilment. A full `HI-…` or `RCT-…` in **Order or receipt reference** narrows that status. On **No matching order**, **Clear filters**: expect a blank reference, **All statuses** and the first page. Try the reference alone.
    - Match **Hold ends** on the row to **Stock hold ends** on the pending order (Nairobi), even before payment starts. Never ask for a shopper's code or estimate a missing deadline.
    - In **Order summary**, check SKU lines against **Items subtotal**, **Discount**, the pickup, delivery or fulfilment fee and **Tax** if recorded. Reconcile **Total**, **Paid**, **Refunded**, **Balance** and **Payment status**.
-3. **Services:** follow the due and overdue counts to the jobs; note jobs on hold or awaiting customer approval.
-4. **Inventory:** select **Low stock only (balances)** and page through all results; open **Reconciliation** for the pilot location.
+3. **Services:** follow due and overdue counts; note jobs on hold or awaiting approval. **Clear search** empties the job search and restores **Any due date** but keeps the applied **Show** status. Select **All jobs** and **Apply filters** to include closed jobs.
+4. **Inventory:** filter by SKU and location, select **Low stock only (balances)** and **Apply filters**. Page through results. **Clear filters** empties the SKU, restores **All branch locations** and unticks low stock. Reapply the pilot location for **Reconciliation**.
 5. **Inbox → Review offline notices:** note failed or suppressed items.
 6. Ask the engineer on duty to confirm health and that the worker is running. A running worker is not proof of work: the check is that yesterday's overdue holds were released (see closing).
 
@@ -69,7 +69,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 ### UAT-01 — Catalogue and publication
 
 - **Who:** branch manager; shopper.
-- **UI — manager:** for a prepared synthetic lead, **Catalogue → Research review → Search research → Review draft**. Start unpublished with a blank **Retail price**. Replace **Product name**, **URL slug** and **Description** with rehearsal copy. Check category, unique SKU and positive retail price; tick **Active option** and **Published in the storefront** → **Save product**.
+- **UI — manager:** **Catalogue → Research review**. Search for a prepared synthetic lead. On **No research found**, **Show all leads** clears the search and resets **Lead type** to **All leads**. **Review draft** opens unpublished with a blank **Retail price**. Replace name, URL slug and description with rehearsal copy. Check category, unique SKU and positive price; tick **Active option** and **Published in the storefront** → **Save product**.
 - **Correction drill:** **Catalogue → New product**. Fill the details, tick **Published in the storefront**, **Add a variant** and give both rows unique SKUs and prices. Leave one inactive. Try `Length 18 in` in the active option's **Attributes** and **Create product**. Tab from the error to correct it to `Length: 18 in`. Check positive retail price, HTTPS and alternative text for any image, and SKU/slug conflicts. Other entries and ticks should remain. Save and verify only the active option is public.
 - **UI (shopper):** **Search products**, texture links, **Product options**. Use an option that shows units available (a seeded synthetic option, or one stocked in UAT-07) before **Add to bag**; an exact SKU search opens that option.
 - **Old category link:** on **This category is unavailable**, choose another category and **Search**, or **clear the category filter** to keep the search and texture and restart on page one. **No matching products** means a valid search found nothing; **Clear filters** resets the whole search.
@@ -107,16 +107,25 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 - **Who:** cashier or sales (sale and balance); branch manager (discount, `discount.apply`).
 - **UI — build the basket:** **Point of sale** → **Stock location** → **Find item by name or SKU** → **Find items**. Choose **Product option** and **Quantity**. Select a synthetic customer or leave blank for guest. Enter test cash, search a second SKU, **Add sale line** and choose that option. Try a no-match search, then **Clear search**. Both lines, quantities, location, customer, channel, discount and tender should remain. Searching does not sell or reserve.
 - **UI — check the quote:** compare each price, available units and line total. Only a manager/admin sees **Sale channel** and **Apply a discount**; enter a reason if discounting. Example: 2 × KES 50.25 plus KES 30.10, less KES 3.25 = KES 127.35. KES 50.00 cash leaves **Balance after tender** KES 77.35. Without the discount, expect KES 80.60 outstanding.
-- **UI — post once:** insufficient stock disables **Record sale**. Confirm the final quote and **Record sale**. Only after confirming the original sale, use **Additional cash tender** → **Record payment** for a genuinely new balance collection, never to recover a missing receipt.
-- **Verify before sign-off:** **View receipt** shows both SKUs, **Initial tender** and **Balance at issue**. After collection check **Since issue** → **Current balance** is zero. **Print receipt** reprints only the original. Stock fell once at the selling location.
-- **Evidence:** `counter-search.spec.ts`, `counter.spec.ts`, `counter-receipt.spec.ts`, `crm-history.spec.ts`; `tests/integration/counter.test.ts`.
+- **UI — post once:** insufficient stock disables **Record sale**. Confirm the final quote and **Record sale**. For a later collection on a partially paid POS order, use **Balance payment → Additional cash tender**, confirm and **Record payment**.
+- **Verify:** **View receipt** shows both SKUs, **Initial tender** and **Balance at issue**. **Print receipt** prints only the original. Stock falls once at the selling location. Later payments reduce only the balance, to zero at full settlement.
+- **Evidence:** `counter-search.spec.ts`, `counter.spec.ts`, `counter-recovery.spec.ts`, `counter-receipt.spec.ts`, `crm-history.spec.ts`; `tests/integration/counter.test.ts`, `commerce.test.ts`.
 
-#### If the register does not open the sale
+#### Missing counter reply: sale or balance payment?
 
-- **Sale not recorded:** **Refresh quote** and check pricing, stock and tender before confirming.
-- **Sale already recorded** or **The register could not confirm this sale:** keep the original register open and unchanged. **Do not take or record another payment.** Open **Orders** in a separate tab, clear filters and check newest first. Match time, channel, total and items; open **View receipt** to verify the original tender and receipt number.
-- **Already recorded:** changed details were not saved. Recover the original receipt; reload only for a different sale.
-- **Unconfirmed and no sale found:** choose **Record sale** again only on the unchanged original form. If already posted, the same sale should open. If the form is lost, details changed or the match is uncertain, stop and escalate.
+If a sale or payment is unconfirmed or already recorded, **keep the original tab open. Do not reload, take more cash or use another form for the same payment.** Check **Orders** in a separate tab. If the original form is lost or the match is uncertain, stop and escalate.
+
+**Record sale — initial sale.** Clear filters and check newest first. Match time, items and total, then **View receipt** to verify the receipt number and initial tender.
+
+- **The register could not confirm this sale:** the register keeps the location, items, quantities, customer, channel, discount, reason and tender but clears confirmation. If found, use the receipt. Only if the sale is absent, confirm again on the unchanged original form and choose **Record sale**.
+- **Sale already recorded:** changed details were not saved. Only to reopen that sale here, restore the exact original details, confirm again and choose **Record sale**. Reload only for a different sale.
+- **Sale not recorded:** **Refresh quote** and review pricing, stock and tender before confirming.
+
+**Record payment — later collection.** Open the same order and compare **Payments** with **View receipt → Since issue**. For example, one KES 30.00 payment against KES 77.00 at issue gives **Later payments** KES 30.00 and **Current balance** KES 47.00. The printed receipt still shows KES 77.00 due at issue.
+
+- **The register could not confirm this payment:** if the payment is present, stop. Only if absent, enter the same amount on the original form, tick **I confirm this test cash tender.** and choose **Record payment** again. Verify one entry for that collection.
+- **A payment was already recorded from this form:** the changed amount was rejected, not the original payment. For a genuinely new collection only, reload the order, check the remaining balance and use the fresh, unticked form.
+- **This payment was not recorded:** reload the order and check **Payments** and **Balance** before proceeding. A missing reply alone does not mean this.
 
 ### Approved wholesale (trade) sale
 
@@ -125,6 +134,7 @@ Do not start if health fails, the location is wrong or reconciliation shows an u
 - **UI — new account:** **Base prices** → enter list name, variant, trade unit price and SKU minimum → **Create base price list**. Under **Branch price lists**, choose that list and minimum → **Assign branch price list**. Find the prepared **Customer** by name or phone, enter the synthetic business name, choose the branch list and **Create trade account**.
 - **UI — approval:** open the correct account, check the terms, select **Approved** under **Account status**, confirm the change and **Save account status**. Proceed only with an approved rehearsal account.
 - **UI — buyer:** sign in via **Account** → **Add to bag** → **Review approved trade pricing**. The buyer's minimum per option is the higher of the SKU and branch minimums. Example: at KES 25.00 with minimum 2, one unit shows **Trade quote not available**. With stock, **Change to 2** → **Trade quote** for KES 50.00. Review and **Place test trade order**, then follow the payment steps above.
+- **Eng — lost trade reply (`trade.spec.ts`):** use **Review updated bag** and the [submitted-bag check](#missing-checkout-confirmation-retail-or-trade) with the same approved buyer and **Pickup**. Expect the original `HI-…` and KES 50.00 on tracking, one two-unit hold and no payment until separately initiated.
 - **Correction drill:** eligible lines keep their prices. With no approved price or too little stock for the minimum, remove the line or choose retail separately. A minimum of 1,000 is possible online with enough stock; above 1,000, expect **Remove** and **Contact the team**, not a quantity increase.
 - **UI — counter:** manager/admin chooses **Sale channel** → **Trade (approved account only)** and an **Approved trade customer**. Meet the minimum and tender the full approved price. No discount or credit; partial tender disables **Record sale**.
 - **Verify before sign-off:** other buyers and retail shoppers cannot see this buyer's terms. Count each settled trade sale once under **Sales by channel**.
@@ -218,7 +228,7 @@ On the customer record, **Record consent decision → Save decision** per channe
 
 1. Stop that activity. Do not start a new sale, initiate another payment while one is pending, change a status by hand or edit the database.
 2. Log a defect (below) with the reference (`HI-`, `RCT-`, job number) and the request ID if shown. Never record private codes, passwords, phone numbers or tokens.
-3. Check the order or job timeline. For an uncertain result use the [checkout](#missing-checkout-confirmation-retail-or-trade) or [register](#if-the-register-does-not-open-the-sale) steps above; otherwise ask the engineer to check before retrying.
+3. Check the order or job timeline. For an uncertain result use the [checkout](#missing-checkout-confirmation-retail-or-trade) or [counter sale and balance payment](#missing-counter-reply-sale-or-balance-payment) steps above; otherwise ask the engineer to check before retrying.
 4. Payment declined or simulator rejected: check tracking and the hold deadline. Never record a manual success.
 5. Stock difference: trace actor, time, reason and source; correct only with a reasoned **Adjust stock** by `inventory.adjust`; never alter posted history.
 6. Engineer on duty: check health, worker and logs; if data integrity is in doubt, pause intake and follow [go / no-go and rollback](#go--no-go-and-rollback).
