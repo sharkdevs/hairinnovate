@@ -9,10 +9,17 @@ import {
   problem,
   saveCapability,
   segment,
+  ShopError,
   text,
   type Cart,
   type Order,
 } from "./api";
+import {
+  readCheckout,
+  stockIssues,
+  stockMessage,
+  type CheckoutState,
+} from "./bag-review";
 import type { Result } from "@hair/ui/forms";
 
 function qty(form: FormData) {
@@ -58,8 +65,9 @@ export async function updateBag(
 ): Promise<Result> {
   const quantity = qty(form),
     c = await capability("bag");
-  if (!c || quantity < 0)
-    return { error: "Enter a whole quantity, or 0 to remove the item." };
+  if (!c) return { error: "Your bag has expired. Add the item again." };
+  if (quantity < 0)
+    return { error: "Enter a whole number from 0 to 999. 0 removes the item." };
   try {
     await api(
       `carts/${segment(c.id)}/items`,
@@ -70,39 +78,45 @@ export async function updateBag(
   } catch (e) {
     return { error: problem(e) };
   }
-  redirect("/cart");
+  redirect(form.get("returnTo") === "trade" ? "/checkout/trade" : "/cart");
 }
 export async function startCheckout(
-  _: Result,
+  _: CheckoutState,
   form: FormData,
-): Promise<Result> {
+): Promise<CheckoutState> {
   return checkout(false, form);
 }
 export async function tradeCheckout(
-  _: Result,
+  _: CheckoutState,
   form: FormData,
-): Promise<Result> {
+): Promise<CheckoutState> {
   return checkout(true, form);
 }
-async function checkout(trade: boolean, form: FormData): Promise<Result> {
-  if (!form.has("confirm"))
-    return { error: "Review the items and confirm this test order." };
+async function checkout(
+  trade: boolean,
+  form: FormData,
+): Promise<CheckoutState> {
+  const { values, errors, reviewKey } = readCheckout((k) => form.get(k), trade);
   const bag = await capability("bag"),
-    buyer = trade ? await capability("buyer") : null,
-    name = text(form, "name", 120),
-    phone = text(form, "phone", 32),
-    method = text(form, "method", 16),
-    address = text(form, "address", 360);
-  if (
-    !bag ||
-    (trade ? !buyer : !name || !phone) ||
-    !["PICKUP", "DELIVERY"].includes(method) ||
-    (method === "DELIVERY" && !address)
-  )
+    buyer = trade ? await capability("buyer") : null;
+  if (!bag || (trade && !buyer))
     return {
-      error:
-        "Check your account or contact details and fulfilment choice. Delivery needs an address.",
+      values,
+      error: trade
+        ? "Sign in to your customer account again to place a trade order."
+        : "Your bag has expired. Return to the catalogue and add your items again.",
     };
+  if (Object.keys(errors).length)
+    return {
+      values,
+      errors,
+      error: "Check the highlighted details. Nothing has been ordered yet.",
+    };
+  const { name, phone, method, address } = values;
+  const headers = {
+    "X-Cart-Token": bag.token,
+    ...(buyer ? { Authorization: `Bearer ${buyer.token}` } : {}),
+  };
   try {
     let attribution;
     const raw = (await cookies()).get(campaignCookie)?.value;
@@ -118,24 +132,53 @@ async function checkout(trade: boolean, form: FormData): Promise<Result> {
       "POST",
       {
         cartId: bag.id,
-        reviewKey: text(form, "reviewKey", 64),
+        reviewKey,
         ...(trade ? {} : { customer: { name, phone } }),
         fulfilment: { method, ...(method === "DELIVERY" ? { address } : {}) },
         paymentMethod: "TEST",
         attribution,
       },
-      {
-        "X-Cart-Token": bag.token,
-        "Idempotency-Key": bag.id,
-        ...(buyer ? { Authorization: `Bearer ${buyer.token}` } : {}),
-      },
+      { ...headers, "Idempotency-Key": bag.id },
     );
     await saveCapability("order", order.orderNumber, order.lookupToken);
     await forget("bag");
   } catch (e) {
-    return { error: problem(e) };
+    return {
+      values,
+      error:
+        e instanceof ShopError && e.status === 409
+          ? await explainConflict(trade, bag.id, headers)
+          : problem(e),
+    };
   }
   redirect("/track");
+}
+// Re-read the bag to say what changed. The order was not placed and the bag is unchanged.
+async function explainConflict(
+  trade: boolean,
+  id: string,
+  headers: Record<string, string>,
+) {
+  const changed =
+    "Your bag, prices or fulfilment terms changed since this page loaded. Nothing was ordered. Review the updated bag and confirm the new total again.";
+  try {
+    const current = await api<Cart>(
+      `carts/${segment(id)}${trade ? "/trade" : ""}`,
+      "GET",
+      undefined,
+      headers,
+    );
+    const [short] = stockIssues(current);
+    if (current.unavailableItems?.length)
+      return "An item in your bag is no longer available. Nothing was ordered and your bag is saved: review it to remove that item.";
+    if (short)
+      return `Stock changed while you were checking out. ${stockMessage(short)} Nothing was ordered: review your updated bag.`;
+    if (current.tradeIssues?.length)
+      return "Your trade quote changed. Nothing was ordered: review the updated bag and trade quote.";
+  } catch {
+    /* Fall back to the general review message. */
+  }
+  return changed;
 }
 export async function openOrder(_: Result, form: FormData): Promise<Result> {
   const id = text(form, "number", 120),

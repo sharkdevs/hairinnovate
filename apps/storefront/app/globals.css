@@ -774,6 +774,61 @@
   display: block;
   margin-block: 0.25rem;
 }
+.checkout-layout {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+.field-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.field-error {
+  color: #7a2a1d;
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.order-summary .field-error {
+  color: #ffc9b6;
+}
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: #9c4a34;
+  box-shadow: inset 0.22rem 0 0 #9c4a34;
+}
+.error-summary {
+  display: grid;
+  gap: 0.4rem;
+}
+.error-summary:focus-visible {
+  outline-offset: 2px;
+}
+.error-summary ul {
+  margin: 0;
+  padding-inline-start: 1.1rem;
+}
+.needs-attention {
+  border-inline-start: 0.3rem solid #9c4a34;
+  padding-inline-start: 0.85rem;
+}
+.panel.needs-attention {
+  padding-inline-start: clamp(1rem, 3vw, 1.75rem);
+}
+.fulfilment-choice {
+  border-radius: 0.7rem;
+  background: var(--paper);
+}
+.fulfilment-choice .option small {
+  color: var(--muted);
+}
+.timeline {
+  margin: 0;
+  padding-inline-start: 1.1rem;
+}
+.timeline li::marker {
+  color: var(--gold);
+}
 
 @media (min-width: 47rem) {
   .filters {
@@ -781,6 +836,18 @@
   }
   .product-detail {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+}
+/* Review stays first in reading order at every width; desktop places it beside the form. */
+@media (min-width: 58rem) {
+  .checkout-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+  .checkout-layout > .order-summary {
+    position: sticky;
+    top: 1rem;
   }
 }
 @media (max-width: 65rem) {

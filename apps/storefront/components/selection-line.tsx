@@ -7,7 +7,7 @@ export function SelectionLine({
   heading: Heading = "h3",
   children,
 }: {
-  line: CommerceLine;
+  line: Pick<CommerceLine, "selection" | "sku">;
   heading?: "h2" | "h3";
   children: React.ReactNode;
 }) {

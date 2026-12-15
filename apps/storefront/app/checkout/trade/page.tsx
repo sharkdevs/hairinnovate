@@ -2,12 +2,87 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Heading, Money } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
-import { api, capability, segment, ShopError, type Cart } from "@/lib/api";
-import { tradeCheckout } from "@/lib/cart-actions";
-import { FulfilmentFields } from "@/components/fulfilment-fields";
+import type { TradeLineIssue } from "@hair/contracts";
+import {
+  api,
+  capability,
+  segment,
+  ShopError,
+  type ReviewedCart,
+} from "@/lib/api";
+import { stockIssues, stockMessage } from "@/lib/bag-review";
+import { tradeCheckout, updateBag } from "@/lib/cart-actions";
+import { CheckoutForm } from "@/components/checkout-form";
 import { SelectionLine } from "@/components/selection-line";
-import type { CheckoutReview } from "@hair/contracts";
-type ReviewedCart = Cart & { review: CheckoutReview };
+
+function Correction({
+  variantId,
+  sku,
+  quantity,
+  label,
+}: {
+  variantId: string;
+  sku: string;
+  quantity: number;
+  label: string;
+}) {
+  return (
+    <ActionForm action={updateBag.bind(null, variantId)} className="row">
+      <input type="hidden" name="quantity" value={quantity} />
+      <input type="hidden" name="returnTo" value="trade" />
+      <Submit secondary>
+        {label}
+        <span className="sr-only">{quantity ? ` for ${sku}` : ` ${sku}`}</span>
+      </Submit>
+    </ActionForm>
+  );
+}
+
+function IssueLine({
+  issue,
+  available,
+  currency,
+}: {
+  issue: TradeLineIssue;
+  available: number;
+  currency: string;
+}) {
+  if (issue.reason === "NO_TRADE_PRICE")
+    return (
+      <article className="stack needs-attention">
+        <SelectionLine line={issue}>{issue.quantity} in bag</SelectionLine>
+        <p className="field-error">
+          {issue.sku} has no approved trade price on your account. Remove it to
+          continue with a trade order, or use retail checkout.
+        </p>
+        <Correction {...issue} quantity={0} label="Remove" />
+      </article>
+    );
+  return (
+    <article className="stack needs-attention">
+      <SelectionLine line={issue}>
+        {issue.quantity} in bag · Your trade price{" "}
+        <Money amount={issue.unitPrice} currency={currency} /> each
+      </SelectionLine>
+      <p className="field-error">
+        Your approved trade minimum for {issue.sku} is {issue.minimum} units;
+        your bag has {issue.quantity}.
+        {available < issue.minimum &&
+          ` Only ${available} can be ordered right now, so this line can’t meet the minimum. Remove it or use retail checkout.`}
+      </p>
+      {available >= issue.minimum ? (
+        <Correction
+          {...issue}
+          quantity={issue.minimum}
+          label={`Change to ${issue.minimum}`}
+        />
+      ) : (
+        <Correction {...issue} quantity={0} label="Remove" />
+      )}
+    </article>
+  );
+}
+
 export default async function Trade() {
   const [b, c] = await Promise.all([capability("bag"), capability("buyer")]);
   if (!b) redirect("/cart");
@@ -27,13 +102,16 @@ export default async function Trade() {
       if (!(e instanceof ShopError) || e.status >= 500) throw e;
     }
   if (bag?.unavailableItems?.length) redirect("/cart");
+  const short = bag ? stockIssues(bag) : [];
+  const units = new Map(bag?.stock?.map((s) => [s.variantId, s.available]));
+  const issues = bag?.tradeIssues ?? [];
   return (
     <>
       <Heading eyebrow="Customer account / Wholesale" title="Trade checkout">
         Review account-specific prices and minimums before placing a test order.
       </Heading>
-      {bag?.items.length ? (
-        <div className="split">
+      {bag?.items.length && !issues.length && !short.length ? (
+        <div className="checkout-layout">
           <section className="panel stack">
             <h2>Trade quote</h2>
             {bag.items.map((i) => (
@@ -47,17 +125,64 @@ export default async function Trade() {
               Subtotal: <Money amount={bag.subtotal} currency={bag.currency} />
             </p>
           </section>
-          <ActionForm action={tradeCheckout} className="panel form">
-            <FulfilmentFields review={bag.review} currency={bag.currency} />
-            <label className="check">
-              <input type="checkbox" name="confirm" required />I confirm the
-              quoted quantities, prices and test trade order.
-            </label>
-            <Submit>Place test trade order</Submit>
-            <a className="quiet-link" href="/cart">
-              Review updated bag
-            </a>
-          </ActionForm>
+          <CheckoutForm
+            action={tradeCheckout}
+            review={bag.review}
+            currency={bag.currency}
+            subtotal={bag.subtotal}
+            trade
+          />
+        </div>
+      ) : bag && (bag.items.length || issues.length) ? (
+        <div className="checkout-layout">
+          <section className="panel stack">
+            <h2>Trade quote not available</h2>
+            <p>
+              Nothing has been ordered. Lines that meet your approved terms keep
+              their trade price; adjust the highlighted lines to continue.
+            </p>
+            {issues.map((issue) => (
+              <IssueLine
+                key={issue.variantId}
+                issue={issue}
+                available={units.get(issue.variantId) ?? 0}
+                currency={bag.currency}
+              />
+            ))}
+            {bag.items.map((i) => {
+              const s = short.find((x) => x.variantId === i.variantId);
+              return (
+                <article
+                  key={i.variantId}
+                  className={s ? "stack needs-attention" : "stack"}
+                >
+                  <SelectionLine line={i}>
+                    {i.quantity} ×{" "}
+                    <Money amount={i.unitPrice} currency={bag.currency} /> ·{" "}
+                    <Money amount={i.lineTotal} currency={bag.currency} />
+                  </SelectionLine>
+                  {s ? (
+                    <p className="field-error">{stockMessage(s)}</p>
+                  ) : (
+                    <p className="muted">Meets your approved trade terms.</p>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+          <aside className="panel stack">
+            <h2>Next step</h2>
+            <p>
+              Correct the highlighted lines here, or change any quantity in your
+              bag. Retail checkout stays available for the same bag.
+            </p>
+            <div className="actions">
+              <Link href="/cart" className="button">
+                Return to bag
+              </Link>
+              <Link href="/account">Customer account</Link>
+            </div>
+          </aside>
         </div>
       ) : (
         <div className="panel stack">

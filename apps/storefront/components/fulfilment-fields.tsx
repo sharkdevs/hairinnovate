@@ -1,44 +1,122 @@
 "use client";
 import { useState } from "react";
-import { Field } from "@hair/ui";
 import Link from "next/link";
 import { RetailMoney } from "./retail-money";
 import type { CheckoutReview } from "@hair/contracts";
+
 export function FulfilmentFields({
   review,
   currency,
+  subtotal,
+  initial,
+  errors = {},
 }: {
   review: CheckoutReview;
   currency: string;
+  subtotal: string;
+  initial?: { method: "PICKUP" | "DELIVERY"; address: string };
+  errors?: { method?: string; address?: string };
 }) {
-  const [delivery, set] = useState(false),
-    selected = delivery && review.DELIVERY ? review.DELIVERY : review.PICKUP;
+  const [delivery, set] = useState(
+    initial?.method === "DELIVERY" && !!review.DELIVERY,
+  );
+  const selected =
+    delivery && review.DELIVERY ? review.DELIVERY : review.PICKUP;
   return (
     <>
-      <input type="hidden" name="reviewKey" value={selected.key} />
-      <Field label="Fulfilment">
-        <select
-          name="method"
-          value={delivery ? "DELIVERY" : "PICKUP"}
-          onChange={(e) => set(e.target.value === "DELIVERY")}
-        >
-          <option value="PICKUP">Pickup</option>
-          {review.DELIVERY && <option value="DELIVERY">Delivery</option>}
-        </select>
-      </Field>
+      {/* Both keys come from the reviewed page; the server uses the one for the submitted method. */}
+      <input type="hidden" name="pickupReviewKey" value={review.PICKUP.key} />
+      {review.DELIVERY && (
+        <input
+          type="hidden"
+          name="deliveryReviewKey"
+          value={review.DELIVERY.key}
+        />
+      )}
+      <fieldset
+        className="fulfilment-choice"
+        aria-describedby={errors.method ? "checkout-method-error" : undefined}
+      >
+        <legend>Pickup or delivery</legend>
+        {errors.method && (
+          <p id="checkout-method-error" className="field-error">
+            {errors.method}
+          </p>
+        )}
+        <label className="option">
+          <input
+            type="radio"
+            name="method"
+            value="PICKUP"
+            id="checkout-method"
+            defaultChecked={!delivery}
+            onChange={() => set(false)}
+          />
+          <span>
+            <strong>Pickup</strong>
+            <small>
+              Collect at the pilot showroom ·{" "}
+              <RetailMoney amount={review.PICKUP.fee} currency={currency} />
+            </small>
+          </span>
+        </label>
+        {review.DELIVERY ? (
+          <label className="option">
+            <input
+              type="radio"
+              name="method"
+              value="DELIVERY"
+              defaultChecked={delivery}
+              onChange={() => set(true)}
+            />
+            <span>
+              <strong>Delivery</strong>
+              <small>
+                Test delivery fee ·{" "}
+                <RetailMoney amount={review.DELIVERY.fee} currency={currency} />
+              </small>
+            </span>
+          </label>
+        ) : (
+          <p className="muted">Delivery isn’t offered for this test order.</p>
+        )}
+      </fieldset>
       {delivery && (
-        <Field label="Delivery address">
+        <div className="field">
+          <label htmlFor="checkout-address">Delivery address</label>
+          <p id="checkout-address-hint" className="field-hint">
+            Building, street, area and town. Use a fictional address.
+          </p>
+          {errors.address && (
+            <p id="checkout-address-error" className="field-error">
+              {errors.address}
+            </p>
+          )}
           <textarea
+            id="checkout-address"
             name="address"
             autoComplete="street-address"
             maxLength={360}
             required
+            defaultValue={initial?.address}
+            aria-invalid={errors.address ? true : undefined}
+            aria-describedby={
+              errors.address
+                ? "checkout-address-hint checkout-address-error"
+                : "checkout-address-hint"
+            }
           />
-        </Field>
+        </div>
       )}
       <dl className="summary">
         <div>
-          <dt>Fulfilment fee</dt>
+          <dt>Items subtotal</dt>
+          <dd>
+            <RetailMoney amount={subtotal} currency={currency} />
+          </dd>
+        </div>
+        <div>
+          <dt>{delivery ? "Delivery fee" : "Pickup fee"}</dt>
           <dd>
             <RetailMoney amount={selected.fee} currency={currency} />
           </dd>

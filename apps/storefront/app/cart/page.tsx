@@ -2,6 +2,7 @@ import { Empty, Field, Heading } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import Link from "next/link";
 import { api, capability, segment, type Cart } from "@/lib/api";
+import { needsAttention, stockIssues, stockMessage } from "@/lib/bag-review";
 import { updateBag } from "@/lib/cart-actions";
 import { BagSteps } from "@/components/bag-steps";
 import { RetailMoney } from "@/components/retail-money";
@@ -14,6 +15,10 @@ export default async function Bag() {
     (await api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
       "X-Cart-Token": c.token,
     }));
+  const short = new Map(
+    bag ? stockIssues(bag).map((s) => [s.variantId, s]) : [],
+  );
+  const attention = !!bag && needsAttention(bag);
   return (
     <>
       <BagSteps />
@@ -28,34 +33,85 @@ export default async function Bag() {
       ) : (
         <div className="split order-layout">
           <div className="collection">
-            {bag.items.map((i) => (
-              <article className="panel stack" key={i.variantId}>
-                <SelectionLine line={i} heading="h2">
-                  <RetailMoney amount={i.unitPrice} currency={bag.currency} />{" "}
-                  each · Line total:{" "}
-                  <RetailMoney amount={i.lineTotal} currency={bag.currency} />
-                </SelectionLine>
-                <ActionForm
-                  action={updateBag.bind(null, i.variantId)}
-                  className="row"
+            {attention && (
+              <p className="notice error" id="bag-attention">
+                Some items need a decision before checkout. Your bag is saved;
+                nothing changes until you choose.
+              </p>
+            )}
+            {bag.items.map((i) => {
+              const issue = short.get(i.variantId),
+                note = `bag-line-${i.variantId}`;
+              return (
+                <article
+                  className={
+                    issue ? "panel stack needs-attention" : "panel stack"
+                  }
+                  key={i.variantId}
                 >
-                  <Field label={`Quantity for ${i.sku}`}>
-                    <input
-                      name="quantity"
-                      type="number"
-                      min={0}
-                      max={999}
-                      defaultValue={i.quantity}
-                      required
-                    />
-                  </Field>
-                  <Submit secondary>Update quantity</Submit>
-                </ActionForm>
-                <p className="muted">Set quantity to 0 to remove.</p>
-              </article>
-            ))}
+                  <SelectionLine line={i} heading="h2">
+                    <RetailMoney amount={i.unitPrice} currency={bag.currency} />{" "}
+                    each · Line total:{" "}
+                    <RetailMoney amount={i.lineTotal} currency={bag.currency} />
+                  </SelectionLine>
+                  {issue && (
+                    <p id={note} className="field-error">
+                      {stockMessage(issue)}
+                    </p>
+                  )}
+                  <ActionForm
+                    key={i.quantity}
+                    action={updateBag.bind(null, i.variantId)}
+                    className="row"
+                  >
+                    <Field label={`Quantity for ${i.sku}`}>
+                      <input
+                        name="quantity"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={999}
+                        defaultValue={i.quantity}
+                        required
+                        aria-invalid={issue ? true : undefined}
+                        aria-describedby={issue ? note : undefined}
+                      />
+                    </Field>
+                    <Submit secondary>Update quantity</Submit>
+                  </ActionForm>
+                  {issue && (
+                    <ActionForm
+                      action={updateBag.bind(null, i.variantId)}
+                      className="row"
+                    >
+                      <input
+                        type="hidden"
+                        name="quantity"
+                        value={Math.max(0, issue.available)}
+                      />
+                      <Submit>
+                        {issue.available > 0 ? (
+                          <>
+                            Change to {issue.available}
+                            <span className="sr-only"> for {i.sku}</span>
+                          </>
+                        ) : (
+                          <>
+                            Remove<span className="sr-only"> {i.sku}</span>
+                          </>
+                        )}
+                      </Submit>
+                    </ActionForm>
+                  )}
+                  <p className="muted">Set quantity to 0 to remove.</p>
+                </article>
+              );
+            })}
             {bag.unavailableItems?.map((i) => (
-              <article key={i.variantId} className="panel stack">
+              <article
+                key={i.variantId}
+                className="panel stack needs-attention"
+              >
                 <h2>Unavailable item</h2>
                 <p>{i.quantity} in bag · Remove before checking out.</p>
                 <ActionForm action={updateBag.bind(null, i.variantId)}>
@@ -76,7 +132,12 @@ export default async function Bag() {
                 </dd>
               </div>
             </dl>
-            {!bag.unavailableItems?.length && (
+            {attention ? (
+              <p>
+                <a href="#bag-attention">Resolve the highlighted items</a> to
+                continue to checkout.
+              </p>
+            ) : (
               <>
                 <Link className="button" href="/checkout">
                   Continue to checkout

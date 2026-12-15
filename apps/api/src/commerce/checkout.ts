@@ -3,9 +3,11 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { randomBytes, randomUUID } from "node:crypto";
-import { reserve } from "../inventory/ledger";
+import type { Prisma } from "@prisma/client";
+import type { CartStockLine, TradeLineIssue } from "@hair/contracts";
+import { available, reserve } from "../inventory/ledger";
 import { matchContact } from "../operations/db-helpers";
-import { tradeLinePrice } from "../operations/trade-pricing";
+import { tradeLinePrice, tradeLineTerms } from "../operations/trade-pricing";
 import { type CheckoutInput } from "./input";
 import { catalogueSelection } from "./line-selection";
 import {
@@ -70,6 +72,7 @@ export async function priceLines(
   let subtotal = 0n;
   const items = [];
   const unavailableItems = [];
+  const tradeIssues: TradeLineIssue[] = [];
   for (const { variantId, quantity } of [...lines].sort((a, b) =>
     a.variantId.localeCompare(b.variantId),
   )) {
@@ -79,15 +82,42 @@ export async function priceLines(
       unavailableItems.push({ variantId, quantity });
       continue;
     }
-    const price = trade
-      ? await tradeLinePrice(
-          tx,
-          trade.customerId,
-          variantId,
-          quantity,
-          trade.branchId,
-        )
-      : { unitPrice: variant.price, currency: variant.currency };
+    const selection = catalogueSelection(variant.product, variant.attributes);
+    let price: { unitPrice: Prisma.Decimal; currency: string } = {
+      unitPrice: variant.price,
+      currency: variant.currency,
+    };
+    if (trade && showUnavailable) {
+      // A bag review explains each line to its own buyer instead of failing the whole quote.
+      const terms = await tradeLineTerms(
+        tx,
+        trade.customerId,
+        variantId,
+        trade.branchId,
+      );
+      const line = { variantId, sku: variant.sku, selection, quantity };
+      if (!terms || terms.currency !== "KES" || terms.unitPrice.lte(0)) {
+        tradeIssues.push({ ...line, reason: "NO_TRADE_PRICE" });
+        continue;
+      }
+      if (quantity < terms.minimum) {
+        tradeIssues.push({
+          ...line,
+          reason: "BELOW_MINIMUM",
+          minimum: terms.minimum,
+          unitPrice: fixed(terms.unitPrice),
+        });
+        continue;
+      }
+      price = terms;
+    } else if (trade)
+      price = await tradeLinePrice(
+        tx,
+        trade.customerId,
+        variantId,
+        quantity,
+        trade.branchId,
+      );
     if (price.currency !== "KES" || price.unitPrice.lte(0))
       throw conflict("Variant price is unavailable for pilot sales");
     const unitPrice = fixed(price.unitPrice);
@@ -97,7 +127,7 @@ export async function priceLines(
       variantId,
       quantity,
       sku: variant.sku,
-      selection: catalogueSelection(variant.product, variant.attributes),
+      selection,
       unitPrice,
       lineTotal: boundedMoney(value),
     });
@@ -105,6 +135,7 @@ export async function priceLines(
   return {
     items,
     unavailableItems,
+    ...(trade && showUnavailable ? { tradeIssues } : {}),
     subtotal: boundedMoney(subtotal),
     currency: "KES",
   };
@@ -166,8 +197,35 @@ export async function viewCart(
   const contents = await cartContents(tx, cartId, trade, true);
   return {
     ...contents,
+    stock: await lineStock(tx, stock.id, [
+      ...contents.items,
+      ...(contents.tradeIssues ?? []),
+    ]),
     review: checkoutOptions(cartId, stock.id, buyerId, contents),
   };
+}
+// Advisory only: checkout still reserves atomically, and the review key never includes these counts.
+async function lineStock(
+  tx: Tx,
+  locationId: string,
+  lines: { variantId: string }[],
+): Promise<CartStockLine[]> {
+  const balances = await tx.inventoryBalance.findMany({
+    where: { locationId, variantId: { in: lines.map((l) => l.variantId) } },
+    select: {
+      variantId: true,
+      onHand: true,
+      reserved: true,
+      unavailable: true,
+    },
+  });
+  const units = new Map(
+    balances.map((b) => [b.variantId, Math.max(0, available(b))]),
+  );
+  return lines.map(({ variantId }) => ({
+    variantId,
+    available: units.get(variantId) ?? 0,
+  }));
 }
 export async function setCartItem(
   tx: Tx,

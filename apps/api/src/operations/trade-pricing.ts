@@ -16,6 +16,23 @@ export async function tradeLinePrice(
 ) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000)
     throw new BadRequestException("Invalid quantity");
+  const line = await tradeLineTerms(tx, customerId, variantId, branchId);
+  if (!line)
+    throw new ForbiddenException(
+      "No approved trade price for this customer and item",
+    );
+  if (quantity < line.minimum)
+    throw new ConflictException("Trade minimum not met");
+  return { unitPrice: line.unitPrice, currency: line.currency };
+}
+
+/** The buyer's own approved terms, or null. Same caller restriction as tradeLinePrice. */
+export async function tradeLineTerms(
+  tx: Tx,
+  customerId: string,
+  variantId: string,
+  branchId: string,
+) {
   const [line] = await tx.$queryRaw<
     { unitPrice: Prisma.Decimal; currency: string; minimum: number }[]
   >`
@@ -29,11 +46,5 @@ export async function tradeLinePrice(
         AND i.currency = p.currency AND p.currency = v.currency AND p.currency = 'KES' AND i.price > 0
         AND NOT prod.archived AND b.active
       FOR SHARE OF a,t,p,i,v,prod,b`;
-  if (!line)
-    throw new ForbiddenException(
-      "No approved trade price for this customer and item",
-    );
-  if (quantity < line.minimum)
-    throw new ConflictException("Trade minimum not met");
-  return { unitPrice: line.unitPrice, currency: line.currency };
+  return line ?? null;
 }
