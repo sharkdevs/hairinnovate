@@ -10,6 +10,7 @@ import {
   type Product,
 } from "@/lib/api";
 import { makeSale } from "@/lib/sale-actions";
+import { sellableChoices } from "@/lib/sale-choices";
 import { SaleRegister } from "@/components/sale-register";
 import type { Option } from "@/components/stock-fields";
 export default async function Pos({
@@ -30,17 +31,7 @@ export default async function Pos({
       ? call<List<Option & { phone?: string }>>("admin/customers?limit=100")
       : Promise.resolve({ items: [] } as List<Option & { phone?: string }>),
   ]);
-  const variants = products.items
-    .filter((p) => p.published && !p.archived)
-    .flatMap((p) =>
-      p.variants
-        .filter((v) => v.active !== false)
-        .map((v) => ({
-          id: v.id,
-          name: p.name,
-          sku: v.sku,
-        })),
-    );
+  const variants = sellableChoices(products.items);
   return (
     <>
       <Heading eyebrow="Branch sales / Register" title="Point of sale">

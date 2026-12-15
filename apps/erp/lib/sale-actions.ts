@@ -2,7 +2,40 @@
 import { redirect } from "next/navigation";
 import type { CounterBasket, CounterQuote } from "@hair/contracts";
 import type { Result } from "@hair/ui/forms";
-import { call, has, issue, requirePerm, seg, StaffError, text } from "./api";
+import {
+  call,
+  has,
+  issue,
+  requirePerm,
+  seg,
+  StaffError,
+  text,
+  type List,
+  type Product,
+} from "./api";
+import { matchesTerm, sellableChoices, type SaleChoice } from "./sale-choices";
+
+// Searches the whole catalogue for the register without navigating, so a basket in progress is kept.
+export async function searchSaleItems(
+  term: string,
+): Promise<{ items: SaleChoice[]; hasMore: boolean } | { error: string }> {
+  await requirePerm("sales.create");
+  await requirePerm("catalogue.read");
+  await requirePerm("inventory.read");
+  const q = String(term).trim().slice(0, 120);
+  if (!q) return { items: [], hasMore: false };
+  try {
+    const r = await call<List<Product>>(
+      `admin/products?${new URLSearchParams({ pageSize: "100", q })}`,
+    );
+    return {
+      items: sellableChoices(r.items).filter((c) => matchesTerm(c, q)),
+      hasMore: (r.total ?? r.items.length) > r.items.length,
+    };
+  } catch (e) {
+    return { error: issue(e) };
+  }
+}
 
 export async function previewSale(
   input: CounterBasket,

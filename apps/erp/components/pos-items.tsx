@@ -1,12 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { Field, Money } from "@hair/ui";
 import type { CounterQuote } from "@hair/contracts";
-export type Choice = {
-  id: string;
-  name: string;
-  sku: string;
-};
+import { searchSaleItems } from "@/lib/sale-actions";
+import {
+  matchesTerm,
+  searchNote,
+  withChoices,
+  type SaleChoice,
+} from "@/lib/sale-choices";
+export type Choice = SaleChoice;
 export type RegisterLine = { key: number; id: string; quantity: string };
 export function PosItems({
   variants,
@@ -22,22 +25,71 @@ export function PosItems({
   trade: boolean;
 }) {
   const [q, search] = useState("");
+  const [found, setFound] = useState<Choice[]>([]);
+  const [note, setNote] = useState("");
+  const [pending, start] = useTransition();
+  // Searches only add options, so every line keeps the item it already has.
+  const known = useMemo(() => withChoices(variants, found), [variants, found]);
+  const find = () => {
+    const term = q.trim();
+    if (pending) return;
+    if (!term) {
+      setNote("Enter a name or SKU to search the catalogue.");
+      return;
+    }
+    start(async () => {
+      try {
+        const result = await searchSaleItems(term);
+        if ("error" in result) {
+          setNote(result.error);
+          return;
+        }
+        setFound((previous) => withChoices(previous, result.items));
+        setNote(searchNote(term, result.items.length, result.hasMore));
+      } catch {
+        setNote("Could not search the catalogue. Try again.");
+      }
+    });
+  };
   return (
     <div className="form">
-      <Field label="Find item by name or SKU">
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => search(e.target.value)}
-        />
-      </Field>
+      <div role="search" aria-label="Find sale items" className="stack">
+        <Field label="Find item by name or SKU">
+          <input
+            type="search"
+            value={q}
+            maxLength={120}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              if (!e.nativeEvent.isComposing) find();
+            }}
+          />
+        </Field>
+        <div className="actions">
+          <button
+            type="button"
+            className="button secondary"
+            onClick={find}
+            disabled={pending}
+          >
+            {pending ? "Searching…" : "Find items"}
+          </button>
+        </div>
+        <p className="muted" aria-live="polite">
+          {pending
+            ? "Searching the catalogue…"
+            : note ||
+              "Press Enter or choose Find items to search every sellable item. Matches are added to each line; your sale details stay as they are."}
+        </p>
+      </div>
       {lines.map((l, i) => {
         const priced = quote?.items.find((x) => x.variantId === l.id),
-          options = variants.filter(
+          options = known.filter(
             (x) =>
               x.id === l.id ||
-              (!lines.some((y) => y.id === x.id) &&
-                `${x.name} ${x.sku}`.toLowerCase().includes(q.toLowerCase())),
+              (!lines.some((y) => y.id === x.id) && matchesTerm(x, q)),
           );
         return (
           <fieldset className="form" key={l.key}>
@@ -114,7 +166,7 @@ export function PosItems({
         <button
           type="button"
           className="button secondary"
-          disabled={lines.length >= Math.min(50, variants.length)}
+          disabled={lines.length >= 50 || lines.some((x) => !x.id)}
           onClick={() =>
             set([
               ...lines,
