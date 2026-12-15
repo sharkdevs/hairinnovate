@@ -169,6 +169,49 @@ test("customer links explain showrooms, fulfilment and pilot limits", async ({
   await expect(
     main.getByRole("heading", { name: "Contact & showrooms" }),
   ).toBeVisible();
+  await expect(
+    main.getByText(/ask your pilot or training contact, not a showroom/i),
+  ).toBeVisible();
+  const warning = main.getByRole("note");
+  const contacts = main.getByRole("link");
+  await expect(warning).toBeVisible();
+  await expect(warning.or(contacts).first()).toHaveRole("note");
+  await expect(warning).toContainText("These are real business contacts");
+  await expect(warning).toContainText(
+    "Never send test orders, personal details or private codes",
+  );
+  const targets = {
+    "+254 712 343 325": "tel:+254712343325",
+    "Open WhatsApp": "https://wa.me/254712343325",
+    Instagram: "https://www.instagram.com/human.hair.centre.kenya/",
+    TikTok: "https://www.tiktok.com/@hairinnovate",
+    X: "https://x.com/hair_innovate",
+    Facebook: "https://www.facebook.com/HumanHairCentreKenyaHairInnovateKe/",
+  };
+  await expect(contacts).toHaveCount(Object.keys(targets).length);
+  for (const [name, href] of Object.entries(targets)) {
+    const link = main.getByRole("link", { name, exact: true });
+    await expect(link).toHaveAttribute("href", href);
+    await expect(link).toHaveAccessibleDescription(/real business contacts/);
+  }
+
+  await footer.getByRole("link", { name: "Customer account" }).click();
+  await expect(
+    main.getByRole("heading", { name: "Test account sign-in" }),
+  ).toBeVisible();
+  const guidance = main.getByText(/only with the test account provided/i);
+  await expect(guidance).toBeVisible();
+  await expect(guidance.or(main.locator("input")).first()).toContainText(
+    "Never enter your personal phone number or password",
+  );
+  for (const label of ["Phone number", "Password"]) {
+    const field = main.getByLabel(label, { exact: true });
+    await expect(field).toBeVisible();
+    await expect(field).toHaveAccessibleDescription(/test account provided/);
+  }
+  await expect(
+    main.getByRole("link", { name: "Shop as a guest" }),
+  ).toHaveAttribute("href", "/shop");
 });
 
 test("exact SKU search and sharing preserve the option through the bag and never substitute after a catalogue edit", async ({

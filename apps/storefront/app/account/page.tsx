@@ -17,11 +17,22 @@ export default async function Account() {
     <>
       <Heading
         eyebrow="Human Hair Centre / Customers"
-        title={user ? "Your account" : "Customer sign-in"}
+        title={user ? "Your account" : "Test account sign-in"}
       >
-        {user
-          ? `Welcome, ${user.name}.`
-          : "Use your existing customer account. Guest shopping does not require sign-in."}
+        {user ? (
+          `Welcome, ${user.name}.`
+        ) : (
+          <>
+            <p id="test-account">
+              Sign in only with the test account provided for this pilot. Never
+              enter your personal phone number or password.
+            </p>
+            <p>
+              <Link href="/shop">Shop as a guest</Link> to check out at retail
+              prices without signing in.
+            </p>
+          </>
+        )}
       </Heading>
       {user ? (
         <div className="panel stack max-w-xl">
@@ -48,6 +59,7 @@ export default async function Account() {
             <input
               name="phone"
               type="tel"
+              aria-describedby="test-account"
               autoComplete="username"
               required
               maxLength={48}
@@ -57,6 +69,7 @@ export default async function Account() {
             <input
               name="password"
               type="password"
+              aria-describedby="test-account"
               autoComplete="current-password"
               required
               maxLength={256}

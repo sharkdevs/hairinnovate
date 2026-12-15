@@ -4,8 +4,9 @@ export default function Contact() {
   return (
     <>
       <Heading eyebrow="Human Hair Centre / Visit" title="Contact & showrooms">
-        Visit Hair Innovate in Nairobi or Mombasa, or contact the team before
-        you travel.
+        Our Nairobi and Mombasa showrooms handle real enquiries. For help with a
+        test order or trade account, ask your pilot or training contact, not a
+        showroom.
       </Heading>
       <div className="split">
         <section className="panel stack">
@@ -34,8 +35,16 @@ export default function Contact() {
         <aside className="panel stack">
           <p className="eyebrow">Get in touch</p>
           <h2>Talk to the team</h2>
+          <p className="notice" role="note" id="live-contacts">
+            <strong>These are real business contacts.</strong> Never send test
+            orders, personal details or private codes.
+          </p>
           <p>
-            <a className="quiet-link" href="tel:+254712343325">
+            <a
+              className="quiet-link"
+              href="tel:+254712343325"
+              aria-describedby="live-contacts"
+            >
               +254 712 343 325
             </a>
           </p>
@@ -43,16 +52,36 @@ export default function Contact() {
             Delivery is available across Kenya. Confirm the fee and timing for
             your destination with the team.
           </p>
-          <a className="button" href="https://wa.me/254712343325">
+          <a
+            className="button"
+            href="https://wa.me/254712343325"
+            aria-describedby="live-contacts"
+          >
             Open WhatsApp
           </a>
           <nav aria-label="Social profiles" className="actions">
-            <a href="https://www.instagram.com/human.hair.centre.kenya/">
+            <a
+              href="https://www.instagram.com/human.hair.centre.kenya/"
+              aria-describedby="live-contacts"
+            >
               Instagram
             </a>
-            <a href="https://www.tiktok.com/@hairinnovate">TikTok</a>
-            <a href="https://x.com/hair_innovate">X</a>
-            <a href="https://www.facebook.com/HumanHairCentreKenyaHairInnovateKe/">
+            <a
+              href="https://www.tiktok.com/@hairinnovate"
+              aria-describedby="live-contacts"
+            >
+              TikTok
+            </a>
+            <a
+              href="https://x.com/hair_innovate"
+              aria-describedby="live-contacts"
+            >
+              X
+            </a>
+            <a
+              href="https://www.facebook.com/HumanHairCentreKenyaHairInnovateKe/"
+              aria-describedby="live-contacts"
+            >
               Facebook
             </a>
           </nav>
