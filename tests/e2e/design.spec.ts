@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { randomInt, randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+import { assertTestEnvironment } from "../../scripts/test-environment";
+import { postMovement } from "../../apps/api/src/inventory/ledger";
 import type { RetailProduct } from "../../packages/contracts";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
@@ -17,11 +21,11 @@ async function checkMedia(page: Page) {
   }
 }
 
-test("@smoke @a11y a texture edit changes the featured style and matching shelf through checkout entry", async ({
+test("@smoke @a11y a texture selection remains identifiable through bag, checkout and tracking", async ({
   page,
   request,
 }) => {
-  test.setTimeout(120000);
+  test.setTimeout(180000);
   const api = process.env.API_BASE_URL ?? "http://127.0.0.1:4100/api/v1";
   const response = await request.get(`${api}/store/products/sample-curl-halo`);
   expect(response.ok()).toBe(true);
@@ -34,6 +38,23 @@ test("@smoke @a11y a texture edit changes the featured style and matching shelf 
     "Curly selection must have a sellable synthetic option",
   ).toBeDefined();
   const price = `KSh ${Number(option!.price).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  async function checkSelectedLine() {
+    const main = page.getByRole("main");
+    await expect(
+      main.getByRole("heading", { name: published.name, exact: true }),
+    ).toBeVisible();
+    for (const [key, value] of Object.entries(option!.attributes))
+      await expect(
+        main.getByText(`${key}: ${value}`, { exact: false }),
+      ).toBeVisible();
+    await expect(
+      main.getByText(`SKU: ${option!.sku}`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      main.getByRole("img", { name: /texture illustration/i }),
+    ).toHaveAttribute("src", "/illustrations/curly.svg");
+    await checkMedia(page);
+  }
   await page.goto(shop);
   const chooser = page.getByRole("navigation", { name: "Shop by texture" });
   const feature = page.getByRole("region", { name: "Featured style" });
@@ -80,9 +101,228 @@ test("@smoke @a11y a texture edit changes the featured style and matching shelf 
     page.getByRole("heading", { name: "Shopping bag" }),
   ).toBeVisible();
   await expect(page.getByLabel(`Quantity for ${option!.sku}`)).toHaveValue("1");
+  await checkSelectedLine();
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
-  await expect(page.getByLabel("Full name")).toBeVisible();
+  await checkSelectedLine();
+  await page.getByLabel("Full name").fill("Synthetic curl shopper");
+  await page
+    .getByLabel("Phone number")
+    .fill(`+2547${randomInt(10000000, 99999999)}`);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Place test order" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Order details" }),
+  ).toBeVisible();
+  await checkSelectedLine();
+});
+
+test("customer links explain showrooms, fulfilment and pilot limits", async ({
+  page,
+}) => {
+  await page.goto(shop);
+  const footer = page.getByRole("navigation", { name: "Customer links" });
+  await footer.getByRole("link", { name: "About Hair Innovate" }).click();
+  const main = page.getByRole("main");
+  await expect(
+    main.getByRole("heading", { name: "About Hair Innovate" }),
+  ).toBeVisible();
+  await expect(main).toContainText("Nairobi and Mombasa");
+  await main.getByRole("link", { name: "Read the shopping guide" }).click();
+  const index = main.getByRole("navigation", { name: "In this guide" });
+  for (const title of [
+    "Pickup & delivery",
+    "Frequently asked questions",
+    "Pilot data, returns & terms",
+  ]) {
+    await index.getByRole("link", { name: title, exact: true }).click();
+    await expect(
+      main.getByRole("heading", { name: title, exact: true }),
+    ).toBeInViewport();
+  }
+  await expect(main).toContainText(
+    "Use fictional names, phone numbers and delivery addresses",
+  );
+  await expect(main).toContainText(
+    "ask Hair Innovate to confirm the conditions for that item",
+  );
+  await main.getByRole("link", { name: "Contact Hair Innovate" }).click();
+  await expect(
+    main.getByRole("heading", { name: "Contact & showrooms" }),
+  ).toBeVisible();
+});
+
+test("copying an exact option opens it on another device and never substitutes after a catalogue edit", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180000);
+  assertTestEnvironment(process.env);
+  const db = new PrismaClient();
+  const key = randomUUID(),
+    slug = `sample-share-${key}`,
+    name = "Synthetic two-texture study";
+  const recipient = await browser.newPage();
+  let productId: string | undefined;
+  try {
+    const product = await db.$transaction(
+      async (tx) => {
+        const { id: categoryId } = await tx.category.findUniqueOrThrow({
+          where: { slug: "wigs" },
+        });
+        const { id: locationId } = await tx.location.findUniqueOrThrow({
+          where: { code: process.env.PILOT_LOCATION_CODE || "NBO-SHOP" },
+        });
+        const product = await tx.product.create({
+          data: {
+            categoryId,
+            slug,
+            name,
+            description: "Isolated browser fixture.",
+            published: true,
+            media: {
+              create: [
+                {
+                  url: "/illustrations/straight.svg",
+                  alt: "Straight sample",
+                  position: 0,
+                },
+                {
+                  url: "/illustrations/curly.svg",
+                  alt: "Curly sample",
+                  position: 1,
+                },
+              ],
+            },
+            variants: {
+              create: [
+                {
+                  sku: `SYN-A-${key}`,
+                  attributes: { Texture: "Straight", Length: "10 in" },
+                  price: "30.00",
+                },
+                {
+                  sku: `SYN-B-${key}`,
+                  attributes: { Texture: "Curly", Length: "18 in" },
+                  price: "48.50",
+                },
+              ],
+            },
+          },
+          select: { id: true, variants: { select: { id: true, sku: true } } },
+        });
+        for (const { id } of product.variants)
+          await postMovement(tx, {
+            locationId,
+            variantId: id,
+            quantityDelta: 1,
+            type: "OPENING",
+            referenceId: id,
+            reason: "Synthetic share fixture",
+          });
+        return product;
+      },
+      { timeout: 30000 },
+    );
+    productId = product.id;
+    const variant = product.variants.find((v) => v.sku === `SYN-B-${key}`)!;
+    // Capture this page's write; never read or replace the operator's clipboard.
+    const writes: string[] = [];
+    await page.exposeFunction("recordFixtureCopy", (text: string) => {
+      writes.push(text);
+    });
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: (text: string) =>
+            (
+              window as unknown as {
+                recordFixtureCopy(text: string): Promise<void>;
+              }
+            ).recordFixtureCopy(text),
+        },
+      }),
+    );
+    await page.goto(
+      `${shop}/shop/${slug}?utm_source=fixture-referrer#fixture-fragment`,
+    );
+    await expect(
+      page.getByRole("radio", { name: /Texture: Straight/ }),
+    ).toBeChecked();
+    await page.getByRole("radio", { name: /Texture: Curly/ }).check();
+    const checkCurly = async (viewer: Page) => {
+      await expect(
+        viewer.getByRole("radio", { name: /Texture: Curly/ }),
+      ).toBeChecked();
+      await expect(
+        viewer.getByRole("img", { name: /texture illustration.*Curly/i }),
+      ).toHaveAttribute("src", "/illustrations/curly.svg");
+      const summary = viewer.locator(".record").filter({
+        has: viewer.getByRole("heading", { name: "Selected option" }),
+      });
+      await expect(summary).toContainText("Length: 18 in");
+      await expect(summary).toContainText("KSh 48.50");
+      await expect(
+        summary.getByRole("link", { name: "Pickup & delivery guidance" }),
+      ).toHaveAttribute("href", "/guide#fulfilment");
+    };
+    await checkCurly(page);
+    await page.getByRole("button", { name: "Copy product link" }).click();
+    await expect(page.getByRole("status")).toContainText("Product link copied");
+    const href = writes[0]!,
+      url = new URL(href);
+    expect(url.origin).toBe(new URL(shop).origin);
+    expect(url.pathname).toBe(`/shop/${slug}`);
+    expect([...url.searchParams.keys()].sort()).toEqual(["v", "variant"]);
+    expect(url.searchParams.get("variant")).toBe(variant.id);
+    expect(url.hash).toBe("");
+    await page.getByRole("button", { name: "Copy enquiry" }).click();
+    await expect(page.getByRole("status")).toContainText("Enquiry text copied");
+    for (const text of [
+      name,
+      "Texture: Curly",
+      "Length: 18 in",
+      variant.sku,
+      href,
+    ])
+      expect(writes[1]).toContain(text);
+    expect(writes[1]).not.toMatch(/fixture-referrer|fixture-fragment|wa\.me/);
+    await recipient.goto(href);
+    await checkCurly(recipient);
+    await db.productVariant.update({
+      where: { id: variant.id },
+      data: { price: "55.00" },
+    });
+    await recipient.reload();
+    await expect(recipient.getByRole("status")).toContainText(
+      "shared option has changed",
+    );
+    await expect(
+      recipient.locator('input[name="variantId"]:checked'),
+    ).toHaveCount(0);
+    await expect(
+      recipient.getByRole("button", { name: "Add to bag" }),
+    ).toBeDisabled();
+    await db.productVariant.update({
+      where: { id: variant.id },
+      data: { active: false },
+    });
+    await recipient.reload();
+    await expect(recipient.getByRole("status")).toContainText(
+      "no longer available",
+    );
+    await expect(
+      recipient.locator('input[name="variantId"]:checked'),
+    ).toHaveCount(0);
+  } finally {
+    await recipient.close();
+    if (productId)
+      await db.product.update({
+        where: { id: productId },
+        data: { published: false, archived: true },
+      });
+    await db.$disconnect();
+  }
 });
 
 test("the texture rail, art and catalogue fit small viewports", async ({

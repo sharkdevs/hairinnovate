@@ -2,7 +2,7 @@ name: Platform checks
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [master, delivery/platform]
 permissions:
   contents: read
 jobs:
@@ -33,11 +33,16 @@ jobs:
           echo "COMMERCE_TEST_CALLBACK_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm verify
+      - name: Require desktop and mobile browser outcomes
+        run: >-
+          node -e "const r=require('./test-results/summary.json');
+          if(r.status!=='passed'||!['chromium','mobile'].every(p=>r.tests.some(t=>t.project===p&&t.status==='passed'))||
+          r.tests.some(t=>t.status!=='passed'||!Number.isFinite(t.durationMs)||t.durationMs<=0)) process.exit(1);"
       - run: pnpm audit --prod --audit-level high
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ !cancelled() && hashFiles('test-results/summary.json') != '' }}
         with:
           name: browser-outcomes
           path: test-results/summary.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 5

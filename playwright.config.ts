@@ -5,6 +5,7 @@ if (existsSync(".env.test")) process.loadEnvFile(".env.test");
 assertTestEnvironment(process.env);
 export default defineConfig({
   testDir: "./tests/e2e",
+  globalSetup: "./tests/e2e/stock-setup.ts",
   timeout: 60000,
   fullyParallel: false,
   workers: 1,

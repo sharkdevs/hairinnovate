@@ -49,6 +49,9 @@ test("@smoke @a11y staff access requires a valid session and sales cannot manage
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible({
     timeout: 20000,
   });
+  await expect(
+    page.getByRole("region", { name: "Sales and collections" }),
+  ).toHaveCount(0);
   await page.goto(`${erp}/catalogue/new`);
   await expect(
     page.getByRole("heading", { name: "Access restricted" }),

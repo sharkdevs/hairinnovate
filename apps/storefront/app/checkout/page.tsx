@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { Field, Heading } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { api, capability, segment, type Cart } from "@/lib/api";
@@ -50,9 +49,9 @@ export default async function Checkout() {
             and contact details for this test order.
           </label>
           <Submit>Place test order</Submit>
-          <Link className="quiet-link" href="/cart">
+          <a className="quiet-link" href="/cart">
             Review updated bag
-          </Link>
+          </a>
         </ActionForm>
         <aside className="panel stack order-summary">
           <p className="eyebrow">Review</p>

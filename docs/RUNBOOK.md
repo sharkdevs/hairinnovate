@@ -1,5 +1,7 @@
 # Pilot operations
 
+**Review before purchase.** A retail or authenticated trade cart read returns `review.PICKUP` and, when available, `review.DELIVERY`, each with the API's fee, total and key. Submit the chosen option's `key` as `reviewKey` at checkout. Do not fetch a fresh key in the submit handler. The API re-prices and rejects changed terms before reserving units or storing an order; a shopper must refresh, review and confirm again. Set `COMMERCE_TEST_DELIVERY_FEE_KES` on the local API only to enable a synthetic delivery fee. It is not a merchant delivery rate.
+
 **Start and stop.** Follow the root README. Keep each environment on its own PostgreSQL database and credentials. Prefer Docker Compose where available; the native fallback runs real PostgreSQL, not an in-memory imitation. Ctrl+C stops the foreground apps or fallback database; `docker compose stop postgres` preserves the volume. Reuse the same ignored credentials to reopen a local cluster. Never reset a shared DB to make a test pass.
 
 **Daily opening.** Check `/api/v1/health`. Sign in as an individual staff member, verify branch and stock location, inspect open orders, jobs and inventory reconciliation. Use per-role access, and use direct access tests before granting new permissions. Staff API tokens are random, expire, and are stored only as digests in PostgreSQL. Logout or deactivation revokes access. For a production environment, provision per-user base32 TOTP secrets in protected `STAFF_MFA_KEYS` (JSON map keyed by UUID); no shared default. Privileged sign-in without an enrolled key must fail. TLS, secrets storage/rotation, reverse proxy trust, MFA recovery and access review require owner sign-off.
@@ -12,4 +14,20 @@
 
 **Go-live is conditional.** Provision TLS, isolated secrets, immutable deploy artifacts, protected staging/production environments, off-host backups, health/latency/queue alerts, signed opening inventory, staff training and business UAT. Agree data retention, finance, credit and communications policies. No deployment, real refund, provider activation or customer message is authorized by this runbook.
 
-**Browser evidence.** Public CI artifacts contain only scenario names, browser projects, timing and outcomes. Detailed Playwright traces, HTML reports and signed-in screenshots can contain typed credentials, private receipt codes and session data. Inspect them locally with synthetic data; do not attach them to public issues or commits.
+**Resolve a local test payment.** Start the local database and `pnpm dev` as described in the README. Place a synthetic pickup order, keep its tracking page open, and choose **Initiate test payment**. The operator needs the public `HI-…` order reference, _not_ the private access code. From the repository root, replace `ORDER_REFERENCE` with that reference:
+
+```shell
+pnpm payment:simulate ORDER_REFERENCE succeed
+```
+
+For a declined attempt use `fail` instead of `succeed`. The command accepts no amount, recipient, callback URL or credentials. It reads a single pending test intent in `hair_local` and submits a signed event to the loopback API; the ordinary callback verifies the attempt, amount, order and stock transaction. It will not create an intent, change a completed payment, run against `hair_test` or production, or send an external request. If the callback is rejected, check tracking and expiry rather than recording a manual success.
+
+Refresh shopper tracking. A failure leaves the order unpaid; initiate a new test attempt before retrying. On success, open the matching order in the staff ERP, confirm each pickup step (**Processing → Ready for pickup → Completed**), then refresh shopper tracking again. Keep the two environments' credentials private and separate.
+
+Private tracking lists recorded order milestones in Nairobi time and the hold deadline while payment is pending. **Payment received** is the original captured amount; **Refunded** is the approved amount returned. A reversal does not create a new balance due. Each approved partial or final refund can enqueue one offline transactional notice for the original order's consented customer. A denied request or a replay does not add one; anonymous counter refunds do not require a recipient.
+
+**Offline notices and enquiries.** A verified contact's channel/purpose grant is distinct from a manual conversation. Use the ERP customer record to record or withdraw consent. The worker checks that the original grant remains valid before recording an offline receipt; withdrawal followed by a new grant does not revive an old request. In **Inbox → Review offline notices**, inspect the branch-scoped result and attempt count. An exhausted request stays failed; do not edit the database, send the message yourself, or interpret a recorded receipt as external delivery. Staff explicitly select the enquiry channel and may link the matching branch/customer order. These records do not connect social accounts, send messages, or opt anyone in.
+
+**Sales and attribution.** Managers see branch sales and net collections by currency and order-creation period; incomplete/unpaid checkout and cancellations are not sales. Landing tags and staff-linked enquiries are counted separately from money. One order touched on Instagram and WhatsApp is still one sale: do not sum overlapping attribution counts, infer ROI, or treat a missing cost as zero.
+
+**Browser evidence.** Public CI artifacts contain only scenario names, browser projects, timing and outcomes. Detailed Playwright traces, HTML reports and signed-in screenshots can contain typed credentials, private receipt codes and session data. Inspect them locally with synthetic data; do not attach them to public issues or commits. The browser setup may post a labelled stock movement for the four known synthetic variants in `hair_test`; it never refills the local pilot or resets records.

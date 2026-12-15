@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomInt } from "node:crypto";
-import { confirmOfflineIntent } from "./offline-provider";
+import { resolveOfflineIntent } from "../../scripts/offline-provider";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
   erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
@@ -18,7 +18,7 @@ test("@smoke tagged shopping journey persists the order, attribution and private
   page,
   browser,
 }) => {
-  test.setTimeout(180000);
+  test.setTimeout(240000);
   const tag = `local-${crypto.randomUUID().slice(0, 8)}`;
   const shopperName = `Synthetic shopper ${tag}`;
   const digits = `7${randomInt(10000000, 99999999)}`;
@@ -37,9 +37,40 @@ test("@smoke tagged shopping journey persists the order, attribution and private
   await expect(
     page.getByRole("heading", { name: "Shopping bag" }),
   ).toBeVisible();
+  const startingSubtotal = await page.locator(".order-summary dd").innerText();
   await page.getByLabel("Quantity for SYN-WIG-01").fill("2");
   await page.getByRole("button", { name: "Update quantity" }).click();
+  await expect(page.locator(".order-summary dd")).not.toHaveText(
+    startingSubtotal,
+  );
   await expect(page.getByLabel("Quantity for SYN-WIG-01")).toHaveValue("2");
+  await page.getByRole("link", { name: "Continue to checkout" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Checkout", exact: true }),
+  ).toBeVisible();
+  const revision = await page.context().newPage();
+  try {
+    await revision.goto(`${shop}/cart`);
+    const previousSubtotal = await revision
+      .locator(".order-summary dd")
+      .innerText();
+    await revision.getByLabel("Quantity for SYN-WIG-01").fill("1");
+    await revision.getByRole("button", { name: "Update quantity" }).click();
+    await expect(revision.locator(".order-summary dd")).not.toHaveText(
+      previousSubtotal,
+    );
+  } finally {
+    await revision.close();
+  }
+  await page.getByLabel("Full name").fill(shopperName);
+  await page.getByLabel("Phone number").fill(localFormat);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Place test order" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    /changed.*review/i,
+  );
+  await page.getByRole("link", { name: "Review updated bag" }).click();
+  await expect(page.getByLabel("Quantity for SYN-WIG-01")).toHaveValue("1");
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await page.getByLabel("Full name").fill(shopperName);
   await page.getByLabel("Phone number").fill(localFormat);
@@ -54,11 +85,19 @@ test("@smoke tagged shopping journey persists the order, attribution and private
   await expect(
     page.getByText("Pending payment", { exact: true }).first(),
   ).toBeVisible();
+  await expect(page.getByText(/Stock hold ends/)).toContainText("Nairobi");
   await page.getByRole("button", { name: "Initiate test payment" }).click();
   await expect(page.getByRole("status")).toContainText(
     "Test payment initiated",
   );
-  await confirmOfflineIntent(reference);
+  await resolveOfflineIntent("test", reference, "FAILED");
+  await page.getByRole("link", { name: "Refresh status" }).click();
+  await expect(page.getByText("Failed", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Initiate test payment" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Test payment initiated",
+  );
+  await resolveOfflineIntent("test", reference, "SUCCEEDED");
   await page.getByRole("link", { name: "Refresh status" }).click();
   await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
   await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
@@ -85,6 +124,23 @@ test("@smoke tagged shopping journey persists the order, attribution and private
   await expect(
     page.getByText("Succeeded", { exact: true }).first(),
   ).toBeVisible();
+  for (const stage of ["Processing", "Ready for pickup", "Completed"]) {
+    await expect(
+      page.getByText(`Next action: ${stage}`, { exact: true }),
+    ).toBeVisible();
+    await page.getByLabel("I confirm the status change.").check();
+    await page.getByRole("button", { name: "Update order" }).click();
+    await expect(
+      page.locator("strong").filter({ hasText: new RegExp(`^${stage}$`) }),
+    ).toBeVisible();
+  }
+  await page.goto(`${shop}/track`);
+  await expect(page.getByText("Completed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Stock hold ends/)).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Order progress" }).getByRole("listitem"),
+  ).toHaveCount(5);
   await page.goto(`${erp}/customers`);
   await page
     .getByText("Verify an existing customer for this branch", { exact: true })
@@ -100,6 +156,44 @@ test("@smoke tagged shopping journey persists the order, attribution and private
     page.getByRole("heading", { name: shopperName, level: 1 }),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: reference })).toHaveCount(1);
+  await page.getByRole("link", { name: reference }).click();
+  await page.getByText("Request a test refund", { exact: true }).click();
+  await page.getByLabel("Refund amount").fill("1.00");
+  await page
+    .getByLabel("Reason for refund")
+    .fill("Synthetic partial adjustment");
+  await page.getByLabel(/I confirm this simulated refund/).check();
+  await page.getByRole("button", { name: "Submit for approval" }).click();
+  await expect(
+    page.getByText("Synthetic partial adjustment", { exact: true }),
+  ).toBeVisible();
+  const approval = await browser.newPage();
+  try {
+    await signIn(approval, "manager");
+    await approval.goto(page.url());
+    await approval.getByLabel("Refund decision").selectOption("APPROVED");
+    await approval
+      .getByLabel("Decision reason")
+      .fill("Checked the original synthetic tender");
+    await approval.getByLabel(/I have reviewed the original tender/).check();
+    await approval.getByRole("button", { name: "Record decision" }).click();
+    await expect(
+      approval.getByText("Partially refunded", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await approval.close();
+  }
+  await page.goto(`${shop}/track`);
+  const total = (label: string) =>
+    page
+      .locator("dl > div")
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator("dd");
+  await expect(total("Refunded")).toHaveText("KES 1.00");
+  await expect(total("Balance due")).toHaveText("KES 0.00");
+  await expect(
+    page.getByText("Partially refunded", { exact: true }),
+  ).toBeVisible();
 });
 
 test("staff creates a priced variant, receives stock, records a partial sale and archives it", async ({

@@ -54,9 +54,9 @@ export default async function Trade() {
               quoted quantities, prices and test trade order.
             </label>
             <Submit>Place test trade order</Submit>
-            <Link className="quiet-link" href="/cart">
+            <a className="quiet-link" href="/cart">
               Review updated bag
-            </Link>
+            </a>
           </ActionForm>
         </div>
       ) : (

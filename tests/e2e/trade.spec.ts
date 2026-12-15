@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../../apps/api/src/auth/password";
-import { confirmOfflineIntent } from "./offline-provider";
+import { resolveOfflineIntent } from "../../scripts/offline-provider";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
@@ -58,7 +58,7 @@ test("approved wholesale order connects a manual conversation and reconciles int
     campaign = `assisted-${key}`;
   await provisionBuyer(name, phone, password);
   await page.goto(`${erp}/login`);
-  await page.getByLabel("Email address").fill("admin@example.test");
+  await page.getByLabel("Email address").fill("manager@example.test");
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
@@ -72,7 +72,10 @@ test("approved wholesale order connects a manual conversation and reconciles int
   await page.getByLabel("SKU minimum units").fill("2");
   await page.getByRole("button", { name: "Create base price list" }).click();
   await expect(
-    page.locator('select[name="listId"] option').filter({ hasText: list }),
+    page
+      .getByLabel("Base price list", { exact: true })
+      .locator("option")
+      .filter({ hasText: list }),
   ).toHaveCount(1);
   await page.getByText("Branch price lists", { exact: true }).click();
   await page
@@ -148,13 +151,14 @@ test("approved wholesale order connects a manual conversation and reconciles int
     await expect(shopper.getByRole("status")).toContainText(
       "Test payment initiated",
     );
-    await confirmOfflineIntent(reference);
+    await resolveOfflineIntent("test", reference, "SUCCEEDED");
     await shopper.getByRole("link", { name: "Refresh status" }).click();
     await expect(shopper.getByText("Confirmed", { exact: true })).toBeVisible();
   } finally {
     await shopper.close();
   }
   await page.goto(`${erp}/inbox`);
+  await page.getByLabel("Enquiry channel").selectOption("WHATSAPP_MANUAL");
   await page.getByLabel("Contact name").fill(name);
   await page.getByLabel("Phone number").fill(phone);
   await page.getByRole("button", { name: "Open contact record" }).click();
@@ -175,6 +179,19 @@ test("approved wholesale order connects a manual conversation and reconciles int
   await expect(
     page.getByText(new RegExp(`whatsapp · ${campaign}`)),
   ).toBeVisible();
+  await page.goto(`${erp}/inbox`);
+  await page.getByLabel("Enquiry channel").selectOption("INSTAGRAM_MANUAL");
+  await page.getByLabel("Contact name").fill(name);
+  await page.getByLabel("Phone number").fill(phone);
+  await page.getByRole("button", { name: "Open contact record" }).click();
+  await page
+    .getByLabel("Related customer order")
+    .selectOption({ label: reference });
+  await page.getByLabel("Campaign (optional)").fill(campaign);
+  await page.getByRole("button", { name: "Link order" }).click();
+  await expect(
+    page.getByText(new RegExp(`instagram · ${campaign}`)),
+  ).toBeVisible();
   const after = await metrics(page);
   expect(after).toEqual({
     orders: before.orders + 1,
@@ -182,4 +199,15 @@ test("approved wholesale order connects a manual conversation and reconciles int
     paid: before.paid + 50,
     exceptions: before.exceptions,
   });
+  await page.goto(erp);
+  const performance = page.getByRole("region", {
+    name: "Sales and collections",
+  });
+  const trade = performance.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "Trade", exact: true }),
+  });
+  await expect(trade.locator("td").first()).toHaveText(String(after.orders));
+  await expect(
+    performance.getByRole("rowheader", { name: "Manual enquiry" }).first(),
+  ).toBeVisible();
 });
