@@ -7,9 +7,11 @@ import { reserve } from "../inventory/ledger";
 import { matchContact } from "../operations/db-helpers";
 import { tradeLinePrice } from "../operations/trade-pricing";
 import { type CheckoutInput } from "./input";
+import { catalogueSelection } from "./line-selection";
 import {
   capabilityHash,
   cents,
+  fingerprint,
   matchesCapability,
   moneyPattern,
   orderCapability,
@@ -46,7 +48,23 @@ export async function priceLines(
         category: { archived: false },
       },
     },
-    select: { id: true, sku: true, price: true, currency: true },
+    select: {
+      id: true,
+      sku: true,
+      price: true,
+      currency: true,
+      attributes: true,
+      product: {
+        select: {
+          name: true,
+          media: {
+            select: { url: true, alt: true },
+            orderBy: [{ position: "asc" }, { id: "asc" }],
+            take: 15,
+          },
+        },
+      },
+    },
   });
   const map = new Map(variants.map((v) => [v.id, v]));
   let subtotal = 0n;
@@ -79,6 +97,7 @@ export async function priceLines(
       variantId,
       quantity,
       sku: variant.sku,
+      selection: catalogueSelection(variant.product, variant.attributes),
       unitPrice,
       lineTotal: boundedMoney(value),
     });
@@ -140,10 +159,15 @@ export async function viewCart(
   buyerId?: string,
 ) {
   await authenticateCart(tx, cartId, token);
+  const stock = await location(tx);
   const trade = buyerId
-    ? { customerId: buyerId, branchId: (await location(tx)).branchId }
+    ? { customerId: buyerId, branchId: stock.branchId }
     : undefined;
-  return cartContents(tx, cartId, trade, true);
+  const contents = await cartContents(tx, cartId, trade, true);
+  return {
+    ...contents,
+    review: checkoutOptions(cartId, stock.id, buyerId, contents),
+  };
 }
 export async function setCartItem(
   tx: Tx,
@@ -171,12 +195,41 @@ export async function setCartItem(
   }
   return cartContents(tx, cartId, undefined, true);
 }
-function testDeliveryFee(input: CheckoutInput) {
-  if (input.fulfilment.method === "PICKUP") return "0.00";
+function checkoutOptions(
+  cartId: string,
+  locationId: string,
+  buyerId: string | undefined,
+  {
+    items,
+    subtotal,
+    currency,
+  }: Pick<
+    Awaited<ReturnType<typeof priceLines>>,
+    "items" | "subtotal" | "currency"
+  >,
+) {
   const value = process.env.COMMERCE_TEST_DELIVERY_FEE_KES;
-  if (!value || !moneyPattern.test(value))
-    throw new ServiceUnavailableException("No test delivery fee configured");
-  return boundedMoney(cents(value));
+  if (value && !moneyPattern.test(value))
+    throw new ServiceUnavailableException(
+      "Invalid test delivery fee configuration",
+    );
+  const option = (method: "PICKUP" | "DELIVERY", fee: string) => ({
+    fee,
+    total: boundedMoney(cents(subtotal) + cents(fee)),
+    key: fingerprint({
+      cartId,
+      buyerId,
+      locationId,
+      items,
+      currency,
+      method,
+      fee,
+    }),
+  });
+  return {
+    PICKUP: option("PICKUP", "0.00"),
+    DELIVERY: value ? option("DELIVERY", boundedMoney(cents(value))) : null,
+  };
 }
 export async function placeOrder(
   tx: Tx,
@@ -201,6 +254,16 @@ export async function placeOrder(
         buyerId ? { customerId: buyerId, branchId: stock.branchId } : undefined,
       );
       if (!items.length) throw new BadRequestException("Cart is empty");
+      const option = checkoutOptions(input.cartId, stock.id, buyerId, {
+        items,
+        subtotal,
+        currency,
+      })[input.fulfilment.method];
+      if (!option || input.reviewKey !== option.key)
+        throw conflict(
+          "Checkout changed. Review the current basket and fulfilment terms again.",
+        );
+      const { fee: deliveryFee, total } = option;
       const customer = buyerId
         ? { id: buyerId }
         : await matchContact(tx, stock.branchId, input.customer, "GUEST");
@@ -212,8 +275,6 @@ export async function placeOrder(
       const expiresAt = new Date(
         (await dbTime(tx)).getTime() + minutes * 60_000,
       );
-      const deliveryFee = testDeliveryFee(input);
-      const total = boundedMoney(cents(subtotal) + cents(deliveryFee));
       const order = await tx.order.create({
         data: {
           id,

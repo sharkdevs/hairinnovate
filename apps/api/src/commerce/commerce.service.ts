@@ -4,10 +4,11 @@ import { Db } from "../db";
 import { verifiedBuyer } from "../operations/buyer";
 import { newCart, placeOrder, setCartItem, viewCart } from "./checkout";
 import * as dto from "./input";
+import { purchasedSelection } from "./line-selection";
 import { cancelUnpaid, initiateTest, verifiedCallback } from "./payments";
-import { addTender, sell } from "./pos";
+import { addTender, quoteSale, sell } from "./pos";
 import { decideReturn, requestReturn } from "./refunds";
-import { salesReport } from "./reports";
+import { branchOverview, salesReport } from "./reports";
 import { canAdvance } from "./rules";
 import {
   audit,
@@ -84,6 +85,7 @@ export class CommerceService {
             select: {
               variantId: true,
               sku: true,
+              selection: true,
               quantity: true,
               unitPrice: true,
               lineTotal: true,
@@ -114,6 +116,7 @@ export class CommerceService {
           expiresAt: order.expiresAt?.toISOString() ?? null,
           items: items.map((i) => ({
             ...i,
+            selection: purchasedSelection(i.selection),
             unitPrice: fixed(i.unitPrice),
             lineTotal: fixed(i.lineTotal),
           })),
@@ -140,6 +143,12 @@ export class CommerceService {
       dto.read(dto.callback, body),
     );
   }
+  posQuote(actor: Staff, body: unknown) {
+    const data = dto.read(dto.saleQuote, body);
+    return commerceTx(this.db, (tx) => quoteSale(tx, actor, data), {
+      isolationLevel: "RepeatableRead",
+    });
+  }
   pos(actor: Staff, key: string | undefined, body: unknown) {
     const data = dto.read(dto.sale, body);
     return commerceTx(this.db, (tx) => sell(tx, actor, key, data));
@@ -152,15 +161,30 @@ export class CommerceService {
   }
   async list(actor: Staff, query: unknown) {
     const branchId = requireStaff(actor, "orders.read");
-    const { offset, limit, status } = dto.read(dto.list, query);
+    const { offset, limit, status, reference } = dto.read(dto.list, query);
+    const exact = reference?.replace(
+      /^(hi|rct)-([a-f0-9]{24})$/i,
+      (_, prefix: string, suffix: string) =>
+        `${prefix.toUpperCase()}-${suffix.toLowerCase()}`,
+    );
     const rows = await this.db.order.findMany({
-      where: { branchId, status },
+      where: {
+        branchId,
+        status,
+        ...(exact && {
+          OR: [{ orderNumber: exact }, { receipt: { receiptNumber: exact } }],
+        }),
+      },
+      include: { receipt: { select: { receiptNumber: true } } },
       skip: offset,
       take: limit + 1,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     return {
-      items: rows.slice(0, limit).map(summary),
+      items: rows.slice(0, limit).map((row) => ({
+        ...summary(row),
+        receiptNumber: row.receipt?.receiptNumber ?? null,
+      })),
       nextOffset: rows.length > limit ? offset + limit : null,
     };
   }
@@ -200,6 +224,7 @@ export class CommerceService {
         id: i.id,
         variantId: i.variantId,
         sku: i.sku,
+        selection: purchasedSelection(i.selection),
         quantity: i.quantity,
         unitPrice: fixed(i.unitPrice),
         lineTotal: fixed(i.lineTotal),
@@ -295,6 +320,11 @@ export class CommerceService {
   }
   report(actor: Staff, query: unknown, costs = false) {
     return commerceTx(this.db, (tx) => salesReport(tx, actor, query, costs));
+  }
+  overview(actor: Staff, query: unknown) {
+    return commerceTx(this.db, (tx) => branchOverview(tx, actor, query), {
+      isolationLevel: "RepeatableRead",
+    });
   }
   async csv(actor: Staff, query: unknown) {
     const result = await this.report(actor, query);

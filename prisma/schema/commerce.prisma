@@ -113,6 +113,8 @@ model OrderItem {
   orderId   String         @db.Uuid
   variantId String         @db.Uuid
   sku       String         @db.VarChar(120)
+  /// Public catalogue presentation at purchase; absent on pre-snapshot lines.
+  selection Json?
   quantity  Int
   unitPrice Decimal        @db.Decimal(14, 2)
   lineTotal Decimal        @db.Decimal(14, 2)

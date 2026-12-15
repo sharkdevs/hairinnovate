@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { roles } from "../../apps/api/src/auth/roles";
 import { postMovement } from "../../apps/api/src/inventory/ledger";
 import { CommerceService } from "../../apps/api/src/commerce/commerce.service";
 import { expireCommerceOrders } from "../../apps/api/src/commerce/payments";
@@ -25,6 +26,9 @@ const staff = (id = cashierId) => ({
   branchId,
   permissions: [
     "sales.create",
+    "catalogue.read",
+    "inventory.read",
+    "customers.manage",
     "orders.read",
     "orders.manage",
     "payments.refund",
@@ -123,9 +127,13 @@ after(async () => {
   }
 });
 
-async function stockedVariant(units: number) {
+async function stockedVariant(units: number, forProduct = productId) {
   const variant = await db.productVariant.create({
-    data: { productId, sku: `SALE-${randomUUID()}`, price: "90.25" },
+    data: {
+      productId: forProduct,
+      sku: `SALE-${randomUUID()}`,
+      price: "90.25",
+    },
   });
   if (units)
     await db.$transaction((tx) =>
@@ -145,6 +153,7 @@ async function guest(variantId: string, quantity = 1, phone = customer.phone) {
   await service.setItem(cart.id, cart.cartToken, { variantId, quantity });
   const input = {
     cartId: cart.id,
+    reviewKey: (await service.cart(cart.id, cart.cartToken)).review.PICKUP.key,
     customer: { ...customer, phone },
     fulfilment: { method: "PICKUP" },
     paymentMethod: "TEST",
@@ -184,6 +193,82 @@ async function callbackFor(
   };
 }
 
+test("bag and sales retain the chosen public description; catalogue edits do not rewrite purchased lines", async () => {
+  const { categoryId } = await db.product.findUniqueOrThrow({
+    where: { id: productId },
+  });
+  const original = {
+    name: "Synthetic curl study",
+    attributes: { Texture: "Curly", Length: "18 inch" },
+    thumbnail: {
+      url: "/illustrations/curly.svg",
+      alt: "Curly sample illustration",
+    },
+  };
+  const product = await db.product.create({
+    data: {
+      categoryId,
+      name: original.name,
+      description: "Synthetic option",
+      slug: `curl-${randomUUID()}`,
+      published: true,
+      media: { create: original.thumbnail },
+    },
+  });
+  const variant = await stockedVariant(2, product.id);
+  await db.productVariant.update({
+    where: { id: variant.id },
+    data: { attributes: original.attributes },
+  });
+  const { cart, checkout } = await guest(variant.id);
+  assert.deepEqual(
+    (await service.cart(cart.id, cart.cartToken)).items[0]?.selection,
+    original,
+  );
+  const order = await checkout();
+  const pos = await service.pos(staff(), randomUUID(), {
+    items: [{ variantId: variant.id, quantity: 1 }],
+    tender: { method: "CASH", amount: "90.25" },
+  });
+  await db.product.update({
+    where: { id: product.id },
+    data: {
+      name: "Changed after purchase",
+      published: false,
+      media: { deleteMany: {} },
+      variants: {
+        update: {
+          where: { id: variant.id },
+          data: {
+            sku: `EDIT-${randomUUID()}`,
+            price: "80",
+            attributes: { Texture: "Yaki" },
+          },
+        },
+      },
+    },
+  });
+  const line = (await service.lookup(order.orderNumber, order.lookupToken))
+    .items[0];
+  assert.deepEqual(line, {
+    variantId: variant.id,
+    sku: variant.sku,
+    quantity: 1,
+    unitPrice: "90.25",
+    lineTotal: "90.25",
+    selection: original,
+  });
+  assert.deepEqual(
+    (await service.detail(staff(), pos.id)).items[0]?.selection,
+    original,
+  );
+  // A pre-migration line has only its recorded SKU and amounts.
+  await db.$executeRaw`UPDATE "OrderItem" SET "selection" = NULL WHERE "variantId" = ${variant.id}::uuid`;
+  const legacy = (await service.lookup(order.orderNumber, order.lookupToken))
+    .items[0];
+  assert.deepEqual(legacy, { ...line, selection: null });
+});
+
 test("checkout reprices, authenticates replay, protects lookup, and rejects changed retries", async () => {
   const variant = await stockedVariant(2);
   const { cart, input, checkout } = await guest(variant.id);
@@ -192,8 +277,18 @@ test("checkout reprices, authenticates replay, protects lookup, and rejects chan
     data: { price: "140.50" },
   });
   const key = randomUUID();
+  await assert.rejects(checkout(key), /review/i);
+  assert.equal(await db.order.count({ where: { cartId: cart.id } }), 0);
+  input.reviewKey = (
+    await service.cart(cart.id, cart.cartToken)
+  ).review.PICKUP.key;
   const [a, b] = await Promise.all([checkout(key), checkout(key)]);
   assert.deepEqual(a, b);
+  await db.productVariant.update({
+    where: { id: variant.id },
+    data: { price: "140.51" },
+  });
+  assert.deepEqual(await checkout(key), a);
   assert.equal(a.total, "140.50");
   assert.equal(a.status, "PENDING_PAYMENT");
   await assert.rejects(service.checkout("invalid", key, input));
@@ -229,6 +324,37 @@ test("checkout reprices, authenticates replay, protects lookup, and rejects chan
       where: { order: { orderNumber: a.orderNumber }, status: "ACTIVE" },
     }),
     1,
+  );
+});
+
+test("substitution at the same total requires review and does not reserve either SKU", async () => {
+  const first = await stockedVariant(2);
+  const replacement = await stockedVariant(2);
+  const { cart, input, checkout } = await guest(first.id);
+  await service.setItem(cart.id, cart.cartToken, {
+    variantId: first.id,
+    quantity: 0,
+  });
+  await service.setItem(cart.id, cart.cartToken, {
+    variantId: replacement.id,
+    quantity: 1,
+  });
+  await assert.rejects(checkout(), /review/i);
+  assert.equal(await db.order.count({ where: { cartId: cart.id } }), 0);
+  assert.equal(
+    await db.stockReservation.count({
+      where: { variantId: { in: [first.id, replacement.id] } },
+    }),
+    0,
+  );
+  const current = await service.cart(cart.id, cart.cartToken);
+  assert.equal(current.review.PICKUP.total, "90.25");
+  input.reviewKey = current.review.PICKUP.key;
+  const result = await checkout();
+  assert.equal(
+    (await service.lookup(result.orderNumber, result.lookupToken)).items[0]
+      ?.sku,
+    replacement.sku,
   );
 });
 
@@ -375,12 +501,24 @@ test("checkout rejects forged pricing and unpublished stock, normalizes contact 
   };
   const body = {
     ...input,
+    reviewKey: (await service.cart(cart.id, cart.cartToken)).review.DELIVERY!
+      .key,
     fulfilment: { method: "DELIVERY", address: "Synthetic address" },
     attribution,
   };
   delete process.env.COMMERCE_TEST_DELIVERY_FEE_KES;
   try {
     await assert.rejects(service.checkout(cart.cartToken, randomUUID(), body));
+  } finally {
+    process.env.COMMERCE_TEST_DELIVERY_FEE_KES = "15.20";
+  }
+  process.env.COMMERCE_TEST_DELIVERY_FEE_KES = "20.00";
+  try {
+    await assert.rejects(
+      service.checkout(cart.cartToken, randomUUID(), body),
+      /review/i,
+    );
+    assert.equal(await db.order.count({ where: { cartId: cart.id } }), 0);
   } finally {
     process.env.COMMERCE_TEST_DELIVERY_FEE_KES = "15.20";
   }
@@ -421,11 +559,15 @@ test("POS scopes location, discount and customer; split collection retains a rec
     discount: { amount: "5.00", reason: "Synthetic approval" },
   };
   await assert.rejects(
-    service.pos(
-      { ...staff(), permissions: ["sales.create"] },
-      randomUUID(),
-      body,
+    service.pos({ ...staff(), permissions: roles.cashier }, randomUUID(), body),
+    /forbidden/i,
+  );
+  await assert.rejects(
+    service.posQuote(
+      { ...staff(), permissions: ["sales.create", "catalogue.read"] },
+      { items: body.items, locationId },
     ),
+    /forbidden/i,
   );
   await assert.rejects(
     service.pos(staff(), randomUUID(), {
@@ -560,6 +702,15 @@ test("refund approval independently authorizes, caps money and units, quarantine
   assert.equal(tender.status, "PARTIALLY_REFUNDED");
   assert.equal(tender.refunded.toFixed(2), "90.25");
   assert.equal(
+    await db.notification.count({
+      where: {
+        sourceEvent: { type: "RefundRecorded", aggregateId: refund.id },
+      },
+    }),
+    0,
+    "An anonymous counter refund still settles without creating a notice",
+  );
+  assert.equal(
     await db.auditEvent.count({
       where: { entityId: refund.id, action: "REFUND_APPROVED" },
     }),
@@ -622,6 +773,8 @@ test("an owner can remove multiple withdrawn SKUs without leaking their archived
 test("approved buyer can order minimum bulk quantity at the server trade price; unverified contacts cannot", async () => {
   const v = await stockedVariant(4),
     suffix = randomUUID();
+  const attributes = { Texture: "Wave", Length: "16 inch" };
+  await db.productVariant.update({ where: { id: v.id }, data: { attributes } });
   const buyer = await db.customer.create({
     data: {
       name: "Synthetic trade buyer",
@@ -662,6 +815,7 @@ test("approved buyer can order minimum bulk quantity at the server trade price; 
     cartId: cart.id,
     fulfilment: { method: "PICKUP" },
     paymentMethod: "TEST",
+    reviewKey: (await service.cart(cart.id, cart.cartToken)).review.PICKUP.key,
   };
   await assert.rejects(
     service.checkoutTrade(
@@ -690,25 +844,71 @@ test("approved buyer can order minimum bulk quantity at the server trade price; 
     quantity: 2,
   });
   const quote = await service.tradeCart(cart.id, cart.cartToken, token);
+  assert.deepEqual(quote.items[0]?.selection, {
+    name: "Synthetic commerce item",
+    attributes,
+    thumbnail: null,
+  });
   assert.equal(quote.items[0]?.unitPrice, "70.50");
   assert.equal(quote.subtotal, "141.00");
+  await assert.rejects(
+    service.checkoutTrade(cart.cartToken, token, randomUUID(), body),
+    /review/i,
+  );
+  body.reviewKey = quote.review.PICKUP.key;
+  await service.setItem(cart.id, cart.cartToken, {
+    variantId: v.id,
+    quantity: 3,
+  });
+  await assert.rejects(
+    service.checkoutTrade(cart.cartToken, token, randomUUID(), body),
+    /review/i,
+  );
+  await service.setItem(cart.id, cart.cartToken, {
+    variantId: v.id,
+    quantity: 2,
+  });
+  await db.priceListItem.updateMany({
+    where: { priceListId: list.id, variantId: v.id },
+    data: { price: "69.50" },
+  });
+  await assert.rejects(
+    service.checkoutTrade(cart.cartToken, token, randomUUID(), body),
+    /review/i,
+  );
+  assert.equal(
+    await db.stockReservation.count({ where: { variantId: v.id } }),
+    0,
+  );
+  body.reviewKey = (
+    await service.tradeCart(cart.id, cart.cartToken, token)
+  ).review.PICKUP.key;
   const placed = await service.checkoutTrade(
     cart.cartToken,
     token,
     randomUUID(),
     body,
   );
-  assert.equal(placed.total, "141.00");
+  assert.equal(placed.total, "139.00");
   const order = await db.order.findUniqueOrThrow({
     where: { orderNumber: placed.orderNumber },
   });
   assert.equal(order.customerId, buyer.id);
   assert.equal(order.channel, "TRADE");
+  await db.productVariant.update({
+    where: { id: v.id },
+    data: { attributes: { Texture: "Straight" } },
+  });
+  assert.deepEqual(
+    (await service.lookup(placed.orderNumber, placed.lookupToken)).items[0]
+      ?.selection,
+    quote.items[0]?.selection,
+  );
   await (await callbackFor(placed, "SUCCEEDED")).send();
   const trade = (await service.report(staff(), {})).rows.find(
     (r) => r.channel === "TRADE",
   );
-  assert.equal(trade?.paid, "141.00");
+  assert.equal(trade?.paid, "139.00");
   assert.equal(trade?.reconciliationExceptions, 0);
 });
 
@@ -855,4 +1055,82 @@ test("cross-branch guest checkout deduplicates canonical contact without creatin
   );
   assert.ok(!JSON.stringify(projection).includes(master.name));
   assert.ok(!JSON.stringify(projection).includes(master.email!));
+});
+
+test("branch overview counts a paid order once across two manual touches and keeps attribution separate from revenue", async () => {
+  const variant = await stockedVariant(2);
+  const tag = `scope-${randomUUID()}`;
+  const basket = await guest(variant.id);
+  const start = (
+    await db.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`
+  )[0]!.now;
+  const placed = await service.checkout(basket.cart.cartToken, randomUUID(), {
+    ...basket.input,
+    attribution: { source: "tiktok", campaign: tag },
+  });
+  await (await callbackFor(placed, "SUCCEEDED")).send();
+  await (await guest(variant.id)).checkout(); // An unpaid basket is not collected revenue.
+  const order = await db.order.findUniqueOrThrow({
+    where: { orderNumber: placed.orderNumber },
+  });
+  for (const source of ["instagram", "whatsapp"]) {
+    const convo = await db.conversation.upsert({
+      where: {
+        branchId_customerId_channel: {
+          branchId,
+          customerId: order.customerId!,
+          channel: `${source.toUpperCase()}_MANUAL`,
+        },
+      },
+      create: {
+        branchId,
+        customerId: order.customerId!,
+        channel: `${source.toUpperCase()}_MANUAL`,
+      },
+      update: {},
+    });
+    await db.attributionTouchpoint.create({
+      data: {
+        conversationId: convo.id,
+        orderId: order.id,
+        customerId: order.customerId!,
+        source,
+        medium: "staff-assisted",
+        campaign: tag,
+        actorId: cashierId,
+      },
+    });
+  }
+  const end = (
+    await db.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`
+  )[0]!.now;
+  const range = { from: start.toISOString(), to: end.toISOString() };
+  const result = await service.overview(staff(), range);
+  assert.deepEqual(
+    result.rows.map((r) => [r.currency, r.orderCount, r.gross, r.collected]),
+    [["KES", 1, "90.25", "90.25"]],
+  );
+  assert.deepEqual(
+    result.attribution
+      .filter((r) => r.campaign === tag)
+      .map((r) => [r.kind, r.source, r.orderCount])
+      .sort(),
+    [
+      ["LANDING", "tiktok", 1],
+      ["MANUAL", "instagram", 1],
+      ["MANUAL", "whatsapp", 1],
+    ],
+  );
+  assert.ok(result.rows.every((r) => !("margin" in r) && !("cost" in r)));
+  const outside = await db.location.findUniqueOrThrow({
+    where: { id: outsideLocation },
+  });
+  assert.equal(
+    (await service.overview({ ...staff(), branchId: outside.branchId }, range))
+      .attribution.length,
+    0,
+  );
+  await assert.rejects(
+    service.overview({ ...staff(), permissions: ["orders.read"] }, range),
+  );
 });

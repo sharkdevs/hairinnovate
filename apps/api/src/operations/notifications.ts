@@ -1,37 +1,93 @@
 import { ConflictException } from "@nestjs/common";
-import type { ContactChannel, ConsentPurpose } from "@prisma/client";
+import type { NotificationTemplate, Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
 import { missing, type Tx } from "./db-helpers";
+import { noticeTemplate } from "./notice-templates";
 
 export async function lockCustomer(tx: Tx, customerId: string) {
-  await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId}::uuid FOR UPDATE`;
+  // Serialize opt-ins, withdrawals and delivery without conflicting with FK key-share locks.
+  const [row] = await tx.$queryRaw<{ now: Date }[]>`
+    SELECT clock_timestamp() AS "now" FROM "Customer" WHERE id = ${customerId}::uuid FOR NO KEY UPDATE`;
+  if (!row) throw missing();
+  return row.now;
 }
 
-export async function granted(
+type Recipient = { customerId: string; branchId: string };
+const noticeResult = { id: true, status: true } as const;
+
+async function enqueue(
   tx: Tx,
-  customerId: string,
-  channel: ContactChannel,
-  purpose: ConsentPurpose,
+  recipient: Recipient,
+  template: NotificationTemplate,
+  reference: string,
+  origin: { actorId: string } | { sourceEventId: string },
 ) {
-  return (
-    (
-      await tx.customerConsent.findFirst({
-        where: { customerId, channel, purpose },
-        orderBy: { sequence: "desc" },
-        select: { granted: true },
-      })
-    )?.granted === true
-  );
+  const now = await lockCustomer(tx, recipient.customerId);
+  const consent = await tx.customerConsent.findFirst({
+    where: {
+      customerId: recipient.customerId,
+      channel: template.channel,
+      purpose: template.purpose,
+    },
+    orderBy: { sequence: "desc" },
+    select: { id: true, granted: true },
+  });
+  if (!consent?.granted) {
+    if ("actorId" in origin)
+      throw new ConflictException(
+        "Current consent is required for this channel and purpose",
+      );
+    return null;
+  }
+  const manual = "actorId" in origin;
+  const key = { customerId: recipient.customerId, templateId: template.id };
+  // A staff reference may contain a contact detail. Keep only a branch-bound digest for deduplication.
+  const storedReference = manual
+    ? `staff:${createHash("sha256").update(`${recipient.branchId}:${reference}`).digest("hex")}`
+    : reference;
+  const prior = await tx.notification.findFirst({
+    where: {
+      ...key,
+      OR: [
+        { reference: storedReference },
+        ...(manual ? [{ reference, status: "SIMULATED" }] : []),
+      ],
+    },
+    select: { ...noticeResult, branchId: true },
+  });
+  if (prior) {
+    if (prior.branchId !== recipient.branchId) throw missing();
+    return { id: prior.id, status: prior.status };
+  }
+  const notice = await tx.notification.create({
+    data: {
+      ...key,
+      reference: storedReference,
+      ...origin,
+      branchId: recipient.branchId,
+      consentId: consent.id,
+      status: "QUEUED",
+      nextAttemptAt: now,
+    },
+    select: noticeResult,
+  });
+  await tx.outboxEvent.create({
+    data: {
+      type: "NotificationRequested",
+      aggregateId: notice.id,
+      payload: { notificationId: notice.id, deliveryMode: "OFFLINE" },
+    },
+  });
+  return notice;
 }
 
 export async function simulate(
   tx: Tx,
-  customerId: string,
+  recipient: Recipient,
   templateId: string,
   reference: string,
   actorId: string,
-  requireConsent = true,
 ) {
-  await lockCustomer(tx, customerId);
   const template = await tx.notificationTemplate.findFirst({
     where: { id: templateId, active: true },
   });
@@ -41,26 +97,59 @@ export async function simulate(
     template.purpose === "INTAKE"
   )
     throw missing();
-  if (!(await granted(tx, customerId, template.channel, template.purpose))) {
-    if (!requireConsent) return null;
-    throw new ConflictException(
-      "Current consent is required for this channel and purpose",
-    );
+  return enqueue(tx, recipient, template, reference, { actorId });
+}
+
+async function eventRecipient(tx: Tx, type: string, id: string) {
+  const select = { branchId: true, customerId: true } as const;
+  if (type.startsWith("ServiceJob"))
+    return tx.serviceJob.findUniqueOrThrow({ where: { id }, select });
+  if (type === "RefundRecorded") {
+    const refund = await tx.refund.findUniqueOrThrow({
+      where: { id },
+      select: { payment: { select: { order: { select } } } },
+    });
+    return refund.payment.order;
   }
-  const key = { customerId, templateId, reference };
-  const prior = await tx.notification.findUnique({
-    where: { customerId_templateId_reference: key },
+  if (type.startsWith("Payment")) {
+    const payment = await tx.payment.findUniqueOrThrow({
+      where: { id },
+      select: { order: { select } },
+    });
+    return payment.order;
+  }
+  return tx.order.findUniqueOrThrow({ where: { id }, select });
+}
+
+// Publish the original fact and, when authorized, the delivery request in the same transaction.
+export async function publishNoticeEvent(
+  tx: Tx,
+  type: string,
+  aggregateId: string,
+  payload: Prisma.InputJsonObject = {},
+) {
+  const source = await tx.outboxEvent.create({
+    data: { type, aggregateId, payload },
+    select: { id: true },
   });
-  if (prior) return prior;
-  const notice = await tx.notification.create({
-    data: { ...key, actorId, status: "SIMULATED" },
-  });
-  await tx.outboxEvent.create({
-    data: {
-      type: "NotificationRequested",
-      aggregateId: notice.id,
-      payload: { notificationId: notice.id, deliveryMode: "SIMULATED" },
+  const code = noticeTemplate(type, payload.to);
+  if (!code) return;
+  const template = await tx.notificationTemplate.findFirst({
+    where: {
+      code,
+      active: true,
+      purpose: "TRANSACTIONAL",
+      channel: { not: "PHOTO" },
     },
   });
-  return notice;
+  if (!template) return;
+  const recipient = await eventRecipient(tx, type, aggregateId);
+  if (recipient.customerId)
+    await enqueue(
+      tx,
+      { branchId: recipient.branchId, customerId: recipient.customerId },
+      template,
+      type === "RefundRecorded" ? `refund:${aggregateId}` : source.id,
+      { sourceEventId: source.id },
+    );
 }

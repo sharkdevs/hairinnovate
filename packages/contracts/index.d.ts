@@ -1,3 +1,4 @@
+export type { OfflineNoticeView } from "./notices";
 export interface StaffPrincipal {
   id: string;
   email: string;
@@ -27,3 +28,27 @@ export interface RetailProduct {
   media: { url: string; alt: string }[];
   variants: RetailVariant[];
 }
+export interface ProductSelection {
+  name: string;
+  attributes: RetailVariant["attributes"];
+  thumbnail: RetailProduct["media"][number] | null;
+}
+export interface CommerceLine {
+  variantId: string;
+  sku: string;
+  /** Null for orders placed before purchase descriptions were recorded. */
+  selection: ProductSelection | null;
+  quantity: number;
+  unitPrice: string;
+  lineTotal: string;
+}
+export interface CheckoutOption {
+  key: string;
+  fee: string;
+  total: string;
+}
+export interface CheckoutReview {
+  PICKUP: CheckoutOption;
+  DELIVERY: CheckoutOption | null;
+}
+export type { CounterBasket, CounterQuote } from "./counter";

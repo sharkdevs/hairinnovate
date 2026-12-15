@@ -2,6 +2,10 @@ import { strict as assert } from "node:assert";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as dto from "../../apps/api/src/commerce/input";
 import { callbackSecret } from "../../apps/api/src/commerce/shared";
+import {
+  catalogueSelection,
+  purchasedSelection,
+} from "../../apps/api/src/commerce/line-selection";
 import { test } from "node:test";
 import {
   cents,
@@ -24,6 +28,38 @@ test("money is exact at the NUMERIC(14,2) boundary; rejects floats, exponents an
     assert.throws(() => cents(invalid));
   }
   assert.throws(() => money(100000000000000n));
+});
+
+test("purchase thumbnails skip unsafe media and illustrations for a different texture", () => {
+  const name = "Synthetic curl";
+  const thumbnail = {
+    url: "/illustrations/curly.svg",
+    alt: "Curly illustration",
+  };
+  const selection = catalogueSelection(
+    {
+      name,
+      media: [
+        { url: "data:image/svg+xml,test", alt: "Not approved" },
+        { url: "/illustrations/straight.svg", alt: "Straight illustration" },
+        thumbnail,
+      ],
+    },
+    { Texture: "Curly" },
+  );
+  assert.deepEqual(selection.thumbnail, thumbnail);
+  assert.deepEqual(
+    purchasedSelection({ ...selection, internalNote: "private" }),
+    selection,
+  );
+  assert.deepEqual(
+    purchasedSelection({
+      ...selection,
+      thumbnail: { ...thumbnail, url: "//other.invalid/img" },
+    }),
+    { ...selection, thumbnail: null },
+  );
+  assert.equal(purchasedSelection(null), null);
 });
 
 test("fulfilment follows the correct method and cannot impersonate settlement", () => {
@@ -81,6 +117,7 @@ test("idempotency ignores property order, not value changes; guest capability is
 test("checkout only accepts explicit test tender, canonical contact, bounded tags and method-specific delivery details", () => {
   const valid = {
     cartId: randomUUID(),
+    reviewKey: "a".repeat(64),
     customer: { name: "Synthetic", phone: "(0700) 000-000" },
     fulfilment: { method: "PICKUP" },
     paymentMethod: "TEST",

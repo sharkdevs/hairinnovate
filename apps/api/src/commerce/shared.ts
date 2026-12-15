@@ -15,6 +15,8 @@ import {
 import { randomUUID } from "node:crypto";
 import { fingerprint, matchesCapability, money } from "./rules";
 import { read, uuid } from "./input";
+import { publishNoticeEvent as event } from "../operations/notifications";
+export { event };
 
 export type Tx = Prisma.TransactionClient;
 // Multiple bounded SKU lines post movements, histories and the outbox in one transaction.
@@ -109,14 +111,6 @@ export async function once<R>(
     },
   });
   return result;
-}
-export async function event(
-  tx: Tx,
-  type: string,
-  aggregateId: string,
-  payload: Prisma.InputJsonObject = {},
-) {
-  await tx.outboxEvent.create({ data: { type, aggregateId, payload } });
 }
 export async function audit(
   tx: Tx,

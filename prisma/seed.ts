@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../apps/api/src/auth/password";
 import { roles } from "../apps/api/src/auth/roles";
 import { postMovement } from "../apps/api/src/inventory/ledger";
+import { seedOfflineNoticeTemplates } from "../apps/api/src/operations/notice-templates";
 const db = new PrismaClient();
 const url = new URL(process.env.DATABASE_URL ?? "");
 const password = process.env.SEED_PASSWORD;
@@ -23,6 +24,7 @@ async function seed(secret: string) {
   const customerHash = await hashPassword(secret);
   await db.$transaction(
     async (tx) => {
+      await seedOfflineNoticeTemplates(tx);
       const org = await tx.organisation.upsert({
         where: { code: "HHC" },
         update: {},
