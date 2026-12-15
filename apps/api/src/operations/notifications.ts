@@ -100,6 +100,27 @@ export async function simulate(
   return enqueue(tx, recipient, template, reference, { actorId });
 }
 
+async function eventRecipient(tx: Tx, type: string, id: string) {
+  const select = { branchId: true, customerId: true } as const;
+  if (type.startsWith("ServiceJob"))
+    return tx.serviceJob.findUniqueOrThrow({ where: { id }, select });
+  if (type === "RefundRecorded") {
+    const refund = await tx.refund.findUniqueOrThrow({
+      where: { id },
+      select: { payment: { select: { order: { select } } } },
+    });
+    return refund.payment.order;
+  }
+  if (type.startsWith("Payment")) {
+    const payment = await tx.payment.findUniqueOrThrow({
+      where: { id },
+      select: { order: { select } },
+    });
+    return payment.order;
+  }
+  return tx.order.findUniqueOrThrow({ where: { id }, select });
+}
+
 // Publish the original fact and, when authorized, the delivery request in the same transaction.
 export async function publishNoticeEvent(
   tx: Tx,
@@ -122,29 +143,13 @@ export async function publishNoticeEvent(
     },
   });
   if (!template) return;
-  const select = { branchId: true, customerId: true } as const;
-  const recipient = type.startsWith("ServiceJob")
-    ? await tx.serviceJob.findUniqueOrThrow({
-        where: { id: aggregateId },
-        select,
-      })
-    : type.startsWith("Payment")
-      ? (
-          await tx.payment.findUniqueOrThrow({
-            where: { id: aggregateId },
-            select: { order: { select } },
-          })
-        ).order
-      : await tx.order.findUniqueOrThrow({
-          where: { id: aggregateId },
-          select,
-        });
+  const recipient = await eventRecipient(tx, type, aggregateId);
   if (recipient.customerId)
     await enqueue(
       tx,
       { branchId: recipient.branchId, customerId: recipient.customerId },
       template,
-      source.id,
+      type === "RefundRecorded" ? `refund:${aggregateId}` : source.id,
       { sourceEventId: source.id },
     );
 }

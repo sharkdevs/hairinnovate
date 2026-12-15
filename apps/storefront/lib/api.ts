@@ -102,7 +102,9 @@ export type Order = {
   total: string;
   currency: string;
   paid: string;
+  refunded: string;
   balance: string;
+  expiresAt: string | null;
   items: CommerceLine[];
-  history: { status: string; createdAt?: string; at?: string }[];
+  history: { status: string; createdAt: string }[];
 };

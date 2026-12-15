@@ -6,6 +6,7 @@ const events: Record<string, string> = {
   OrderCancelled: "ORDER_CANCELLED",
   PaymentConfirmed: "PAYMENT_CONFIRMED",
   PaymentFailed: "PAYMENT_FAILED",
+  RefundRecorded: "ORDER_REFUNDED",
   ServiceJobCreated: "SERVICE_RECEIVED",
   ServiceJobCompleted: "SERVICE_COMPLETED",
 };
@@ -16,7 +17,6 @@ const stages: Record<string, Record<string, string>> = {
     READY_FOR_DISPATCH: "ORDER_READY_FOR_DISPATCH",
     SHIPPED: "ORDER_SHIPPED",
     COMPLETED: "ORDER_COMPLETED",
-    REFUNDED: "ORDER_REFUNDED",
   },
   ServiceJobStatusChanged: {
     AWAITING_CUSTOMER_APPROVAL: "SERVICE_QUOTE_READY",

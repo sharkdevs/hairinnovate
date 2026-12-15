@@ -1,4 +1,4 @@
-import { Field, Heading, Money, statusLabel } from "@hair/ui";
+import { Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { randomUUID } from "node:crypto";
 import { api, capability, problem, segment, type Order } from "@/lib/api";
@@ -50,8 +50,9 @@ export default async function Track() {
               ))}
               {Object.entries({
                 Total: order.total,
-                Paid: order.paid,
-                Balance: order.balance,
+                "Payment received": order.paid,
+                Refunded: order.refunded,
+                "Balance due": order.balance,
               }).map(([k, v]) => (
                 <div key={k}>
                   <dt>{k}</dt>
@@ -61,6 +62,15 @@ export default async function Track() {
                 </div>
               ))}
             </dl>
+            {order.status === "PENDING_PAYMENT" && order.expiresAt && (
+              <p>
+                Stock hold ends{" "}
+                <time dateTime={order.expiresAt}>
+                  {localDate(order.expiresAt)} (Nairobi)
+                </time>
+                . Refresh to check the latest payment status.
+              </p>
+            )}
             {order.items?.map((i) => (
               <SelectionLine key={i.variantId} line={i}>
                 {i.quantity} ×{" "}
@@ -78,6 +88,20 @@ export default async function Track() {
             </a>
           </section>
           <aside className="panel stack">
+            <section aria-label="Order progress" className="stack">
+              <h2>Order progress</h2>
+              <ol className="stack">
+                {order.history.map((step, index) => (
+                  <li key={`${step.createdAt}-${index}`}>
+                    <strong>Order: {statusLabel(step.status)}</strong>
+                    {" · "}
+                    <time dateTime={step.createdAt}>
+                      {localDate(step.createdAt)} (Nairobi)
+                    </time>
+                  </li>
+                ))}
+              </ol>
+            </section>
             <h2>Save your access code</h2>
             <p>
               Keep this code and order reference together. Anyone with both can

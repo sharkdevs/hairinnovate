@@ -30,12 +30,14 @@ const permissions = [
   "services.work",
   "communications.manage",
   "orders.manage",
+  "payments.refund",
 ];
 let app: Awaited<ReturnType<typeof makeApp>>,
   base: string,
   branchId: string,
   otherBranch: string;
 let manager: { id: string; branchId: string; permissions: string[] };
+let reviewer: typeof manager;
 let lead: string,
   other: string,
   denied: string,
@@ -92,6 +94,7 @@ before(async () => {
   };
   const staff = await user("lead", branchId, true);
   manager = { id: staff.id, branchId, permissions };
+  reviewer = { ...manager, id: (await user("reviewer", branchId, true)).id };
   lead = staff.token;
   other = (await user("other", otherBranch, true)).token;
   denied = (await user("denied", branchId, false)).token;
@@ -291,6 +294,58 @@ test("checkout, verified payment failure/retry and delivery transitions produce 
     assert.equal(saved.attempts, 1);
     assert.equal(saved.receipt?.notificationId, n.id);
   }
+
+  const payment = await db.payment.findFirstOrThrow({
+    where: { orderId: placed.id, status: "SUCCEEDED" },
+  });
+  const refunds = async () =>
+    (await register(c.id)).filter((n) => n.template.code === "ORDER_REFUNDED");
+  const request = (amount: string) =>
+    sales.requestRefund(manager, payment.id, randomUUID(), {
+      amount,
+      reason: "Synthetic return",
+    });
+  const denied = await request("5.00");
+  await sales.decideRefund(reviewer, denied.id, randomUUID(), {
+    decision: "REJECTED",
+    reason: "Synthetic review",
+  });
+  assert.equal((await refunds()).length, 0);
+  for (const [amount, refunded, expectedStatus] of [
+    ["5.00", "5.00", "COMPLETED"],
+    ["20.00", "25.00", "REFUNDED"],
+  ] as const) {
+    const r = await request(amount);
+    const decisionKey = randomUUID(),
+      decision = {
+        decision: "APPROVED",
+        reason: "Original synthetic tender verified",
+      };
+    await assert.rejects(
+      sales.decideRefund(manager, r.id, randomUUID(), decision),
+      /independent/i,
+    );
+    await sales.decideRefund(reviewer, r.id, decisionKey, decision);
+    await sales.decideRefund(reviewer, r.id, decisionKey, decision);
+    const queued = (await refunds()).filter(
+      (n) => n.sourceEvent?.aggregateId === r.id,
+    );
+    assert.equal(
+      queued.length,
+      1,
+      "Each approved refund, not an order state change, queues one notice",
+    );
+    assert.equal(queued[0]!.sourceEvent?.type, "RefundRecorded");
+    const req = await requestFor(queued[0]!.id);
+    await processOfflineNotice(db, req.id);
+    assert.equal(await processOfflineNotice(db, req.id), false);
+    const tracked = await sales.lookup(order.orderNumber, order.lookupToken);
+    assert.deepEqual(
+      [tracked.status, tracked.refunded, tracked.balance],
+      [expectedStatus, refunded, "0.00"],
+    );
+  }
+  assert.equal((await refunds()).length, 2);
 });
 
 test("job milestones honor channel and purpose, preserve distinct quote revisions and suppress queued notices after withdrawal", async () => {

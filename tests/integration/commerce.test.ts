@@ -702,6 +702,15 @@ test("refund approval independently authorizes, caps money and units, quarantine
   assert.equal(tender.status, "PARTIALLY_REFUNDED");
   assert.equal(tender.refunded.toFixed(2), "90.25");
   assert.equal(
+    await db.notification.count({
+      where: {
+        sourceEvent: { type: "RefundRecorded", aggregateId: refund.id },
+      },
+    }),
+    0,
+    "An anonymous counter refund still settles without creating a notice",
+  );
+  assert.equal(
     await db.auditEvent.count({
       where: { entityId: refund.id, action: "REFUND_APPROVED" },
     }),
