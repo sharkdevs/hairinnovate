@@ -1,0 +1,33 @@
+name: Database baseline
+on:
+  pull_request:
+    paths: ["prisma/schema/**", ".github/workflows/database.yml"]
+  push:
+    branches: [master]
+    paths: ["prisma/schema/**", ".github/workflows/database.yml"]
+permissions:
+  contents: read
+jobs:
+  fresh-migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          {
+            POSTGRES_USER: hair,
+            POSTGRES_DB: hair_test,
+            POSTGRES_HOST_AUTH_METHOD: trust,
+          }
+        ports: ["127.0.0.1:55432:5432"]
+        options: --health-cmd "pg_isready -U hair -d hair_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://hair@127.0.0.1:55432/hair_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: npx --yes --package prisma@6.19.3 prisma validate --schema prisma/schema
+      - run: npx --yes --package prisma@6.19.3 prisma migrate deploy --schema prisma/schema
+      - name: Reject model drift after a clean migration
+        run: npx --yes --package prisma@6.19.3 prisma migrate diff --from-schema-datasource prisma/schema --to-schema-datamodel prisma/schema --exit-code
