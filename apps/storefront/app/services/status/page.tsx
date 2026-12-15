@@ -47,8 +47,14 @@ export default async function JobUpdates() {
       )}
       {!job ? (
         <ActionForm action={lookupJob} className="form panel max-w-xl">
-          <Field label="Job ID from receipt">
-            <input name="id" required maxLength={100} />
+          <Field label="Job number or job ID from receipt">
+            <input
+              name="id"
+              required
+              maxLength={100}
+              autoComplete="off"
+              placeholder="JOB-…"
+            />
           </Field>
           <Field label="Private service code">
             <input

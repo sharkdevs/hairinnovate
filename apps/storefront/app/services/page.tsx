@@ -106,8 +106,8 @@ export default async function Services() {
             <p className="eyebrow">Existing job</p>
             <h2>Have an intake receipt?</h2>
             <p>
-              Use your private code to check your job, review a quote and record
-              a decision.
+              Use the job number and private code from your receipt to check
+              your job, review a quote and record a decision.
             </p>
             <Link className="button secondary" href="/services/status">
               Open service updates

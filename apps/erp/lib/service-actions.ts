@@ -33,7 +33,11 @@ export async function addIntakeCustomer(
   }
   redirect(`/services/intake?q=${encodeURIComponent(phone)}`);
 }
-export async function intake(_: Result, f: FormData): Promise<Result> {
+export async function intake(
+  key: string,
+  previous: Result,
+  f: FormData,
+): Promise<Result> {
   await requirePerm("services.manage");
   const get = (k: string) => text(f, k, 1500),
     requestId = get("requestId");
@@ -61,13 +65,26 @@ export async function intake(_: Result, f: FormData): Promise<Result> {
     const r = await call<{
       id: string;
       jobNumber: string;
-      accessToken: string;
-    }>("admin/service-jobs", "POST", data);
+      accessToken?: string;
+      repeated?: boolean;
+    }>("admin/service-jobs", "POST", data, true, key);
+    if (!r.accessToken) {
+      // The same form was already recorded (a double click or a retry). The API never repeats the private
+      // code, so keep the receipt already on screen rather than replacing it.
+      if (previous.receipt) return previous;
+      return {
+        message: `This intake was already recorded as ${r.jobNumber}. The private code was shown once with the first receipt and cannot be shown again.`,
+        receipt: [
+          { label: "Job number", value: r.jobNumber },
+          { label: "Job ID", value: r.id },
+        ],
+      };
+    }
     // Re-rendering a now-received request here would unmount its one-time
     // receipt. The desk and subsequent visits already fetch with no-store.
     return {
       message:
-        "Intake recorded. Give these receipt details to the customer in person; the private code is shown only here.",
+        "Intake recorded. Give the customer the job number and private code to follow this job. The code is shown only here; the job ID is for staff.",
       receipt: [
         { label: "Job number", value: r.jobNumber },
         { label: "Job ID", value: r.id },
@@ -75,10 +92,11 @@ export async function intake(_: Result, f: FormData): Promise<Result> {
       ],
     };
   } catch (e) {
-    if (requestId && e instanceof StaffError && e.status === 409)
+    if (e instanceof StaffError && e.status === 409)
       return {
-        error:
-          "The verified phone number does not match this request, or the request was already received. Reload the request to check its current state.",
+        error: requestId
+          ? "The verified phone number does not match this request, or the request was already received. Reload the request to check its current state."
+          : "This form was already used for a different intake. Reload the page to record another.",
       };
     return { error: issue(e) };
   }

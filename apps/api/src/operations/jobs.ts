@@ -173,6 +173,14 @@ async function lockJob(tx: Tx, jobId: string) {
   return job;
 }
 
+// A receipt shows the readable job number. The canonical id is still accepted for earlier receipts and staff links.
+function jobKey(reference: string): { id: string } | { jobNumber: string } {
+  const value = reference.trim();
+  return /^JOB-[0-9a-f]{16}$/i.test(value)
+    ? { jobNumber: value.toUpperCase() }
+    : { id: id(value) };
+}
+
 function verifyToken(job: Pick<ServiceJob, "tokenHash">, token?: string) {
   if (
     !token ||
@@ -212,6 +220,10 @@ async function history(
     select: work ? technicianCard : card,
   });
 }
+
+type JobCard = Prisma.ServiceJobGetPayload<{ select: typeof card }>;
+type IssuedJob = JobCard & { accessToken: string };
+type RepeatedJob = JobCard & { repeated: true };
 
 @Injectable()
 export class JobService {
@@ -376,10 +388,35 @@ export class JobService {
     };
   }
 
-  intake(actor: Staff, raw: unknown) {
+  intake(actor: Staff, raw: unknown): Promise<IssuedJob>;
+  intake(
+    actor: Staff,
+    raw: unknown,
+    key: string | undefined,
+  ): Promise<IssuedJob | RepeatedJob>;
+  intake(
+    actor: Staff,
+    raw: unknown,
+    key?: string,
+  ): Promise<IssuedJob | RepeatedJob> {
     const d = input.parse(input.intake, raw);
     const branchId = branch(actor);
     return this.db.$transaction(async (tx) => {
+      // A repeat of the same form is scoped to this branch and staff member. It returns the job that was
+      // created, never its private code, which is only ever shown in the first response.
+      const command = await beginCommand(
+        tx,
+        `operations.intake:${branchId}:${actor.id}`,
+        key,
+        d,
+      );
+      if (command?.previousId) {
+        const job = await tx.serviceJob.findFirstOrThrow({
+          where: { id: command.previousId, branchId },
+          select: card,
+        });
+        return { ...job, repeated: true as const };
+      }
       let customerId = d.customerId,
         serviceTypeId = d.serviceTypeId;
       let specification: Prisma.InputJsonValue | undefined = d.specification;
@@ -462,6 +499,7 @@ export class JobService {
         select: card,
       });
       await publishNoticeEvent(tx, "ServiceJobCreated", job.id, { branchId });
+      await command?.finish?.(job.id);
       return { ...job, accessToken };
     });
   }
@@ -524,10 +562,10 @@ export class JobService {
     return result;
   }
 
-  async privateJob(jobId: string, token?: string) {
+  async privateJob(reference: string, token?: string) {
     if (!token || !/^[\w-]{43}$/.test(token)) throw missing();
     const result = await this.db.serviceJob.findFirst({
-      where: { id: id(jobId), tokenHash: hash(token).toString("hex") },
+      where: { ...jobKey(reference), tokenHash: hash(token).toString("hex") },
       select: {
         id: true,
         jobNumber: true,
@@ -669,10 +707,22 @@ export class JobService {
     });
   }
 
-  approve(jobId: string, token: string | undefined, raw: unknown) {
+  approve(reference: string, token: string | undefined, raw: unknown) {
     const d = input.parse(input.decision, raw);
     if (!token || !/^[\w-]{43}$/.test(token)) throw missing();
+    const key = jobKey(reference);
     return this.db.$transaction(async (tx) => {
+      // Resolve the readable number to the canonical id first; the lock and every later check use that id.
+      const jobId =
+        "id" in key
+          ? key.id
+          : (
+              await tx.serviceJob.findUnique({
+                where: { jobNumber: key.jobNumber },
+                select: { id: true },
+              })
+            )?.id;
+      if (!jobId) throw missing();
       const job = await lockJob(tx, jobId);
       verifyToken(job, token);
       const latest = await tx.jobQuote.findFirst({

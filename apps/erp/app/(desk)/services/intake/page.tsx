@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
 import { Empty, Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
@@ -130,7 +131,7 @@ async function RequestIntake({ id }: { id: string }) {
     );
   return (
     <ActionForm
-      action={intake}
+      action={intake.bind(null, randomUUID())}
       className="panel form"
       afterReceipt={afterReceipt}
     >
@@ -257,7 +258,7 @@ async function WalkIn({
       {!!matches.length &&
         (types.items.length ? (
           <ActionForm
-            action={intake}
+            action={intake.bind(null, randomUUID())}
             className="panel form"
             afterReceipt={afterReceipt}
           >

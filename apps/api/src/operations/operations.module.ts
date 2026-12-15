@@ -84,8 +84,12 @@ class JobController {
   }
   @Header("Cache-Control", "private, no-store")
   @Post("service-jobs")
-  intake(@Actor() a: Staff, @Body() b: unknown) {
-    return this.jobs.intake(a, b);
+  intake(
+    @Actor() a: Staff,
+    @Body() b: unknown,
+    @Headers("idempotency-key") key?: string,
+  ) {
+    return this.jobs.intake(a, b, key);
   }
   @Get("service-jobs") list(@Actor() a: Staff, @Query() q: unknown) {
     return this.jobs.list(a, q);

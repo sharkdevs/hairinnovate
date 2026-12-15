@@ -56,7 +56,7 @@ export async function lookupJob(_: Result, f: FormData): Promise<Result> {
     token = text(f, "code", 512);
   if (!id || !token)
     return {
-      error: "Enter the job ID and private code from your intake receipt.",
+      error: "Enter the job number and private code from your intake receipt.",
     };
   try {
     await api(`service-jobs/${segment(id)}`, "GET", undefined, {
