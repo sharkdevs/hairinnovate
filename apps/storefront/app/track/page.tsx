@@ -3,6 +3,7 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { randomUUID } from "node:crypto";
 import { api, capability, problem, segment, type Order } from "@/lib/api";
 import { closeOrder, openOrder, startPayment } from "@/lib/cart-actions";
+import { SelectionLine } from "@/components/selection-line";
 
 export default async function Track() {
   const c = await capability("order");
@@ -61,10 +62,11 @@ export default async function Track() {
               ))}
             </dl>
             {order.items?.map((i) => (
-              <p key={i.variantId}>
-                {i.quantity} × {i.sku} ·{" "}
+              <SelectionLine key={i.variantId} line={i}>
+                {i.quantity} ×{" "}
+                <Money amount={i.unitPrice} currency={order!.currency} /> ·{" "}
                 <Money amount={i.lineTotal} currency={order!.currency} />
-              </p>
+              </SelectionLine>
             ))}
             {order.status === "PENDING_PAYMENT" && (
               <ActionForm action={startPayment.bind(null, randomUUID())}>

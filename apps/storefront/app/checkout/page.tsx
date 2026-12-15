@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { Field, Heading } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { api, capability, segment, type Cart } from "@/lib/api";
@@ -6,15 +7,21 @@ import { startCheckout } from "@/lib/cart-actions";
 import { FulfilmentFields } from "@/components/fulfilment-fields";
 import { BagSteps } from "@/components/bag-steps";
 import { RetailMoney } from "@/components/retail-money";
+import { SelectionLine } from "@/components/selection-line";
+import type { CheckoutReview } from "@hair/contracts";
 
 export default async function Checkout() {
   const c = await capability("bag");
   if (!c) redirect("/cart");
-  const bag = await api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
-    "X-Cart-Token": c.token,
-  });
+  const bag = await api<Cart & { review: CheckoutReview }>(
+    `carts/${segment(c.id)}`,
+    "GET",
+    undefined,
+    {
+      "X-Cart-Token": c.token,
+    },
+  );
   if (!bag.items.length || bag.unavailableItems?.length) redirect("/cart");
-  const deliveryFee = process.env.COMMERCE_TEST_DELIVERY_FEE_KES;
   return (
     <>
       <BagSteps checkout />
@@ -37,35 +44,27 @@ export default async function Checkout() {
               required
             />
           </Field>
-          <FulfilmentFields
-            deliveryFee={
-              deliveryFee && /^\d+(\.\d{1,2})?$/.test(deliveryFee)
-                ? deliveryFee
-                : undefined
-            }
-            subtotal={bag.subtotal}
-            currency={bag.currency}
-          />
+          <FulfilmentFields review={bag.review} currency={bag.currency} />
           <label className="check">
             <input type="checkbox" name="confirm" required />I confirm the items
             and contact details for this test order.
           </label>
           <Submit>Place test order</Submit>
+          <Link className="quiet-link" href="/cart">
+            Review updated bag
+          </Link>
         </ActionForm>
         <aside className="panel stack order-summary">
           <p className="eyebrow">Review</p>
           <h2>Your selection</h2>
+          {bag.items.map((i) => (
+            <SelectionLine key={i.variantId} line={i}>
+              {i.quantity} ×{" "}
+              <RetailMoney amount={i.unitPrice} currency={bag.currency} /> ·{" "}
+              <RetailMoney amount={i.lineTotal} currency={bag.currency} />
+            </SelectionLine>
+          ))}
           <dl className="summary">
-            {bag.items.map((i) => (
-              <div key={i.variantId}>
-                <dt>
-                  {i.quantity} × {i.sku}
-                </dt>
-                <dd>
-                  <RetailMoney amount={i.lineTotal} currency={bag.currency} />
-                </dd>
-              </div>
-            ))}
             <div>
               <dt>Items subtotal</dt>
               <dd>

@@ -5,6 +5,7 @@ import { api, capability, segment, type Cart } from "@/lib/api";
 import { updateBag } from "@/lib/cart-actions";
 import { BagSteps } from "@/components/bag-steps";
 import { RetailMoney } from "@/components/retail-money";
+import { SelectionLine } from "@/components/selection-line";
 
 export default async function Bag() {
   const c = await capability("bag");
@@ -29,14 +30,11 @@ export default async function Bag() {
           <div className="collection">
             {bag.items.map((i) => (
               <article className="panel stack" key={i.variantId}>
-                <div className="row between">
-                  <h2>{i.sku}</h2>
-                  <RetailMoney amount={i.lineTotal} currency={bag.currency} />
-                </div>
-                <p className="muted">
+                <SelectionLine line={i} heading="h2">
                   <RetailMoney amount={i.unitPrice} currency={bag.currency} />{" "}
-                  each
-                </p>
+                  each · Line total:{" "}
+                  <RetailMoney amount={i.lineTotal} currency={bag.currency} />
+                </SelectionLine>
                 <ActionForm
                   action={updateBag.bind(null, i.variantId)}
                   className="row"

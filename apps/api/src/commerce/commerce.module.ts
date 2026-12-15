@@ -13,7 +13,13 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import { ApiBearerAuth, ApiBody, ApiHeader, ApiTags } from "@nestjs/swagger";
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiHeader,
+  ApiQuery,
+  ApiTags,
+} from "@nestjs/swagger";
 import type { SchemaObject } from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
 import { z } from "zod";
 import * as dto from "./input";
@@ -163,7 +169,17 @@ export class CommerceController {
     return this.commerce.callback(provider, signature, body);
   }
 
-  @Requires("sales.create")
+  @Requires("sales.create", "catalogue.read", "inventory.read")
+  @ApiBearerAuth()
+  @Post("pos/quotes")
+  @HttpCode(200)
+  @Input(dto.saleQuote)
+  @PrivateResponse()
+  quote(@Actor() a: Staff, @Body() body: unknown) {
+    return this.commerce.posQuote(a, body);
+  }
+
+  @Requires("sales.create", "catalogue.read", "inventory.read")
   @ApiBearerAuth()
   @Post("pos/sales")
   @Input(dto.sale)
@@ -191,6 +207,13 @@ export class CommerceController {
   @Requires("orders.read")
   @ApiBearerAuth()
   @Get("admin/orders")
+  @ApiQuery({
+    name: "reference",
+    required: false,
+    description:
+      "Full order or receipt reference in the staff member’s branch.",
+    schema: { type: "string", maxLength: 64 },
+  })
   @PrivateResponse()
   list(@Actor() a: Staff, @Query() q: unknown) {
     return this.commerce.list(a, q);
@@ -263,6 +286,14 @@ export class CommerceController {
   @PrivateResponse()
   margin(@Actor() a: Staff, @Query() q: unknown) {
     return this.commerce.report(a, q, true);
+  }
+
+  @Requires("reports.read")
+  @ApiBearerAuth()
+  @Get("admin/reports/overview")
+  @PrivateResponse()
+  overview(@Actor() a: Staff, @Query() q: unknown) {
+    return this.commerce.overview(a, q);
   }
 
   @Requires("reports.read")

@@ -118,6 +118,7 @@ async function checkout(trade: boolean, form: FormData): Promise<Result> {
       "POST",
       {
         cartId: bag.id,
+        reviewKey: text(form, "reviewKey", 64),
         ...(trade ? {} : { customer: { name, phone } }),
         fulfilment: { method, ...(method === "DELIVERY" ? { address } : {}) },
         paymentMethod: "TEST",
@@ -170,6 +171,6 @@ export async function startPayment(key: string, _: Result): Promise<Result> {
   }
   return {
     message:
-      "Test payment initiated. Refresh for the verified payment status; no real charge is made.",
+      "Test payment initiated. Give the local pilot operator your order reference, not your private code. Refresh after they run the simulation. No money moves.",
   };
 }

@@ -18,6 +18,11 @@ type Row = {
   margin?: Prisma.Decimal | null;
 };
 
+function salesCohort(branchId: string, from: Date, to: Date) {
+  return Prisma.sql`SELECT o.* FROM "Order" o WHERE o."branchId"=${branchId}::uuid
+    AND o."createdAt">=${from} AND o."createdAt"<${to} AND o.status NOT IN ('PENDING_PAYMENT','CANCELLED')`;
+}
+
 /** Order-created cohort, not a payment-date cashbook. Excludes unaccepted/cancelled orders. */
 export async function salesReport(
   tx: Tx,
@@ -38,10 +43,7 @@ export async function salesReport(
   // Match inventory to each original SKU/source. Aggregate tenders, approved reversals and units independently
   // before joining them to orders; joining the raw facts multiplies totals for split tenders and multiple lines.
   const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
-    WITH cohort AS (
-      SELECT * FROM "Order" WHERE "branchId"=${branchId}::uuid AND "createdAt">=${from} AND "createdAt"<${to}
-        AND status NOT IN ('PENDING_PAYMENT','CANCELLED')
-    ), tenders AS (
+    WITH cohort AS (${salesCohort(branchId, from, to)}), tenders AS (
       SELECT p."orderId",SUM(p.captured) AS paid,SUM(p.refunded) AS reversed,bool_and(p.currency=o.currency) AS currency_ok FROM "Payment" p
       JOIN cohort o ON o.id=p."orderId" GROUP BY p."orderId"
     ), reversals AS (
@@ -63,6 +65,7 @@ export async function salesReport(
         THEN SUM(-m."quantityDelta"*m."unitCost") END AS cost`
           : Prisma.empty
       }
+
       FROM cohort o JOIN "OrderItem" l ON l."orderId"=o.id
       LEFT JOIN "StockReservation" s ON s."orderId"=o.id AND s."variantId"=l."variantId" AND s."locationId"=o."locationId"
       LEFT JOIN "InventoryMovement" m ON m.type='SALE' AND m."variantId"=l."variantId" AND m."locationId"=o."locationId" AND
@@ -114,4 +117,34 @@ export async function salesReport(
         : {}),
     })),
   };
+}
+
+export async function branchOverview(tx: Tx, actor: Staff, query: unknown) {
+  const sales = await salesReport(tx, actor, query);
+  const attribution = await tx.$queryRaw<
+    {
+      kind: "LANDING" | "MANUAL";
+      source: string | null;
+      campaign: string | null;
+      currency: string;
+      orderCount: number;
+    }[]
+  >(Prisma.sql`
+    WITH cohort AS (${salesCohort(requireStaff(actor, "reports.read"), new Date(sales.from), new Date(sales.to))}),
+    touches AS (
+      SELECT o.id, o.currency, 'LANDING' AS kind, o.source, o.campaign FROM cohort o WHERE o."cartId" IS NOT NULL
+      UNION ALL
+      SELECT o.id, o.currency, 'MANUAL', a.source, a.campaign FROM cohort o
+        JOIN "AttributionTouchpoint" a ON a."orderId"=o.id AND a."customerId"=o."customerId"
+        JOIN "Conversation" c ON c.id=a."conversationId" AND c."branchId"=o."branchId" AND c."customerId"=o."customerId"
+    ), counts AS (
+      SELECT kind, currency, source, campaign, COUNT(DISTINCT id)::int AS "orderCount"
+      FROM touches GROUP BY kind, currency, source, campaign
+    ), ranked AS (
+      SELECT *, row_number() OVER (PARTITION BY currency, kind ORDER BY "orderCount" DESC, source NULLS LAST, campaign NULLS LAST) AS rank
+      FROM counts
+    )
+    SELECT kind, currency, source, campaign, "orderCount" FROM ranked
+    WHERE rank<=10 ORDER BY currency, kind, rank`);
+  return { ...sales, attribution };
 }

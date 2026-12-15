@@ -1,25 +1,21 @@
 "use client";
 import { useState } from "react";
 import { Field } from "@hair/ui";
+import Link from "next/link";
 import { RetailMoney } from "./retail-money";
-function cents(value: string) {
-  const [w, f = ""] = value.split(".");
-  return BigInt(w) * 100n + BigInt(f.padEnd(2, "0"));
-}
+import type { CheckoutReview } from "@hair/contracts";
 export function FulfilmentFields({
-  deliveryFee,
-  subtotal,
+  review,
   currency,
 }: {
-  deliveryFee?: string;
-  subtotal: string;
+  review: CheckoutReview;
   currency: string;
 }) {
   const [delivery, set] = useState(false),
-    fee = delivery && deliveryFee ? deliveryFee : "0.00",
-    total = cents(subtotal) + cents(fee);
+    selected = delivery && review.DELIVERY ? review.DELIVERY : review.PICKUP;
   return (
     <>
+      <input type="hidden" name="reviewKey" value={selected.key} />
       <Field label="Fulfilment">
         <select
           name="method"
@@ -27,7 +23,7 @@ export function FulfilmentFields({
           onChange={(e) => set(e.target.value === "DELIVERY")}
         >
           <option value="PICKUP">Pickup</option>
-          {deliveryFee && <option value="DELIVERY">Delivery</option>}
+          {review.DELIVERY && <option value="DELIVERY">Delivery</option>}
         </select>
       </Field>
       {delivery && (
@@ -44,19 +40,22 @@ export function FulfilmentFields({
         <div>
           <dt>Fulfilment fee</dt>
           <dd>
-            <RetailMoney amount={fee} currency={currency} />
+            <RetailMoney amount={selected.fee} currency={currency} />
           </dd>
         </div>
         <div>
           <dt>Order total (before final availability check)</dt>
           <dd>
-            <RetailMoney
-              amount={`${total / 100n}.${(total % 100n).toString().padStart(2, "0")}`}
-              currency={currency}
-            />
+            <RetailMoney amount={selected.total} currency={currency} />
           </dd>
         </div>
       </dl>
+      <p className="muted">
+        Use fictional details only.{" "}
+        <Link href="/guide#fulfilment">Pickup &amp; delivery guidance</Link>
+        {" · "}
+        <Link href="/guide#pilot">Pilot data, returns &amp; terms</Link>
+      </p>
     </>
   );
 }

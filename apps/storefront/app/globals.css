@@ -746,6 +746,34 @@
 .order-layout .row {
   align-items: end;
 }
+.selection-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.selection-line > div {
+  min-width: 0;
+}
+.selection-line .product-plate {
+  width: 4.75rem;
+  flex: none;
+  border-radius: 0.5rem;
+}
+.selection-line .product-plate img {
+  height: auto;
+  aspect-ratio: 1;
+}
+.selection-line .product-plate figcaption {
+  position: static;
+  text-align: center;
+  line-height: 1.2;
+  padding: 0.2rem;
+}
+.selection-line small {
+  display: block;
+  margin-block: 0.25rem;
+}
 
 @media (min-width: 47rem) {
   .filters {

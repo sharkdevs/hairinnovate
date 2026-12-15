@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { RetailProduct, Page } from "@hair/contracts";
+import type { CommerceLine, RetailProduct, Page } from "@hair/contracts";
 
 const base = (
   process.env.API_BASE_URL ?? "http://127.0.0.1:4100/api/v1"
@@ -87,16 +87,9 @@ export const segment = encodeURIComponent;
 export type Category = RetailProduct["category"];
 export type Product = RetailProduct;
 export type Products = Page<Product> & { pageSize?: number };
-export type CartLine = {
-  variantId: string;
-  sku: string;
-  quantity: number;
-  unitPrice: string;
-  lineTotal: string;
-};
 export type Cart = {
   id: string;
-  items: CartLine[];
+  items: CommerceLine[];
   unavailableItems?: { variantId: string; quantity: number }[];
   subtotal: string;
   currency: string;
@@ -110,6 +103,6 @@ export type Order = {
   currency: string;
   paid: string;
   balance: string;
-  items: CartLine[];
+  items: CommerceLine[];
   history: { status: string; createdAt?: string; at?: string }[];
 };

@@ -5,20 +5,27 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { api, capability, segment, ShopError, type Cart } from "@/lib/api";
 import { tradeCheckout } from "@/lib/cart-actions";
 import { FulfilmentFields } from "@/components/fulfilment-fields";
+import { SelectionLine } from "@/components/selection-line";
+import type { CheckoutReview } from "@hair/contracts";
+type ReviewedCart = Cart & { review: CheckoutReview };
 export default async function Trade() {
   const [b, c] = await Promise.all([capability("bag"), capability("buyer")]);
   if (!b) redirect("/cart");
-  let bag: Cart | undefined;
+  let bag: ReviewedCart | undefined;
   if (c)
     try {
-      bag = await api<Cart>(`carts/${segment(b.id)}/trade`, "GET", undefined, {
-        Authorization: `Bearer ${c.token}`,
-        "X-Cart-Token": b.token,
-      });
+      bag = await api<ReviewedCart>(
+        `carts/${segment(b.id)}/trade`,
+        "GET",
+        undefined,
+        {
+          Authorization: `Bearer ${c.token}`,
+          "X-Cart-Token": b.token,
+        },
+      );
     } catch (e) {
       if (!(e instanceof ShopError) || e.status >= 500) throw e;
     }
-  const fee = process.env.COMMERCE_TEST_DELIVERY_FEE_KES;
   if (bag?.unavailableItems?.length) redirect("/cart");
   return (
     <>
@@ -30,32 +37,26 @@ export default async function Trade() {
           <section className="panel stack">
             <h2>Trade quote</h2>
             {bag.items.map((i) => (
-              <div key={i.variantId}>
-                <h3>{i.sku}</h3>
-                <p>
-                  {i.quantity} ×{" "}
-                  <Money amount={i.unitPrice} currency={bag.currency} /> ·{" "}
-                  <Money amount={i.lineTotal} currency={bag.currency} />
-                </p>
-              </div>
+              <SelectionLine key={i.variantId} line={i}>
+                {i.quantity} ×{" "}
+                <Money amount={i.unitPrice} currency={bag.currency} /> ·{" "}
+                <Money amount={i.lineTotal} currency={bag.currency} />
+              </SelectionLine>
             ))}
             <p>
               Subtotal: <Money amount={bag.subtotal} currency={bag.currency} />
             </p>
           </section>
           <ActionForm action={tradeCheckout} className="panel form">
-            <FulfilmentFields
-              subtotal={bag.subtotal}
-              currency={bag.currency}
-              deliveryFee={
-                fee && /^\d+(\.\d{1,2})?$/.test(fee) ? fee : undefined
-              }
-            />
+            <FulfilmentFields review={bag.review} currency={bag.currency} />
             <label className="check">
               <input type="checkbox" name="confirm" required />I confirm the
               quoted quantities, prices and test trade order.
             </label>
             <Submit>Place test trade order</Submit>
+            <Link className="quiet-link" href="/cart">
+              Review updated bag
+            </Link>
           </ActionForm>
         </div>
       ) : (
