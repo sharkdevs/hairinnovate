@@ -343,3 +343,127 @@ test("private tracking carries the reviewed delivery breakdown but not the addre
     delete process.env.COMMERCE_TEST_DELIVERY_FEE_KES;
   }
 });
+
+test("a lost checkout confirmation is returned once by the exact retry; a changed retry or concurrent tab places nothing more, and the bag reports only that it was submitted", async () => {
+  const v = await variant("25.00", 4);
+  const cart = await bag([[v.id, 2]]);
+  const before = await service.cart(cart.id, cart.cartToken);
+  assert.equal(before.submitted, false);
+  const body = guestBody(cart.id, before.review.PICKUP.key);
+  const changed = {
+    ...body,
+    customer: { ...body.customer, name: "Synthetic other tab" },
+  };
+  // Two tabs submit together with the storefront's bag-scoped key. The cart lock admits one.
+  const outcomes = await Promise.allSettled([
+    service.checkout(cart.cartToken, cart.id, body),
+    service.checkout(cart.cartToken, cart.id, changed),
+  ]);
+  const won = outcomes.findIndex((o) => o.status === "fulfilled");
+  assert.ok(won >= 0);
+  const lost = outcomes[1 - won]!;
+  assert.equal(lost.status, "rejected");
+  assert.match(
+    String((lost as PromiseRejectedResult).reason),
+    /Conflicting idempotency key/,
+  );
+  const placed = (
+    outcomes[won] as PromiseFulfilledResult<
+      Awaited<ReturnType<typeof service.checkout>>
+    >
+  ).value;
+  const [same, other] = won === 0 ? [body, changed] : [changed, body];
+
+  // The response was lost: the same input retrieves the original result, a changed one is refused.
+  assert.deepEqual(
+    await service.checkout(cart.cartToken, cart.id, same),
+    placed,
+  );
+  await assert.rejects(
+    service.checkout(cart.cartToken, cart.id, other),
+    /Conflicting idempotency key/,
+  );
+  await assert.rejects(
+    service.setItem(cart.id, cart.cartToken, { variantId: v.id, quantity: 1 }),
+    /already been checked out/,
+  );
+  const after = await service.cart(cart.id, cart.cartToken);
+  assert.equal(after.submitted, true);
+  assert.deepEqual(
+    after.items.map((i) => [i.variantId, i.quantity]),
+    [[v.id, 2]],
+  );
+  const exposed = JSON.stringify(after);
+  for (const secret of [placed.orderNumber, placed.lookupToken])
+    assert.ok(!exposed.includes(secret));
+
+  const orders = await db.order.findMany({
+    where: { cartId: cart.id },
+    select: { id: true, orderNumber: true, contactName: true },
+  });
+  assert.deepEqual(
+    orders.map((o) => [o.orderNumber, o.contactName]),
+    [[placed.orderNumber, same.customer.name]],
+  );
+  const holds = await db.stockReservation.findMany({
+    where: { orderId: orders[0]!.id },
+    select: { variantId: true, quantity: true, status: true },
+  });
+  assert.deepEqual(holds, [{ variantId: v.id, quantity: 2, status: "ACTIVE" }]);
+  const balance = await db.inventoryBalance.findUniqueOrThrow({
+    where: { variantId_locationId: { variantId: v.id, locationId } },
+    select: { reserved: true },
+  });
+  assert.equal(balance.reserved, 2);
+});
+
+test("a trade bag reports submission to its buyer, and a lost trade confirmation is retrieved only by the exact retry", async () => {
+  const v = await variant("70.00", 5);
+  const list = await db.priceList.create({
+    data: {
+      name: `Synthetic lost trade ${randomUUID()}`,
+      items: {
+        create: [{ variantId: v.id, price: "52.00", minimumQuantity: 1 }],
+      },
+    },
+  });
+  const tier = await db.tradePriceList.create({
+    data: { branchId, priceListId: list.id, minimumUnits: 1 },
+  });
+  const buyerToken = await buyer("APPROVED", tier.id);
+  const cart = await bag([[v.id, 3]]);
+  const quote = await service.tradeCart(cart.id, cart.cartToken, buyerToken);
+  assert.equal(quote.submitted, false);
+  const body = {
+    cartId: cart.id,
+    reviewKey: quote.review.PICKUP.key,
+    fulfilment: { method: "PICKUP" },
+    paymentMethod: "TEST",
+  };
+  const placed = await service.checkoutTrade(
+    cart.cartToken,
+    buyerToken,
+    cart.id,
+    body,
+  );
+  assert.deepEqual(
+    await service.checkoutTrade(cart.cartToken, buyerToken, cart.id, body),
+    placed,
+  );
+  const retail = await service.cart(cart.id, cart.cartToken);
+  await assert.rejects(
+    service.checkout(
+      cart.cartToken,
+      cart.id,
+      guestBody(cart.id, retail.review.PICKUP.key),
+    ),
+    /Conflicting idempotency key/,
+  );
+  assert.equal(retail.submitted, true);
+  assert.equal(
+    (await service.tradeCart(cart.id, cart.cartToken, buyerToken)).submitted,
+    true,
+  );
+  assert.equal(await db.order.count({ where: { cartId: cart.id } }), 1);
+  assert.equal(placed.total, "156.00");
+});

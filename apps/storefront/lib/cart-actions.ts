@@ -14,12 +14,12 @@ import {
   type Cart,
   type Order,
 } from "./api";
+import { readCheckout, type CheckoutState } from "./bag-review";
 import {
-  readCheckout,
-  stockIssues,
-  stockMessage,
-  type CheckoutState,
-} from "./bag-review";
+  bagNotOpen,
+  conflictOutcome,
+  unknownOutcome,
+} from "./checkout-outcome";
 import { addedQuantity, parseBagQuantity } from "./bag-quantity";
 import { paymentProblem } from "./payment-step";
 import type { Result } from "@hair/ui/forms";
@@ -47,20 +47,45 @@ export async function addToCart(_: Result, form: FormData): Promise<Result> {
     const path = `carts/${segment(c.id)}`,
       headers = { "X-Cart-Token": c.token };
     const bag = await api<Cart>(path, "GET", undefined, headers);
-    const current =
-      bag.items.find((i) => i.variantId === variantId)?.quantity ?? 0;
-    const next = addedQuantity(current, quantity);
-    if ("error" in next) return next;
-    await api(
-      `${path}/items`,
-      "POST",
-      { variantId, quantity: next.quantity },
-      headers,
-    );
+    // A bag with an order never changes; the bag page explains it and offers a new bag.
+    if (!bag.submitted) {
+      const current =
+        bag.items.find((i) => i.variantId === variantId)?.quantity ?? 0;
+      const next = addedQuantity(current, quantity);
+      if ("error" in next) return next;
+      await api(
+        `${path}/items`,
+        "POST",
+        { variantId, quantity: next.quantity },
+        headers,
+      );
+    }
   } catch (e) {
     return { error: problem(e) };
   }
   redirect("/cart");
+}
+/** Forgets this device's bag only once it has an order. A different, still-open bag is kept. */
+export async function startNewBag(_: Result): Promise<Result> {
+  const c = await capability("bag");
+  let open = false;
+  if (c) {
+    try {
+      open = !(
+        await api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
+          "X-Cart-Token": c.token,
+        })
+      ).submitted;
+    } catch (e) {
+      if (!(e instanceof ShopError && e.status === 404))
+        return {
+          error:
+            "We couldn’t check your bag just now, so it was kept. Try again.",
+        };
+    }
+    if (!open) await forget("bag");
+  }
+  redirect(open ? "/cart" : "/shop");
 }
 export async function updateBag(
   variantId: string,
@@ -108,9 +133,10 @@ async function checkout(
   if (!bag || (trade && !buyer))
     return {
       values,
-      error: trade
-        ? "Sign in to your customer account again to place a trade order."
-        : "Your bag has expired. Return to the catalogue and add your items again.",
+      error:
+        trade && bag
+          ? "Sign in to your customer account again to place a trade order."
+          : bagNotOpen,
     };
   if (Object.keys(errors).length)
     return {
@@ -145,40 +171,35 @@ async function checkout(
   } catch (e) {
     return {
       values,
-      error:
-        e instanceof ShopError && e.status === 409
+      error: !(e instanceof ShopError)
+        ? unknownOutcome
+        : e.status === 409
           ? await explainConflict(trade, bag.id, headers)
-          : problem(e),
+          : e.status >= 500
+            ? unknownOutcome
+            : problem(e),
     };
   }
   redirect("/track");
 }
-// Re-read the bag to say what changed. The order was not placed and the bag is unchanged.
+// A 409 placed nothing; re-read the bag to say whether an earlier attempt did.
 async function explainConflict(
   trade: boolean,
   id: string,
   headers: Record<string, string>,
 ) {
-  const changed =
-    "Your bag, prices or fulfilment terms changed since this page loaded. Nothing was ordered. Review the updated bag and confirm the new total again.";
+  let current: Cart | null = null;
   try {
-    const current = await api<Cart>(
+    current = await api<Cart>(
       `carts/${segment(id)}${trade ? "/trade" : ""}`,
       "GET",
       undefined,
       headers,
     );
-    const [short] = stockIssues(current);
-    if (current.unavailableItems?.length)
-      return "An item in your bag is no longer available. Nothing was ordered and your bag is saved: review it to remove that item.";
-    if (short)
-      return `Stock changed while you were checking out. ${stockMessage(short)} Nothing was ordered: review your updated bag.`;
-    if (current.tradeIssues?.length)
-      return "Your trade quote changed. Nothing was ordered: review the updated bag and trade quote.";
   } catch {
-    /* Fall back to the general review message. */
+    /* Reported as unchecked, never as unordered. */
   }
-  return changed;
+  return conflictOutcome(current);
 }
 export async function openOrder(_: Result, form: FormData): Promise<Result> {
   const id = text(form, "number", 120),

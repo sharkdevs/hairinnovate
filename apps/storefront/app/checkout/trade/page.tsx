@@ -15,6 +15,7 @@ import { bagQuantityLimit, minimumCorrection, units } from "@/lib/bag-quantity";
 import { tradeCheckout, updateBag } from "@/lib/cart-actions";
 import { CheckoutForm } from "@/components/checkout-form";
 import { SelectionLine } from "@/components/selection-line";
+import { OrderCheck } from "@/components/submitted-bag";
 
 function Correction({
   variantId,
@@ -113,6 +114,8 @@ export default async function Trade() {
     } catch (e) {
       if (!(e instanceof ShopError) || e.status >= 500) throw e;
     }
+  if (bag?.submitted)
+    return <OrderCheck bag={bag} action={tradeCheckout} trade />;
   if (bag?.unavailableItems?.length) redirect("/cart");
   const short = bag ? stockIssues(bag) : [];
   const units = new Map(bag?.stock?.map((s) => [s.variantId, s.available]));

@@ -7,6 +7,7 @@ import { BagSteps } from "@/components/bag-steps";
 import { CheckoutForm } from "@/components/checkout-form";
 import { RetailMoney } from "@/components/retail-money";
 import { SelectionLine } from "@/components/selection-line";
+import { OrderCheck } from "@/components/submitted-bag";
 
 export default async function Checkout() {
   const c = await capability("bag");
@@ -19,6 +20,8 @@ export default async function Checkout() {
       "X-Cart-Token": c.token,
     },
   );
+  // An order already exists: only an exact retry, which returns it, is offered.
+  if (bag.submitted) return <OrderCheck bag={bag} action={startCheckout} />;
   // The bag page explains each line that needs a decision; never adjust it here.
   if (!bag.items.length || needsAttention(bag)) redirect("/cart");
   return (

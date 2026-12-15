@@ -62,12 +62,15 @@ export function CheckoutForm({
   currency,
   subtotal,
   trade = false,
+  check = false,
 }: {
   action: (state: CheckoutState, form: FormData) => Promise<CheckoutState>;
   review: CheckoutReview;
   currency: string;
   subtotal: string;
   trade?: boolean;
+  /** The bag already has an order: the same submission only retrieves it. */
+  check?: boolean;
 }) {
   const [state, dispatch] = useActionState(action, {});
   const summary = useRef<HTMLDivElement>(null);
@@ -153,9 +156,11 @@ export function CheckoutForm({
               errors.confirm ? "checkout-confirm-error" : undefined
             }
           />
-          {trade
-            ? "I confirm the quoted quantities, prices and test trade order."
-            : "I confirm the items, total and contact details for this test order."}
+          {check
+            ? "These are exactly the details I used when this bag was ordered."
+            : trade
+              ? "I confirm the quoted quantities, prices and test trade order."
+              : "I confirm the items, total and contact details for this test order."}
         </label>
         {errors.confirm && (
           <p id="checkout-confirm-error" className="field-error">
@@ -163,10 +168,18 @@ export function CheckoutForm({
           </p>
         )}
       </div>
-      <Submit>{trade ? "Place test trade order" : "Place test order"}</Submit>
-      <a className="quiet-link" href="/cart">
-        Review updated bag
-      </a>
+      <Submit>
+        {check
+          ? "Show my order"
+          : trade
+            ? "Place test trade order"
+            : "Place test order"}
+      </Submit>
+      {!check && (
+        <a className="quiet-link" href="/cart">
+          Review updated bag
+        </a>
+      )}
     </form>
   );
 }

@@ -8,6 +8,7 @@ import { updateBag } from "@/lib/cart-actions";
 import { BagSteps } from "@/components/bag-steps";
 import { RetailMoney } from "@/components/retail-money";
 import { SelectionLine } from "@/components/selection-line";
+import { SubmittedBag } from "@/components/submitted-bag";
 
 export default async function Bag() {
   const c = await capability("bag");
@@ -20,6 +21,16 @@ export default async function Bag() {
     bag ? stockIssues(bag).map((s) => [s.variantId, s]) : [],
   );
   const attention = !!bag && needsAttention(bag);
+  if (bag && bag.submitted)
+    return (
+      <>
+        <BagSteps />
+        <Heading eyebrow="Your selection" title="Shopping bag">
+          This bag was already sent to checkout.
+        </Heading>
+        <SubmittedBag bag={bag} />
+      </>
+    );
   return (
     <>
       <BagSteps />

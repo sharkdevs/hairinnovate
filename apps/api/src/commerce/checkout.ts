@@ -190,7 +190,7 @@ export async function viewCart(
   token: string | undefined,
   buyerId?: string,
 ) {
-  await authenticateCart(tx, cartId, token);
+  const cart = await authenticateCart(tx, cartId, token);
   const stock = await location(tx);
   const trade = buyerId
     ? { customerId: buyerId, branchId: stock.branchId }
@@ -198,6 +198,8 @@ export async function viewCart(
   const contents = await cartContents(tx, cartId, trade, true);
   return {
     ...contents,
+    // Only that an order exists for this bag; never which one. The bag holder retrieves it by an exact checkout retry.
+    submitted: !!cart.order,
     stock: await lineStock(tx, stock.id, [
       ...contents.items,
       ...(contents.tradeIssues ?? []),

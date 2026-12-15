@@ -100,6 +100,8 @@ export type Cart = {
   unavailableItems?: { variantId: string; quantity: number }[];
   subtotal: string;
   currency: string;
+  /** True once an order exists for this bag. It can no longer change or place another order. */
+  submitted?: boolean;
   stock?: CartStockLine[];
   tradeIssues?: TradeLineIssue[];
 };
