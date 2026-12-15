@@ -172,6 +172,12 @@ test("customer links explain showrooms, fulfilment and pilot limits", async ({
   await expect(
     main.getByText(/ask your pilot or training contact, not a showroom/i),
   ).toBeVisible();
+  await expect(
+    main.getByText(
+      "Delivery within Kenya depends on your destination. Confirm availability, the fee and expected timing before ordering.",
+    ),
+  ).toBeVisible();
+  await expect(main).not.toContainText("Delivery is available across Kenya");
   const warning = main.getByRole("note");
   const contacts = main.getByRole("link");
   await expect(warning).toBeVisible();

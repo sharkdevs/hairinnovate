@@ -49,8 +49,8 @@ export default function Contact() {
             </a>
           </p>
           <p>
-            Delivery is available across Kenya. Confirm the fee and timing for
-            your destination with the team.
+            Delivery within Kenya depends on your destination. Confirm
+            availability, the fee and expected timing before ordering.
           </p>
           <a
             className="button"
