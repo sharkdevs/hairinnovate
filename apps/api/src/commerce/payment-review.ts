@@ -14,7 +14,7 @@ import type {
   PaymentReview,
   ReviewedPayment,
 } from "@hair/contracts/payment-review";
-import { paymentClosing, paymentLookup } from "@hair/validation/payment-review";
+import { paymentClosing, paymentLookup } from "@hair/validation";
 import { Actor, Requires } from "../auth/access";
 import { Db } from "../db";
 import { read, uuid } from "./input";
