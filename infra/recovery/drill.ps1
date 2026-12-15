@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string] $PostgresBin
+    [string] $PostgresBin,
+    [ValidateNotNullOrEmpty()]
+    [string] $Migrations
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,6 +11,16 @@ $bin = (Resolve-Path -LiteralPath $PostgresBin).Path
 foreach ($name in @('initdb', 'pg_ctl', 'createdb', 'psql', 'pg_dump', 'pg_restore')) {
     if (-not (Test-Path -LiteralPath (Join-Path $bin "$name.exe") -PathType Leaf)) {
         throw "Missing PostgreSQL executable: $name.exe"
+    }
+}
+
+if ($Migrations) {
+    $steps = @(Get-ChildItem -LiteralPath $Migrations -Directory -Force | Sort-Object Name)
+    if (-not $steps) { throw 'No Prisma migration directories found' }
+    foreach ($step in $steps) {
+        if (-not (Test-Path -LiteralPath (Join-Path $step.FullName 'migration.sql') -PathType Leaf)) {
+            throw "Missing migration.sql in $($step.Name)"
+        }
     }
 }
 
@@ -71,7 +83,7 @@ try {
 
     Invoke-Pg 'initdb' @('-D', $data, '-U', 'drill_admin', '--auth', 'scram-sha-256', '--pwfile', $pwfile, '--no-instructions')
     $serverLog = Join-Path $root 'server.log'
-    $startArgs = @('-D', "`"$data`"", '-l', "`"$serverLog`"", '-o', "`"-h 127.0.0.1 -p $port`"", '-w', 'start')
+    $startArgs = @('-D', "`"$data`"", '-l', "`"$serverLog`"", '-o', "`"-h 127.0.0.1 -p $port`"", '-w', '-t', '180', 'start')
     $startAttempted = $true
     $start = Start-Process -FilePath (Join-Path $bin 'pg_ctl.exe') -ArgumentList $startArgs `
         -RedirectStandardOutput (Join-Path $root 'startup.out') `
@@ -85,7 +97,7 @@ try {
     $env:PGPORT = "$port"
     $env:PGPASSFILE = $passfile
     $env:PGSSLMODE = 'disable'
-    $env:PGCONNECT_TIMEOUT = '5'
+    $env:PGCONNECT_TIMEOUT = '30'
     $env:PGUSER = 'drill_admin'
     $env:PGDATABASE = 'postgres'
 
@@ -101,7 +113,21 @@ CREATE ROLE drill_restore LOGIN PASSWORD '$restorePassword';
 
     $env:PGUSER = 'drill_source'
     $env:PGDATABASE = 'drill_source'
-    $seed = @'
+    $psql = @('-X', '-v', 'ON_ERROR_STOP=1', '-q')
+    if ($Migrations) {
+        foreach ($step in $steps) {
+            $sql = Get-Content -LiteralPath (Join-Path $step.FullName 'migration.sql') -Raw -Encoding utf8
+            # Only reviewed, plain SQL: never let psql process client commands such as \connect.
+            if ([string]::IsNullOrWhiteSpace($sql) -or $sql.Contains('\')) {
+                throw "Expected nonempty, backslash-free migration SQL in $($step.Name)"
+            }
+            Invoke-Pg 'psql' ($psql + @('--single-transaction', '-f', '-')) $sql
+            Write-Output "Applied migration: $($step.Name)"
+        }
+        Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\seed-commerce.sql"))
+        $writeProbe = 'UPDATE "InventoryBalance" SET "onHand" = "onHand" + 1;'
+    } else {
+        $seed = @'
 CREATE TABLE inventory (
     id integer PRIMARY KEY,
     sku text NOT NULL UNIQUE,
@@ -114,15 +140,19 @@ CREATE TABLE movements (
 );
 INSERT INTO inventory VALUES (1, 'SYNTHETIC-A', 7), (2, 'SYNTHETIC-B', 3);
 INSERT INTO movements VALUES (1, 1, 7), (2, 2, 3);
+'@
+        Invoke-Pg 'psql' $psql $seed
+        $writeProbe = "INSERT INTO inventory VALUES (3, 'UNAUTHORISED', 1);"
+    }
+    Invoke-Pg 'psql' $psql @'
 GRANT USAGE ON SCHEMA public TO drill_backup;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO drill_backup;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO drill_backup;
 '@
-    Invoke-Pg 'psql' @('-X', '-v', 'ON_ERROR_STOP=1', '-q') $seed
 
     $env:PGUSER = 'drill_backup'
-    $denial = "INSERT INTO inventory VALUES (3, 'UNAUTHORISED', 1);" |
-        & (Join-Path $bin 'psql.exe') -X -v ON_ERROR_STOP=1 -q 2>&1
-    if ($LASTEXITCODE -eq 0 -or ($denial -join "`n") -notmatch 'permission denied') {
+    $denial = $writeProbe | & (Join-Path $bin 'psql.exe') @psql -v VERBOSITY=verbose 2>&1
+    if ($LASTEXITCODE -ne 3 -or ($denial -join "`n") -notmatch '\b42501\b') {
         throw 'Backup role write-denial check failed'
     }
     Write-Output 'PASS: backup role is read-only'
@@ -132,7 +162,12 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO drill_backup;
     $env:PGUSER = 'drill_restore'
     $env:PGDATABASE = 'drill_restored'
     Invoke-Pg 'pg_restore' @('--exit-on-error', '--no-owner', '--no-acl', '-d', 'drill_restored', $archive)
-    $verify = @'
+    if ($Migrations) {
+        Invoke-Pg 'psql' ($psql + @('-f', "$PSScriptRoot\verify-commerce.sql"))
+        Write-Output 'PASS: restored POS tender and stock ledger reconcile'
+        Write-Output 'PASS: restored ledger rejects updates and deletes'
+    } else {
+        $verify = @'
 DO $$
 BEGIN
     IF (SELECT count(*) FROM inventory) <> 2 OR
@@ -171,15 +206,25 @@ BEGIN
     END;
 END $$;
 '@
-    Invoke-Pg 'psql' @('-X', '-v', 'ON_ERROR_STOP=1', '-q') $verify
+        Invoke-Pg 'psql' $psql $verify
+    }
     Write-Output 'PASS: restored records and constraints'
 
     $contents = [System.IO.File]::ReadAllBytes($archive)
     $truncated = Join-Path $root 'truncated.dump'
     [System.IO.File]::WriteAllBytes($truncated, $contents[0..([int]($contents.Length / 2) - 1)])
     $env:PGDATABASE = 'drill_corrupt'
-    $corruptOutput = & (Join-Path $bin 'pg_restore.exe') --exit-on-error --no-owner --no-acl -d drill_corrupt $truncated 2>&1
-    if ($LASTEXITCODE -eq 0) { throw 'Truncated archive unexpectedly restored successfully' }
+    $previousLocale = $env:LC_ALL
+    try {
+        $env:LC_ALL = 'C'
+        $corruptOutput = & (Join-Path $bin 'pg_restore.exe') --exit-on-error --no-owner --no-acl -d drill_corrupt $truncated 2>&1
+        if ($LASTEXITCODE -eq 0) { throw 'Truncated archive unexpectedly restored successfully' }
+        if (($corruptOutput -join "`n") -notmatch 'end of file|could not read from input (file|archive)') {
+            throw "Expected an archive read error, got: $corruptOutput"
+        }
+    } finally {
+        $env:LC_ALL = $previousLocale
+    }
     Write-Output 'PASS: truncated archive rejected'
 } finally {
     if ($startAttempted -and -not $started) {
@@ -188,7 +233,7 @@ END $$;
         elseif ($LASTEXITCODE -ne 3) { $canRemove = $false }
     }
     if ($started) {
-        & (Join-Path $bin 'pg_ctl.exe') -D $data -m fast -w stop | Out-Null
+        & (Join-Path $bin 'pg_ctl.exe') -D $data -m fast -w -t 180 stop | Out-Null
         if ($LASTEXITCODE -ne 0) {
             $canRemove = $false
             Write-Error "Could not stop the isolated cluster; inspect $root" -ErrorAction Continue

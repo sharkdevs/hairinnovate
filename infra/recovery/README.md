@@ -3,8 +3,8 @@
 This Windows-only, synthetic-data drill starts a **new disposable local cluster**,
 backs it up with `pg_dump`, and restores into a different, initially empty
 database with `pg_restore`. It never accepts a database URL, host, or existing
-cluster. It requires no application schema and does not contact a production
-database or external service.
+cluster. Neither mode needs an existing application database, `.env`, Prisma
+CLI or external service.
 
 ## Run
 
@@ -13,28 +13,80 @@ Install PowerShell 7.2+ and PostgreSQL for Windows locally, including `initdb`,
 same PostgreSQL installation. Run as a normal Windows user, not an
 administrator; `initdb` refuses elevated execution.
 
+From the repository root, use the **commerce drill** against the full reviewed
+Prisma migration directory (PostgreSQL 17 tested):
+
 ```powershell
-pwsh -NoProfile -File .\infra\recovery\test-drill.ps1 'C:\Program Files\PostgreSQL\17\bin'
+$bin = 'C:\Program Files\PostgreSQL\17\bin'
+pwsh -NoProfile -File .\infra\recovery\test-drill.ps1 $bin -Migrations .\prisma\schema\migrations
 ```
+
+The source database owner applies each child directory's `migration.sql` in
+name order, with one transaction per file. Confirm the `Applied migration:`
+lines match the intended revision. Only supply a trusted, complete local
+checkout: SQL is executable. The drill rejects an empty directory, missing or
+empty scripts and backslashes (including psql client commands). It runs the
+SQL directly; it does not populate or test Prisma's migration history. The
+restore target receives **only the dump**, not a second migration or seed.
+
+The commerce fixture links a synthetic branch and location to one SKU, a
+completed POS order, its line, cash payment and receipt. After restore the
+drill checks that 7 opening units minus 2 sold leave 5 on hand, the sale
+references that same order, and 2 x KES 125.25 matches the KES 250.50
+capture, paid amount and receipt. It attempts to update and delete the sale
+as the restore owner and requires the append-only trigger's rejection. It
+also tests rejection of over-reservation and over-capture.
+
+For a **standalone smoke test** without migration files, omit `-Migrations`:
+
+```powershell
+pwsh -NoProfile -File .\infra\recovery\test-drill.ps1 $bin
+```
+
+This mode tests only two small synthetic tables, their exact records and
+primary key, unique, check, foreign key and not-null constraints. It does
+not validate the commerce schema.
 
 The test intentionally supplies an invalid inherited `PGHOST` to prove the
 drill does not use it, and checks that the original environment is restored.
-The output must include all four `PASS` lines; a nonzero exit, missing line,
-or cleanup error is a failure. The drill creates a random temporary directory
-with a user-only Windows ACL, separate random role passwords, SCRAM authentication and a
-loopback-only listener on an ephemeral port. The ephemeral listener is still
+Expect six `PASS` lines for commerce or four for smoke; a nonzero exit, missing
+line, or cleanup error is a failure. Run one cluster at a time on a busy host.
+The drill creates a random temporary directory with a user-only Windows ACL,
+separate random role passwords, SCRAM authentication and a loopback-only
+listener on an ephemeral port. The ephemeral listener is still
 reachable by local processes: run on a trusted host under an unprivileged,
 dedicated account. PostgreSQL's cluster owner must initialize the isolated
 cluster; the backup itself runs under a separate read-only login. The restore
 login owns only the two disposable destination databases.
 
-The restored fixture is checked for its exact records plus primary key,
-unique, check, foreign key and not-null enforcement. An attempted insert by
-the backup role must be denied. A truncated archive is restored into a second
-empty database and must fail. Any partially restored corrupt destination is
+In both modes a write by the backup role must fail with insufficient
+privilege (SQLSTATE `42501`). Restoring a truncated archive into a second
+empty database must fail with an archive read error, not just a connection
+failure. Any partially restored corrupt destination is
 discarded with the isolated cluster. The script stops the server and deletes
 only its own temporary directory. If stopping fails, it reports and retains
 the directory for an operator to investigate; do not delete a running cluster.
+
+## Recorded synthetic rehearsal
+
+PostgreSQL 17.12, platform revision `e9e9458cb7f06127f8cdbcbe2061ff77f41dd8c8`:
+the commerce command above passed all six checks using a local Git snapshot
+of these migration directories in order:
+
+```text
+202612150001_initial
+202612150002_invariants
+202612150003_research_and_attribution
+202612150004_access_version
+202612150005_line_snapshot
+202612150006_offline_notices
+```
+
+This records the tested input, not a migration cutoff. The fixture exercises
+commerce and stock, not every feature created by the migrations. A separate
+negative control using only the initial and research migrations failed after
+restore with `Restored ledger allowed an update` (exit 1), as expected when
+the invariants migration is absent.
 
 ## Production integration and recovery
 
