@@ -59,12 +59,16 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
   const chooser = page.getByRole("navigation", { name: "Shop by texture" });
   const feature = page.getByRole("region", { name: "Featured style" });
   const shelf = page.getByRole("region", { name: "Shop the edit" });
-  await expect(
-    shelf.locator('a[href*="/shop/sample-studio-wig"]'),
-  ).toBeVisible();
-  await expect(
-    shelf.locator('a[href*="/shop/sample-curl-halo"]'),
-  ).toBeVisible();
+  const listing = await request.get(`${api}/store/products?page=1&pageSize=4`);
+  expect(listing.ok()).toBe(true);
+  const { items }: { items: RetailProduct[] } = await listing.json();
+  expect(items.length).toBeGreaterThan(0);
+  const cards = shelf.locator(".product-link");
+  await expect(cards).toHaveCount(items.length);
+  for (const [i, item] of items.entries()) {
+    await expect(cards.nth(i)).toHaveAttribute("href", `/shop/${item.slug}`);
+    await expect(cards.nth(i).getByRole("heading")).toHaveText(item.name);
+  }
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await chooser.getByRole("link", { name: "Straight", exact: true }).click();
   await expect(feature.getByRole("heading", { level: 1 })).toHaveText(
@@ -249,7 +253,7 @@ test("exact SKU search and sharing preserve the option through the bag and never
       }),
     );
     await page.goto(
-      `${shop}/shop/${slug}?utm_source=fixture-referrer#fixture-fragment`,
+      `${shop}/shop/${slug}?texture=Straight&utm_source=fixture-referrer#fixture-fragment`,
     );
     await expect(
       page.getByRole("radio", { name: /Texture: Straight/ }),
