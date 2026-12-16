@@ -3,7 +3,6 @@ import {
   useActionState,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -18,8 +17,9 @@ type Row<T> = { key: number; value?: T };
 const unchanging = () => () => {};
 /**
  * False while the server's HTML is showing, true once React has hydrated the form. Hydration
- * rewrites a textarea's stored text, which discards an edit made before it, so those textareas
- * stay read-only until then.
+ * rewrites a textarea's stored text, discarding an edit made before it and moving a selection
+ * to the start, so those textareas cannot be focused (inert) or edited until then. Both still
+ * belong to the form, so an early save submits their stored text.
  */
 function useHydrated() {
   return useSyncExternalStore(
@@ -27,44 +27,6 @@ function useHydrated() {
     () => true,
     () => false,
   );
-}
-type Selection = {
-  field: HTMLTextAreaElement;
-  start: number;
-  end: number;
-  direction: "forward" | "backward" | "none";
-};
-/**
- * React also resets an untyped textarea's selection to the start whenever it rewrites the text:
- * on hydration and on each later commit of this form. Read the focused field's selection while
- * rendering and restore it before the next keystroke, so text selected while a field was still
- * read-only is replaced rather than pushed after the new text.
- */
-function useKeptSelection() {
-  const kept = useRef<Selection | null>(null);
-  if (typeof document !== "undefined") {
-    const field = document.activeElement;
-    kept.current =
-      field instanceof HTMLTextAreaElement &&
-      (field.name === "description" || field.name.startsWith("attributes-"))
-        ? {
-            field,
-            start: field.selectionStart,
-            end: field.selectionEnd,
-            direction: field.selectionDirection,
-          }
-        : null;
-  }
-  useLayoutEffect(() => {
-    const was = kept.current;
-    if (
-      was &&
-      document.activeElement === was.field &&
-      (was.field.selectionStart !== was.start ||
-        was.field.selectionEnd !== was.end)
-    )
-      was.field.setSelectionRange(was.start, was.end, was.direction);
-  });
 }
 export function ProductEditor({
   product,
@@ -82,7 +44,6 @@ export function ProductEditor({
   const notice = useRef<HTMLParagraphElement>(null);
   const errorId = useId();
   const hydrated = useHydrated();
-  useKeptSelection();
   useEffect(() => {
     if (issue) notice.current?.focus();
   }, [issue]);
@@ -126,6 +87,11 @@ export function ProductEditor({
       className="form"
     >
       {error()}
+      {!hydrated && (
+        <p role="status" className="notice">
+          Loading the editor… Description and attributes open in a moment.
+        </p>
+      )}
       <section className="panel form">
         <h2>Product details</h2>
         <div className="two">
@@ -154,6 +120,7 @@ export function ProductEditor({
             defaultValue={product?.description}
             maxLength={4000}
             readOnly={!hydrated}
+            inert={!hydrated}
           />
         </Field>
         <Field label="Product category">
@@ -258,6 +225,7 @@ export function ProductEditor({
                 {...control(`attributes-${key}`)}
                 maxLength={2000}
                 readOnly={!hydrated}
+                inert={!hydrated}
                 defaultValue={Object.entries(value?.attributes ?? {})
                   .map(([k, v]) => `${k}: ${v}`)
                   .join("\n")}

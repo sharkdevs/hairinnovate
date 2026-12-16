@@ -304,8 +304,7 @@ test("an imported catalogue photo survives an unrelated edit unchanged", async (
     });
     await signIn(page);
     // Hold the editor's scripts so the server's HTML is showing. Hydration rewrites a textarea's
-    // stored text, so an edit made before it would be lost, and text selected before it would
-    // end up after the new text.
+    // stored text, so those textareas must refuse focus and edits until it has finished.
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const origin = new URL(erp).origin;
@@ -319,21 +318,38 @@ test("an imported catalogue photo survives an unrelated edit unchanged", async (
         await route.continue();
       },
     );
-    await page.goto(`${erp}/catalogue/${id}`, { waitUntil: "commit" });
     const description = page.getByLabel("Description", { exact: true });
-    await expect(description).toHaveValue("Synthetic copy");
-    await expect(description).not.toBeEditable();
-    // Selecting the stored text to replace it is still possible; it must survive hydration.
+    const attributes = page.getByLabel("Attributes (one Name: value per line)");
+    try {
+      await page.goto(`${erp}/catalogue/${id}`, { waitUntil: "commit" });
+      await expect(description).toHaveValue("Synthetic copy");
+      await expect(attributes).toHaveValue("Length: 14 in");
+      for (const field of [description, attributes]) {
+        await expect(field).not.toBeEditable();
+        await field.focus();
+        await expect(field).not.toBeFocused();
+        await page.keyboard.press("ControlOrMeta+A");
+        await page.keyboard.insertText("Typed too early");
+      }
+      await expect(description).toHaveValue("Synthetic copy");
+      await expect(attributes).toHaveValue("Length: 14 in");
+      // A save before hydration submits each stored field once, unchanged.
+      const early = await page
+        .locator("form")
+        .filter({ has: description })
+        .evaluate((form: HTMLFormElement) => {
+          const data = new FormData(form);
+          return [data.getAll("description"), data.getAll("attributes-0")];
+        });
+      expect(early).toEqual([["Synthetic copy"], ["Length: 14 in"]]);
+    } finally {
+      release();
+      await page.unrouteAll({ behavior: "wait" });
+    }
+    await expect(description).toBeEditable();
+    await expect(description).not.toHaveAttribute("inert");
     await description.focus();
     await page.keyboard.press("ControlOrMeta+A");
-    await expect(description).toHaveJSProperty("selectionStart", 0);
-    await expect(description).toHaveJSProperty(
-      "selectionEnd",
-      "Synthetic copy".length,
-    );
-    release();
-    await page.unrouteAll({ behavior: "wait" });
-    await expect(description).toBeEditable();
     await page.keyboard.insertText("Synthetic copy, corrected");
     await expect(description).toHaveValue("Synthetic copy, corrected");
     const kept = page.getByLabel("Imported catalogue photo");
