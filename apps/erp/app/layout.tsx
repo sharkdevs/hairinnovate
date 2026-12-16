@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { catalogueSnapshotDate } from "@hair/shared";
+import "@fontsource-variable/manrope";
 import "./globals.css";
 export const metadata: Metadata = {
   icons: {
