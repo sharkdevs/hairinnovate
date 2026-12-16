@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @import "@hair/ui/theme.css";
 
+/* A dated catalogue preview is never mistaken for live branch stock. */
+.preview-banner {
+  margin: 0;
+  padding: 0.45rem 1rem;
+  background: #f3e6c8;
+  color: var(--ink);
+  font-size: 0.85rem;
+  text-align: center;
+}
 .staff-top {
   color: var(--paper);
   background: var(--ink);

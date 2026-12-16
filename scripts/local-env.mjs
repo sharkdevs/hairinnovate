@@ -3,13 +3,20 @@ import { writeFile } from "node:fs/promises";
 const secret = () => randomBytes(32).toString("base64url");
 const password = secret();
 const testing = process.argv.includes("--test");
-const target = testing ? ".env.test" : ".env";
+// A separate cluster for a dated merchant catalogue preview; it serves the same local ports.
+const merchant = !testing && process.argv.includes("--merchant");
+const target = testing ? ".env.test" : merchant ? ".env.merchant" : ".env";
+const [port, database] = testing
+  ? [55433, "hair_test"]
+  : merchant
+    ? [55434, "hair_merchant"]
+    : [55432, "hair_local"];
 await writeFile(
   target,
   [
     `APP_ENV=${testing ? "test" : "local"}`,
     `POSTGRES_PASSWORD=${password}`,
-    `DATABASE_URL=postgresql://hair:${password}@127.0.0.1:${testing ? 55433 : 55432}/${testing ? "hair_test" : "hair_local"}`,
+    `DATABASE_URL=postgresql://hair:${password}@127.0.0.1:${port}/${database}`,
     `SEED_PASSWORD=${secret()}`,
     "API_BASE_URL=http://127.0.0.1:4100/api/v1",
     "STOREFRONT_URL=http://127.0.0.1:3100",

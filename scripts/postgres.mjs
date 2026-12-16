@@ -4,10 +4,10 @@ import { existsSync } from "node:fs";
 const url = new URL(process.env.DATABASE_URL);
 if (
   !["localhost", "127.0.0.1"].includes(url.hostname) ||
-  !/^\/hair_(local|test)$/.test(url.pathname)
+  !/^\/hair_(local|test|merchant)$/.test(url.pathname)
 ) {
   throw new Error(
-    "Embedded PostgreSQL only supports loopback hair_local or hair_test.",
+    "Embedded PostgreSQL only supports loopback hair_local, hair_test or hair_merchant.",
   );
 }
 const databaseDir = resolve(".local", `${url.pathname.slice(1)}-${url.port}`);

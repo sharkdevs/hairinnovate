@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { catalogueSnapshotDate } from "@hair/shared";
 import { hashPassword } from "../apps/api/src/auth/password";
 import { roles } from "../apps/api/src/auth/roles";
 import { postMovement } from "../apps/api/src/inventory/ledger";
@@ -6,17 +7,53 @@ import { seedOfflineNoticeTemplates } from "../apps/api/src/operations/notice-te
 const db = new PrismaClient();
 const url = new URL(process.env.DATABASE_URL ?? "");
 const password = process.env.SEED_PASSWORD;
+// --baseline: staff, branch, service types and the synthetic shopper only, for a merchant preview
+// database whose catalogue comes from the reviewed import, never from synthetic samples.
+const baseline = process.argv.includes("--baseline");
 if (
   !["local", "test"].includes(process.env.APP_ENV ?? "") ||
   !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-  !/^\/hair_(local|test)$/.test(url.pathname) ||
+  !(baseline
+    ? url.pathname === "/hair_merchant" && process.env.APP_ENV === "local"
+    : /^\/hair_(local|test)$/.test(url.pathname)) ||
   !password ||
   password.length < 16
 ) {
   throw new Error(
-    "Seed is restricted to loopback hair_local/hair_test and a generated SEED_PASSWORD.",
+    "Seed is restricted to loopback hair_local/hair_test (or --baseline on a local hair_merchant) and a generated SEED_PASSWORD.",
   );
 }
+// The merchant baseline is a dated, location-neutral stock sheet, never a showroom's live stock.
+const snapshot = baseline ? catalogueSnapshotDate(process.env) : null;
+const snapshotLocation = process.env.PILOT_LOCATION_CODE ?? "";
+if (baseline && (!snapshot || !/^[A-Z0-9-]{3,40}$/.test(snapshotLocation)))
+  throw new Error(
+    "--baseline needs CATALOGUE_SNAPSHOT_DATE and an upper-case PILOT_LOCATION_CODE for the stock sheet.",
+  );
+const site = snapshot
+  ? {
+      organisation: "Catalogue preview",
+      branch: { code: "PREVIEW", name: "Catalogue preview" },
+      location: {
+        code: snapshotLocation,
+        name: `Stock sheet ${snapshot} (not live)`,
+      },
+      staffPrefix: "Preview",
+      services: [
+        ["Service assessment", "SERVICE"],
+        ["Custom wig consultation", "CUSTOM_WIG"],
+      ],
+    }
+  : {
+      organisation: "Synthetic pilot",
+      branch: { code: "NBO", name: "Demo Nairobi" },
+      location: { code: "NBO-SHOP", name: "Demo shop" },
+      staffPrefix: "Demo",
+      services: [
+        ["Demo service assessment", "SERVICE"],
+        ["Demo custom wig consultation", "CUSTOM_WIG"],
+      ],
+    };
 async function seed(secret: string) {
   const hashes = await Promise.all(
     Object.keys(roles).map(() => hashPassword(secret)),
@@ -28,27 +65,28 @@ async function seed(secret: string) {
       const org = await tx.organisation.upsert({
         where: { code: "HHC" },
         update: {},
-        create: { code: "HHC", name: "Synthetic pilot" },
+        create: { code: "HHC", name: site.organisation },
       });
       const branch = await tx.branch.upsert({
-        where: { code: "NBO" },
+        where: { code: site.branch.code },
         update: {},
-        create: { code: "NBO", name: "Demo Nairobi", organisationId: org.id },
+        create: { ...site.branch, organisationId: org.id },
       });
       const loc = await tx.location.upsert({
-        where: { code: "NBO-SHOP" },
+        where: { code: site.location.code },
         update: {},
-        create: { code: "NBO-SHOP", name: "Demo shop", branchId: branch.id },
+        create: { ...site.location, branchId: branch.id },
       });
-      await tx.location.upsert({
-        where: { code: "NBO-STORE" },
-        update: {},
-        create: {
-          code: "NBO-STORE",
-          name: "Demo storeroom",
-          branchId: branch.id,
-        },
-      });
+      if (!baseline)
+        await tx.location.upsert({
+          where: { code: "NBO-STORE" },
+          update: {},
+          create: {
+            code: "NBO-STORE",
+            name: "Demo storeroom",
+            branchId: branch.id,
+          },
+        });
       let index = 0,
         adminId = "";
       for (const [code, caps] of Object.entries(roles)) {
@@ -76,7 +114,7 @@ async function seed(secret: string) {
           where: { email },
           update: {},
           create: {
-            name: `Demo ${code}`,
+            name: `${site.staffPrefix} ${code}`,
             email,
             passwordHash: hashes[index++],
             branchId: branch.id,
@@ -153,6 +191,8 @@ async function seed(secret: string) {
           "A full, elongated bundle with a finely crimped texture.",
         ],
       ] as const) {
+        // A merchant preview gets its catalogue only from the reviewed import.
+        if (baseline) break;
         const c = await tx.category.upsert({
           where: { slug: category.toLowerCase() },
           create: { slug: category.toLowerCase(), name: category },
@@ -216,10 +256,7 @@ async function seed(secret: string) {
           reason: "Synthetic opening stock",
         });
       }
-      for (const [name, kind] of [
-        ["Demo service assessment", "SERVICE"],
-        ["Demo custom wig consultation", "CUSTOM_WIG"],
-      ]) {
+      for (const [name, kind] of site.services) {
         await tx.serviceType.upsert({
           where: { name },
           create: { name, kind },
@@ -230,7 +267,9 @@ async function seed(secret: string) {
     { timeout: 30000 },
   );
   console.log(
-    "Synthetic staff, shopper, service types and opening movement are ready.",
+    baseline
+      ? "Synthetic staff, shopper and service types are ready; no catalogue was added."
+      : "Synthetic staff, shopper, service types and opening movement are ready.",
   );
 }
 seed(password).finally(() => db.$disconnect());
