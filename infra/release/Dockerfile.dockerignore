@@ -11,6 +11,8 @@
 !apps/*/app/**/*.tsx
 !apps/*/app/**/*.css
 !apps/*/components/**/*.tsx
+!apps/erp/components/*.ts
+!apps/erp/components/*.css
 !apps/*/lib/**/*.ts
 !apps/*/next-env.d.ts
 !apps/*/next.config.mjs
@@ -20,6 +22,9 @@
 !apps/storefront/public/brand/*.svg
 !apps/storefront/public/brand/*.png
 !apps/storefront/public/photos/**/*.webp
+!apps/erp/public/brand/*.svg
+!apps/erp/public/brand/*.png
+!apps/erp/public/staff-fitting.webp
 # Merchant derivatives are private deployment assets served from MERCHANT_MEDIA_DIR, never baked into the image.
 apps/storefront/public/photos/merchant
 apps/storefront/public/photos/merchant/**

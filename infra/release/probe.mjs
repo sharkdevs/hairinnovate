@@ -38,8 +38,45 @@ try {
       await get(`${api}/admin/dashboard`, 401);
     }
   } else if (role === "erp") {
-    const login = await get("http://127.0.0.1:3101/login");
-    assert.ok((await login.text()).includes("Staff access"));
+    const erp = "http://127.0.0.1:3101";
+    const login = await (await get(`${erp}/login`)).text();
+    assert.ok(login.includes("Staff access") && login.includes("Welcome back"));
+    const served = async (path, type) => {
+      const response = await get(`${erp}${path}`);
+      assert.ok(response.headers.get("content-type")?.startsWith(type), path);
+      assert.ok((await response.arrayBuffer()).byteLength > 0, path);
+    };
+    // The page names its brand mark and icons; the sign-in photo and the self-hosted face come
+    // from its stylesheets, so a missing public folder or font fails here rather than in a browser.
+    for (const [path, type] of [
+      ["/brand/hair-innovate-mark.svg", "image/svg+xml"],
+      ["/brand/hair-innovate-icon.svg", "image/svg+xml"],
+      ["/brand/icon-32.png", "image/png"],
+      ["/brand/apple-touch-icon.png", "image/png"],
+    ]) {
+      assert.ok(login.includes(path), path);
+      await served(path, type);
+    }
+    const sheets = [
+      ...new Set(login.match(/\/_next\/static\/[^"'\s]+\.css/g) ?? []),
+    ];
+    assert.ok(sheets.length > 0);
+    let css = "",
+      face;
+    for (const sheet of sheets) {
+      const text = await (await get(`${erp}${sheet}`)).text();
+      const latin = /url\(([^)]*manrope-latin-wght-normal[^)]*\.woff2)\)/.exec(
+        text,
+      );
+      if (latin) face ??= new URL(latin[1], `${erp}${sheet}`).pathname;
+      css += text;
+    }
+    assert.ok(
+      css.includes("Manrope Variable") && css.includes("/staff-fitting.webp"),
+    );
+    await served("/staff-fitting.webp", "image/webp");
+    assert.ok(face);
+    await served(face, "font/woff2");
   } else {
     assert.equal(role, "api");
   }

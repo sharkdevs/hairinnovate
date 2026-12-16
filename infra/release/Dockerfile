@@ -40,6 +40,7 @@ COPY --from=build /app/apps/storefront/.next apps/storefront/.next/
 COPY apps/erp/next.config.mjs apps/erp/
 COPY apps/storefront/next.config.mjs apps/storefront/
 COPY apps/storefront/public apps/storefront/public/
+COPY apps/erp/public apps/erp/public/
 COPY packages/config/index.js packages/config/
 COPY packages/shared/index.js packages/shared/option-revision.js packages/shared/
 COPY packages/validation/index.ts packages/validation/
