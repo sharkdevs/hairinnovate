@@ -1,0 +1,248 @@
+.login {
+  --ember: #a83900;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100svh;
+  background: white;
+  color: var(--ink);
+}
+
+.desk {
+  width: min(100%, 30rem);
+  padding: 1.5rem clamp(1.25rem, 5vw, 2rem) 0.75rem;
+  margin: auto;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  margin-bottom: 1.5rem;
+}
+
+.wordmark img {
+  width: 2rem;
+  height: auto;
+}
+
+.eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 750;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.desk .eyebrow {
+  color: var(--ember);
+}
+
+.desk h1 {
+  margin-block: 0.375rem 0.625rem;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: clamp(2rem, 3vw, 2.5rem);
+  font-weight: 600;
+  letter-spacing: -0.055em;
+}
+
+.credentials {
+  display: grid;
+  gap: 0.875rem;
+  margin-top: 1.25rem;
+  color: var(--ink);
+}
+
+.credentials label {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.credentials input[name] {
+  border: 1px solid #babac3;
+  background: white;
+  border-radius: 0.625rem;
+  padding-inline: 0.875rem;
+  min-height: 3rem;
+  font-size: 1rem;
+}
+
+.credentials input::placeholder {
+  color: #71737e;
+}
+
+.credentials button[type="submit"] {
+  justify-self: stretch;
+  margin-top: 0.5rem;
+  min-height: 3.25rem;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: white;
+  border: 1px solid #f9641a;
+  border-radius: 0.625rem;
+  background: #ce4200;
+  box-shadow:
+    inset 0 0 0.625rem #ff843d,
+    0 0 0 3px #ffede2,
+    0 0.625rem 1.5rem -0.5rem #ff610066;
+}
+
+.credentials button[type="submit"]:hover:not(:disabled) {
+  background: var(--ember);
+}
+
+.desk :focus-visible {
+  outline: 3px solid var(--ember);
+  outline-offset: 3px;
+}
+
+.help {
+  margin-top: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.help > summary {
+  width: fit-content;
+  margin-inline: auto;
+  padding-block: 0.75rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.help > summary:hover {
+  text-decoration: underline;
+}
+
+.studio {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: end;
+  min-height: clamp(13rem, 65vw, 25rem);
+  margin: 0 0.75rem 0.75rem;
+  padding: 1.25rem;
+  border-radius: 1.125rem;
+  overflow: hidden;
+  background: #281d18;
+  color: white;
+}
+
+/* Mirror the fitting so the slip sits in the clear space above the client. */
+.studio::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: scaleX(-1);
+  background:
+    linear-gradient(-6deg, #1c0c07f5, #291308a6 32%, #6f300914 64%, #27130a42),
+    url("/staff-fitting.webp") 34% 29% / cover no-repeat;
+}
+
+.slip {
+  display: none;
+  padding: 1rem 1.25rem;
+  background: #1d100aa8;
+  border: 1px solid #ffffff9c;
+  border-radius: 1rem;
+  backdrop-filter: blur(10px);
+  font-size: 0.9375rem;
+  font-weight: 550;
+}
+
+.slip .eyebrow {
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid #ffffff52;
+}
+
+.caption > span {
+  display: none;
+  padding: 0.25rem 0.75rem;
+  background: #1d100a99;
+  border: 1px solid #ffffff70;
+  border-radius: 2rem;
+  font-size: 0.75rem;
+  font-weight: 550;
+}
+
+.caption p {
+  margin-top: 1rem;
+  font-size: clamp(1.75rem, 6vw, 3rem);
+  line-height: 1.05;
+  letter-spacing: -0.06em;
+  font-weight: 500;
+}
+
+.caption p span {
+  position: relative;
+  white-space: nowrap;
+}
+
+.caption p span::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 0.2em;
+  border-top: 0.055em solid #ff6a22;
+  border-radius: 50%;
+  transform: rotate(-2deg);
+}
+
+@media (min-width: 48rem) and (min-aspect-ratio: 1/1) {
+  .login {
+    grid-template-columns: 47.5% minmax(0, 1fr);
+    padding: 0.375rem;
+    border-radius: 1.5rem;
+  }
+
+  .desk {
+    padding-block: clamp(1.25rem, 5svh, 4rem);
+  }
+
+  .wordmark {
+    margin-bottom: clamp(1.75rem, 6svh, 4rem);
+  }
+
+  .credentials {
+    gap: 1.125rem;
+    margin-top: 1.75rem;
+  }
+
+  .studio {
+    grid-area: 1 / 1;
+    align-items: start;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 0;
+    margin: 0;
+    padding: clamp(2rem, 4.5vw, 5rem);
+    border-radius: 1.125rem 0 0 1.125rem;
+  }
+
+  /* Keep both faces in frame on narrower splits or when help expands. */
+  .studio::before {
+    bottom: auto;
+    width: 100%;
+    aspect-ratio: 0.76;
+    max-height: 100%;
+    mask-image: linear-gradient(black 76%, transparent);
+  }
+
+  .slip {
+    display: block;
+  }
+
+  .caption > span {
+    display: inline-block;
+  }
+
+  .caption p {
+    font-size: clamp(2rem, 4.6vw, 5rem);
+  }
+}

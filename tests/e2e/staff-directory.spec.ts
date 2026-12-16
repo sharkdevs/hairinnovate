@@ -15,6 +15,15 @@ test("branch admin creates staff from the role list and traces the account in au
   const password = process.env.SEED_PASSWORD;
   expect(password, "Supply the disposable fixture password").toBeTruthy();
   await page.goto(`${erp}/login`);
+  const help = page.getByText("First time here?", { exact: true });
+  await help.press("Enter");
+  await expect(
+    page.getByText(/ask your branch administrator to create your account/i),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("Authenticator code (if required)"),
+  ).toHaveAttribute("autocomplete", "one-time-code");
+  await help.press("Enter");
   await page.getByLabel("Email address").fill("admin@example.test");
   await page.getByLabel("Password", { exact: true }).fill(password!);
   await takeStaffLoginSlot();
