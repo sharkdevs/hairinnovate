@@ -840,8 +840,8 @@ tbody th {
   text-transform: none;
   white-space: normal;
 }
-tbody tr:hover > td,
-tbody tr:hover > th {
+/* Tint the row, not its cells: stacked registers lay cells out with gaps between them. */
+tbody tr:hover {
   background: #fafafd;
 }
 tbody tr:last-child > td,
