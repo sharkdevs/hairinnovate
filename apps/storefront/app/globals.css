@@ -2191,6 +2191,10 @@ select[aria-invalid="true"] {
   .card-meta strong {
     font-size: 0.95rem;
   }
+  /* A tighter dot gap keeps a full dated count ("12 counted 18 Nov") on one line there too. */
+  .card-meta .stock {
+    gap: 0.25rem;
+  }
 }
 @media (max-height: 30rem) {
   .shop-header {
