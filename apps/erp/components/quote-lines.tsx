@@ -60,7 +60,7 @@ export function QuoteFields({ start }: { start?: QuoteStart }) {
         />
       </Field>
       {start?.specification && (
-        <fieldset className="stack">
+        <fieldset className="care-step">
           <legend>Specification for this revision</legend>
           <input type="hidden" name="specified" value="1" />
           <p className="muted">
@@ -83,13 +83,13 @@ export function QuoteFields({ start }: { start?: QuoteStart }) {
           </div>
         </fieldset>
       )}
-      <fieldset className="stack">
+      <fieldset className="care-step">
         <legend>Quote lines</legend>
         {rows.map((row, index) => (
-          <div className="stack" key={row.key}>
-            {index > 0 && (
-              <div className="row between">
-                <strong className="label">Line {index + 1}</strong>
+          <div className="care-line-editor" key={row.key}>
+            <div className="care-line-head">
+              <strong>Line {index + 1}</strong>
+              {index > 0 && (
                 <button
                   type="button"
                   className="link-button"
@@ -97,24 +97,26 @@ export function QuoteFields({ start }: { start?: QuoteStart }) {
                 >
                   Remove line {index + 1}
                 </button>
-              </div>
-            )}
-            <Field
-              label={
-                index ? `Description for line ${index + 1}` : "Line description"
-              }
-            >
-              <input
-                name="lineDescription"
-                maxLength={300}
-                required={index === 0}
-                value={row.description}
-                onChange={(e) =>
-                  change(row.key, { description: e.target.value })
+              )}
+            </div>
+            <div className="care-line-grid">
+              <Field
+                label={
+                  index
+                    ? `Description for line ${index + 1}`
+                    : "Line description"
                 }
-              />
-            </Field>
-            <div className="two">
+              >
+                <input
+                  name="lineDescription"
+                  maxLength={300}
+                  required={index === 0}
+                  value={row.description}
+                  onChange={(e) =>
+                    change(row.key, { description: e.target.value })
+                  }
+                />
+              </Field>
               <Field
                 label={index ? `Quantity for line ${index + 1}` : "Quantity"}
               >

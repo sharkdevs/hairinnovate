@@ -62,35 +62,45 @@ export default async function InboxRecord({
       : Promise.resolve(null),
   ]);
   return (
-    <>
+    <div className="care">
+      <Link className="care-back" href="/inbox">
+        <span aria-hidden="true">‹</span>
+        Back to the inbox
+      </Link>
       <Heading eyebrow="Manual inbox / Contact record" title={t.customer.name}>
         {manualChannels[t.channel] ?? "Unrecognized channel"} ·{" "}
         {t.customer.phone} · Manually recorded, no connected account
       </Heading>
-      <div className="split">
-        <section className="panel stack">
-          <h2>Enquiries and internal notes</h2>
+      <div className="care-split" data-wide-side>
+        <section className="care-section" aria-labelledby="notes-title">
+          <div className="care-section-head">
+            <h2 id="notes-title">Enquiries and internal notes</h2>
+          </div>
           {!notes.total && <p>No notes recorded.</p>}
-          {notes.items.map((m) => (
-            <div className="callout" key={m.id}>
-              <strong>
-                {m.kind === "SIMULATED_WHATSAPP_INBOUND"
-                  ? "Simulated WhatsApp enquiry"
-                  : m.kind === "MANUAL_NOTE"
-                    ? "Internal note"
-                    : statusLabel(m.kind)}
-              </strong>
-              <p>{m.text}</p>
-              <small>
-                Recorded by{" "}
-                {(m.actorId &&
-                  staff.items.find((s) => s.id === m.actorId)?.name) ??
-                  "Unknown staff member"}
-                {" · "}
-                {localDate(m.createdAt)} (Nairobi)
-              </small>
-            </div>
-          ))}
+          {!!notes.items.length && (
+            <ol className="care-notes">
+              {notes.items.map((m) => (
+                <li className="care-note" data-kind={m.kind} key={m.id}>
+                  <strong>
+                    {m.kind === "SIMULATED_WHATSAPP_INBOUND"
+                      ? "Simulated WhatsApp enquiry"
+                      : m.kind === "MANUAL_NOTE"
+                        ? "Internal note"
+                        : statusLabel(m.kind)}
+                  </strong>
+                  <p>{m.text}</p>
+                  <small>
+                    Recorded by{" "}
+                    {(m.actorId &&
+                      staff.items.find((s) => s.id === m.actorId)?.name) ??
+                      "Unknown staff member"}
+                    {" · "}
+                    {localDate(m.createdAt)} (Nairobi)
+                  </small>
+                </li>
+              ))}
+            </ol>
+          )}
           <Pager
             path={path}
             params={query}
@@ -105,9 +115,12 @@ export default async function InboxRecord({
             <Submit>Save note (do not send)</Submit>
           </ActionForm>
         </section>
-        <aside className="stack">
-          <section className="panel stack">
-            <h2>Assignment</h2>
+        <aside className="care-side" aria-label="Record actions">
+          <section
+            className="panel care-section"
+            aria-labelledby="assign-title"
+          >
+            <h2 id="assign-title">Assignment</h2>
             <p>
               {staff.items.find((s) => s.id === t.assignments[0]?.userId)
                 ?.name ?? "No current assignment"}
@@ -124,22 +137,26 @@ export default async function InboxRecord({
           <Suspense fallback={<p role="status">Searching the shop…</p>}>
             <ProductLinks path={path} params={query} />
           </Suspense>
-          <section className="panel stack">
-            <h2>Order attribution</h2>
-            {links.items.map((p) => (
-              <p key={p.id}>
-                {has(u, "orders.read") ? (
-                  <Link href={`/orders/${seg(p.order.id)}`}>
-                    {p.order.orderNumber}
-                  </Link>
-                ) : (
-                  p.order.orderNumber
-                )}
-                {" · "}
-                {p.source}
-                {p.campaign && ` · ${p.campaign}`}
-              </p>
-            ))}
+          <section className="care-section" aria-labelledby="attribution-title">
+            <h2 id="attribution-title">Order attribution</h2>
+            {!!links.items.length && (
+              <ul className="care-lines">
+                {links.items.map((p) => (
+                  <li key={p.id}>
+                    {has(u, "orders.read") ? (
+                      <Link href={`/orders/${seg(p.order.id)}`}>
+                        {p.order.orderNumber}
+                      </Link>
+                    ) : (
+                      p.order.orderNumber
+                    )}
+                    {" · "}
+                    {p.source}
+                    {p.campaign && ` · ${p.campaign}`}
+                  </li>
+                ))}
+              </ul>
+            )}
             <Pager
               path={path}
               params={query}
@@ -195,6 +212,6 @@ export default async function InboxRecord({
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }

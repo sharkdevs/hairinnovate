@@ -19,13 +19,15 @@ export default async function Customers({
     `admin/customers?${queueQuery(state)}`,
   );
   return (
-    <>
+    <div className="care">
       <Heading eyebrow="Relationships / Contacts" title="Customers">
         Open branch profiles or match a customer by phone.
       </Heading>
-      <div className="split">
-        <section className="panel stack">
-          <h2>Branch customers</h2>
+      <div className="care-split">
+        <section className="care-register" aria-labelledby="customers-title">
+          <div className="care-register-head">
+            <h2 id="customers-title">Branch customers</h2>
+          </div>
           <QueueControls
             path="/customers"
             params={params}
@@ -36,12 +38,28 @@ export default async function Customers({
             submitLabel="Search customers"
           />
           {r.items.length ? (
-            r.items.map((c) => (
-              <div className="record" key={c.id}>
-                <Link href={`/customers/${seg(c.id)}`}>{c.name}</Link>
-                <span>{c.phone}</span>
+            <div className="care-rows care-rows--people">
+              <div className="care-cols" aria-hidden="true">
+                <span>Customer</span>
+                <span>Phone</span>
               </div>
-            ))
+              {r.items.map((c) => (
+                <div className="care-row" key={c.id}>
+                  <p className="care-lead">
+                    <Link
+                      className="care-stretch"
+                      href={`/customers/${seg(c.id)}`}
+                    >
+                      {c.name}
+                    </Link>
+                  </p>
+                  <p className="care-cell">
+                    <span className="care-k">Phone </span>
+                    <span className="care-v care-num">{c.phone}</span>
+                  </p>
+                </div>
+              ))}
+            </div>
           ) : (
             <Empty title={state.q ? "No matching customers" : "No customers"}>
               {state.q
@@ -57,21 +75,23 @@ export default async function Customers({
             noun="contacts"
           />
         </section>
-        <section className="panel stack">
-          <h2>Find or add contact</h2>
-          <ActionForm action={saveCustomer}>
-            <Field label="Full name">
-              <input name="name" required maxLength={120} />
-            </Field>
-            <Field label="Phone number">
-              <input name="phone" type="tel" required maxLength={35} />
-            </Field>
-            <Field label="Email (optional)">
-              <input name="email" type="email" maxLength={254} />
-            </Field>
-            <Submit>Find or add customer</Submit>
-          </ActionForm>
-          <details>
+        <aside className="care-side" aria-labelledby="add-contact-title">
+          <section className="care-section">
+            <h2 id="add-contact-title">Find or add contact</h2>
+            <ActionForm action={saveCustomer}>
+              <Field label="Full name">
+                <input name="name" required maxLength={120} />
+              </Field>
+              <Field label="Phone number">
+                <input name="phone" type="tel" required maxLength={35} />
+              </Field>
+              <Field label="Email (optional)">
+                <input name="email" type="email" maxLength={254} />
+              </Field>
+              <Submit>Find or add customer</Submit>
+            </ActionForm>
+          </section>
+          <details className="care-disclosure">
             <summary>Verify an existing customer for this branch</summary>
             <ActionForm action={linkCustomer}>
               <Field label="Verified customer name">
@@ -90,8 +110,8 @@ export default async function Customers({
               <Submit>Link verified profile</Submit>
             </ActionForm>
           </details>
-        </section>
+        </aside>
       </div>
-    </>
+    </div>
   );
 }

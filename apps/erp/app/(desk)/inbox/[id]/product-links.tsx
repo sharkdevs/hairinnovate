@@ -48,7 +48,7 @@ export async function ProductLinks({
   const offset = Math.floor(state.offset / PAGE_SIZE) * PAGE_SIZE;
   const page = origin && state.q ? await searchProducts(state.q, offset) : null;
   return (
-    <section className="panel stack" aria-labelledby="product-links">
+    <section className="care-section" aria-labelledby="product-links">
       <h2 id="product-links">Public product link</h2>
       {!origin ? (
         <p className="notice">
@@ -57,7 +57,7 @@ export async function ProductLinks({
         </p>
       ) : (
         <>
-          <p>
+          <p className="care-note-line">
             Copy a link to an in-stock retail option. Nothing is sent or
             reserved.
           </p>

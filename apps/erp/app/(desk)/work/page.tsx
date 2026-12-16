@@ -43,7 +43,7 @@ export default async function Work({
     `admin/work/jobs?${queueQuery(state, focus)}`,
   );
   return (
-    <>
+    <div className="care">
       <Heading eyebrow="Workshop / Technician" title="My jobs">
         Your assigned work and quality checks.
       </Heading>
@@ -73,6 +73,6 @@ export default async function Work({
           />
         }
       />
-    </>
+    </div>
   );
 }

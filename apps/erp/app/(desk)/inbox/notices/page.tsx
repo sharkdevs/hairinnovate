@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { OfflineNoticeView } from "@hair/contracts";
 import { Empty, Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { call, requirePerm, type List } from "@/lib/api";
+import { FilterIcon, Lozenge } from "@/components/care";
 
 const states = ["QUEUED", "RETRY", "FAILED", "SUPPRESSED", "RECORDED_OFFLINE"];
 export default async function Notices({
@@ -23,29 +24,43 @@ export default async function Notices({
     `admin/notifications?${query(offset)}`,
   );
   return (
-    <>
+    <div className="care">
+      <Link className="care-back" href="/inbox">
+        <span aria-hidden="true">‹</span>
+        Back to the inbox
+      </Link>
       <Heading eyebrow="Relationships / Manual inbox" title="Offline notices">
         Review queued and failed notices for your branch. A receipt records an
         offline simulation; no customer message is sent.
       </Heading>
-      <section className="panel stack">
-        <h2>Delivery register</h2>
-        <form className="actions" action="/inbox/notices">
-          <Field label="Delivery status">
-            <select name="status" defaultValue={status}>
-              <option value="">All statuses</option>
-              {states.map((s) => (
-                <option key={s} value={s}>
-                  {statusLabel(s)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <button className="button">Filter notices</button>
+      <section className="care-register" aria-labelledby="notices-title">
+        <div className="care-register-head">
+          <h2 id="notices-title">Delivery register</h2>
+        </div>
+        <form className="care-chips" action="/inbox/notices">
+          <div className="care-chip" data-active={status ? true : undefined}>
+            <FilterIcon />
+            <Field label="Delivery status">
+              <select name="status" defaultValue={status}>
+                <option value="">All statuses</option>
+                {states.map((s) => (
+                  <option key={s} value={s}>
+                    {statusLabel(s)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <button className="button care-apply">Filter notices</button>
+          {status && (
+            <Link className="care-clear" href="/inbox/notices">
+              Show all statuses <span aria-hidden="true">×</span>
+            </Link>
+          )}
         </form>
         {items.length ? (
-          <div className="scroll-table">
-            <table>
+          <div className="scroll-table care-table-wrap">
+            <table className="care-table">
               <thead>
                 <tr>
                   {[
@@ -55,7 +70,13 @@ export default async function Notices({
                     "Attempts",
                     "Outcome",
                   ].map((h) => (
-                    <th key={h}>{h}</th>
+                    <th
+                      key={h}
+                      scope="col"
+                      className={h === "Attempts" ? "care-num" : undefined}
+                    >
+                      {h}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -65,11 +86,13 @@ export default async function Notices({
                     <th scope="row">
                       {statusLabel(n.template)} · {n.channel}
                       <br />
-                      <small>{n.id}</small>
+                      <small className="care-sku">{n.id}</small>
                     </th>
-                    <td>{localDate(n.createdAt)}</td>
-                    <td>{statusLabel(n.status)}</td>
-                    <td>{n.attempts}</td>
+                    <td className="care-num">{localDate(n.createdAt)}</td>
+                    <td>
+                      <Lozenge status={n.status} />
+                    </td>
+                    <td className="care-num">{n.attempts}</td>
                     <td>
                       {n.recordedAt
                         ? `Receipt recorded ${localDate(n.recordedAt)}`
@@ -91,19 +114,31 @@ export default async function Notices({
             No notices match this status in your branch.
           </Empty>
         )}
-        <div className="actions">
-          {offset > 0 && (
-            <Link href={`/inbox/notices?${query(Math.max(0, offset - limit))}`}>
-              Previous notices
-            </Link>
-          )}
-          {items.length === limit && offset + limit <= 100000 && (
-            <Link href={`/inbox/notices?${query(offset + limit)}`}>
-              Next notices
-            </Link>
-          )}
-        </div>
+        {(offset > 0 || items.length === limit) && (
+          <nav className="care-pager" aria-label="notices pages">
+            <div className="care-pager-links">
+              {offset > 0 && (
+                <Link
+                  className="care-page"
+                  href={`/inbox/notices?${query(Math.max(0, offset - limit))}`}
+                >
+                  <span aria-hidden="true">‹</span>
+                  Previous notices
+                </Link>
+              )}
+              {items.length === limit && offset + limit <= 100000 && (
+                <Link
+                  className="care-page"
+                  href={`/inbox/notices?${query(offset + limit)}`}
+                >
+                  Next notices
+                  <span aria-hidden="true">›</span>
+                </Link>
+              )}
+            </div>
+          </nav>
+        )}
       </section>
-    </>
+    </div>
   );
 }

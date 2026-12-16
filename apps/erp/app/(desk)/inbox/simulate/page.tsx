@@ -8,6 +8,7 @@ import type {
 import { Heading } from "@hair/ui";
 import { ActionForm, Submit, type Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, seg, StaffError, text } from "@/lib/api";
+import "@/components/care.css";
 import { IntakeFields } from "./intake-fields";
 
 async function receive(_: Result, form: FormData): Promise<Result> {
@@ -44,7 +45,7 @@ export default async function SimulateEnquiry() {
   );
   if (!enabled) notFound();
   return (
-    <>
+    <div className="care">
       <Heading
         eyebrow="Inbox / Offline simulation"
         title="Simulate WhatsApp enquiry"
@@ -52,10 +53,10 @@ export default async function SimulateEnquiry() {
         Record a test message in the branch inbox. No account is connected,
         nothing is sent and consent stays unchanged.
       </Heading>
-      <div className="split">
-        <section className="panel stack">
-          <h2>Incoming test message</h2>
-          <p>
+      <div className="care-split">
+        <section className="care-section" aria-labelledby="test-message-title">
+          <h2 id="test-message-title">Incoming test message</h2>
+          <p className="care-brief">
             Use fictional details only. Never enter payment or sign-in codes.
           </p>
           <ActionForm action={receive}>
@@ -66,8 +67,8 @@ export default async function SimulateEnquiry() {
             <Submit>Record simulated enquiry</Submit>
           </ActionForm>
         </section>
-        <aside className="panel stack">
-          <h2>After recording</h2>
+        <aside className="care-section" aria-labelledby="after-title">
+          <h2 id="after-title">After recording</h2>
           <p>
             The matching WhatsApp conversation opens for assignment or order
             linking. A new test number creates a branch contact.
@@ -75,6 +76,6 @@ export default async function SimulateEnquiry() {
           <Link href="/inbox">Back to inbox</Link>
         </aside>
       </div>
-    </>
+    </div>
   );
 }

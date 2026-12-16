@@ -7,6 +7,7 @@ import { call, has, requirePerm, seg, StaffError, type List } from "@/lib/api";
 import { addIntakeCustomer, intake } from "@/lib/service-actions";
 import type { Paged, RequestRow, Service } from "@/lib/jobs";
 import { SelectField } from "@/components/stock-fields";
+import { Lens } from "@/components/care";
 import { specificationRows } from "@/lib/specification";
 
 type Customer = { id: string; name: string; phone: string };
@@ -17,28 +18,39 @@ const one = (value: string | string[] | undefined) =>
 function IntakeFields({ children }: { children: ReactNode }) {
   return (
     <>
-      {children}
-      <Field label="Item description">
-        <input name="itemDescription" maxLength={500} required />
-      </Field>
-      <Field label="Condition at intake">
-        <textarea name="condition" maxLength={1000} required />
-      </Field>
-      <Field label="Accessories (one per line)">
-        <textarea name="accessories" maxLength={1500} />
-      </Field>
-      <Field label="Work instructions">
-        <textarea name="instructions" maxLength={1500} required />
-      </Field>
-      <div className="two">
-        <Field label="Expected collector name">
-          <input name="collector" maxLength={120} required />
+      <fieldset className="care-step">
+        <legend>Customer and service</legend>
+        {children}
+      </fieldset>
+      <fieldset className="care-step">
+        <legend>Item received</legend>
+        <Field label="Item description">
+          <input name="itemDescription" maxLength={500} required />
         </Field>
-        <Field label="Due date and time (Nairobi, optional)">
-          <input type="datetime-local" name="due" />
+        <Field label="Condition at intake">
+          <textarea name="condition" maxLength={1000} required />
         </Field>
+        <Field label="Accessories (one per line)">
+          <textarea name="accessories" maxLength={1500} />
+        </Field>
+        <Field label="Work instructions">
+          <textarea name="instructions" maxLength={1500} required />
+        </Field>
+      </fieldset>
+      <fieldset className="care-step">
+        <legend>Collection</legend>
+        <div className="two">
+          <Field label="Expected collector name">
+            <input name="collector" maxLength={120} required />
+          </Field>
+          <Field label="Due date and time (Nairobi, optional)">
+            <input type="datetime-local" name="due" />
+          </Field>
+        </div>
+      </fieldset>
+      <div>
+        <Submit>Create job and issue receipt</Submit>
       </div>
-      <Submit>Create job and issue receipt</Submit>
     </>
   );
 }
@@ -51,7 +63,7 @@ function Unavailable({
   children: ReactNode;
 }) {
   return (
-    <div className="stack">
+    <div className="care-form">
       <Empty title={title}>{children}</Empty>
       <div>
         <Link className="button secondary" href="/services">
@@ -82,7 +94,11 @@ export default async function Intake({
     request = one(params.request),
     term = one(params.q);
   return (
-    <>
+    <div className="care">
+      <Link className="care-back" href="/services">
+        <span aria-hidden="true">‹</span>
+        Service desk
+      </Link>
       <Heading eyebrow="Service desk / Custody" title="Record intake">
         Record the piece as received and give the private receipt to the
         customer.
@@ -92,7 +108,7 @@ export default async function Intake({
       ) : (
         <WalkIn canSearch={has(u, "customers.manage")} term={term} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -131,39 +147,57 @@ async function RequestIntake({ id }: { id: string }) {
       </Unavailable>
     );
   return (
-    <ActionForm
-      action={intake.bind(null, randomUUID())}
-      className="panel form"
-      afterReceipt={afterReceipt}
-    >
-      <IntakeFields>
-        <input name="requestId" type="hidden" value={r.id} />
-        <p className="callout">
-          Request {r.reference} · {r.name} · {r.serviceType.name}
-          <br />
-          {r.description}
-          <br />
-          <span className="muted">
-            Requested {localDate(r.createdAt)} (Nairobi)
-          </span>
-          {specificationRows(r.specification).map(({ key, label, value }) => (
-            <small key={key}>
-              <br />
-              {label}: {value}
-            </small>
-          ))}
-        </p>
-        <Field label="Phone number verified with customer in person">
-          <input
-            type="tel"
-            name="verifiedPhone"
-            autoComplete="off"
-            maxLength={35}
-            required
-          />
-        </Field>
-      </IntakeFields>
-    </ActionForm>
+    <div className="care-split care-split--brief">
+      <section className="care-brief" aria-labelledby="request-brief-title">
+        <p className="care-k">Online request</p>
+        <h2 id="request-brief-title">Request {r.reference}</h2>
+        <dl className="care-dl">
+          <div>
+            <dt>Customer</dt>
+            <dd>{r.name}</dd>
+          </div>
+          <div>
+            <dt>Service</dt>
+            <dd>{r.serviceType.name}</dd>
+          </div>
+          <div>
+            <dt>Request</dt>
+            <dd>{r.description}</dd>
+          </div>
+          <div>
+            <dt>Requested</dt>
+            <dd>{localDate(r.createdAt)} (Nairobi)</dd>
+          </div>
+        </dl>
+        {!!specificationRows(r.specification).length && (
+          <ul className="care-specs">
+            {specificationRows(r.specification).map(({ key, label, value }) => (
+              <li className="care-spec" key={key}>
+                {label}: {value}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <ActionForm
+        action={intake.bind(null, randomUUID())}
+        className="form care-form"
+        afterReceipt={afterReceipt}
+      >
+        <IntakeFields>
+          <input name="requestId" type="hidden" value={r.id} />
+          <Field label="Phone number verified with customer in person">
+            <input
+              type="tel"
+              name="verifiedPhone"
+              autoComplete="off"
+              maxLength={35}
+              required
+            />
+          </Field>
+        </IntakeFields>
+      </ActionForm>
+    </div>
   );
 }
 
@@ -191,27 +225,34 @@ async function WalkIn({
     name: (names.get(c.name) ?? 0) > 1 ? `${c.name} · ${c.phone}` : c.name,
   }));
   return (
-    <div className="stack">
-      <section className="panel stack">
-        <h2>Find an existing contact</h2>
+    <div
+      className="care-split care-split--brief"
+      data-solo={!matches.length || undefined}
+    >
+      <section className="care-section" aria-labelledby="find-contact-title">
+        <h2 id="find-contact-title">Find an existing contact</h2>
         {canSearch ? (
           <form
             method="get"
             action="/services/intake"
             role="search"
             aria-label="Find an existing contact"
-            className="form"
+            className="care-search"
           >
-            <Field label="Search by name or phone">
-              <input
-                type="search"
-                name="q"
-                defaultValue={term}
-                maxLength={80}
-              />
-            </Field>
-            <div>
-              <button type="submit" className="button secondary">
+            <div className="care-search-field">
+              <Field label="Search by name or phone">
+                <input
+                  type="search"
+                  name="q"
+                  defaultValue={term}
+                  maxLength={80}
+                  placeholder="Search by name or phone…"
+                />
+              </Field>
+              <Lens />
+            </div>
+            <div className="care-chips">
+              <button type="submit" className="button secondary care-apply">
                 Find contact
               </button>
             </div>
@@ -229,7 +270,7 @@ async function WalkIn({
           </p>
         )}
         {canSearch && !matches.length && (
-          <div className="stack">
+          <div className="care-form">
             <Empty title="No contact matches">
               {term
                 ? `No contact in this branch matches “${term}”. `
@@ -237,20 +278,18 @@ async function WalkIn({
               Add the person below if they are new.
             </Empty>
             <ActionForm action={addIntakeCustomer}>
-              <div className="two">
-                <Field label="New contact name">
-                  <input name="name" maxLength={120} required />
-                </Field>
-                <Field label="New contact phone number">
-                  <input
-                    name="phone"
-                    type="tel"
-                    maxLength={35}
-                    defaultValue={/\d{3}/.test(term) ? term : ""}
-                    required
-                  />
-                </Field>
-              </div>
+              <Field label="New contact name">
+                <input name="name" maxLength={120} required />
+              </Field>
+              <Field label="New contact phone number">
+                <input
+                  name="phone"
+                  type="tel"
+                  maxLength={35}
+                  defaultValue={/\d{3}/.test(term) ? term : ""}
+                  required
+                />
+              </Field>
               <Submit secondary>Add contact to this branch</Submit>
             </ActionForm>
           </div>
@@ -260,7 +299,7 @@ async function WalkIn({
         (types.items.length ? (
           <ActionForm
             action={intake.bind(null, randomUUID())}
-            className="panel form"
+            className="form care-form"
             afterReceipt={afterReceipt}
           >
             <IntakeFields>
@@ -274,7 +313,7 @@ async function WalkIn({
                 name="serviceTypeId"
                 options={types.items}
               />
-              <details>
+              <details className="care-disclosure">
                 <summary>Custom specification</summary>
                 <div className="two">
                   {[

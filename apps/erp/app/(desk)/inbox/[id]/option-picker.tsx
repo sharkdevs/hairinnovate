@@ -35,9 +35,9 @@ export function OptionPicker({
         </select>
       </Field>
       {selected && (
-        <div className="callout stack">
+        <div className="care-brief">
           <h3>{selected.name}</h3>
-          <p>
+          <p className="care-num">
             {selected.sku} ·{" "}
             <Money amount={selected.price} currency={selected.currency} />
           </p>
@@ -68,9 +68,11 @@ function CopyLink({ link }: { link: string }) {
           onFocus={(event) => event.currentTarget.select()}
         />
       </Field>
-      <button className="button secondary" type="button" onClick={copy}>
-        Copy product link
-      </button>
+      <div>
+        <button className="button secondary" type="button" onClick={copy}>
+          Copy product link
+        </button>
+      </div>
       {notice && <p role="status">{notice}</p>}
     </>
   );

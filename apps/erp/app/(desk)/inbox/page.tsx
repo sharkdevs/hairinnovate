@@ -24,18 +24,24 @@ export default async function Inbox({
     }>
   >(`admin/conversations?${queueQuery(state)}`);
   return (
-    <>
-      <Heading eyebrow="Relationships / Assisted sales" title="Manual inbox">
-        Record contact and attribution internally. Nothing here sends a message
-        to a customer.
-      </Heading>
-      <p className="actions">
-        <Link href="/inbox/notices">Review offline notices</Link>
-        <SimulationLink />
-      </p>
-      <div className="split">
-        <section className="panel stack">
-          <h2>Conversations</h2>
+    <div className="care">
+      <div className="care-top">
+        <Heading eyebrow="Relationships / Assisted sales" title="Manual inbox">
+          Record contact and attribution internally. Nothing here sends a
+          message to a customer.
+        </Heading>
+        <p className="care-toolbar">
+          <Link className="care-link" href="/inbox/notices">
+            Review offline notices
+          </Link>
+          <SimulationLink />
+        </p>
+      </div>
+      <div className="care-split">
+        <section className="care-register" aria-labelledby="threads-title">
+          <div className="care-register-head">
+            <h2 id="threads-title">Conversations</h2>
+          </div>
           <QueueControls
             path="/inbox"
             params={params}
@@ -46,15 +52,32 @@ export default async function Inbox({
             submitLabel="Search conversations"
           />
           {r.items.length ? (
-            r.items.map((c) => (
-              <div key={c.id} className="record">
-                <Link href={`/inbox/${seg(c.id)}`}>{c.customer.name}</Link>
-                <span>
-                  {manualChannels[c.channel] ?? "Unrecognized channel"} ·{" "}
-                  {c.customer.phone}
-                </span>
+            <div className="care-rows care-rows--threads">
+              <div className="care-cols" aria-hidden="true">
+                <span>Contact</span>
+                <span>Enquiry channel</span>
+                <span>Phone</span>
               </div>
-            ))
+              {r.items.map((c) => (
+                <div key={c.id} className="care-row">
+                  <p className="care-lead">
+                    <Link className="care-stretch" href={`/inbox/${seg(c.id)}`}>
+                      {c.customer.name}
+                    </Link>
+                  </p>
+                  <p className="care-cell">
+                    <span className="care-k">Channel </span>
+                    <span className="care-v">
+                      {manualChannels[c.channel] ?? "Unrecognized channel"}
+                    </span>
+                  </p>
+                  <p className="care-cell">
+                    <span className="care-k">Phone </span>
+                    <span className="care-v care-num">{c.customer.phone}</span>
+                  </p>
+                </div>
+              ))}
+            </div>
           ) : (
             <Empty
               title={state.q ? "No matching conversations" : "No conversations"}
@@ -72,32 +95,34 @@ export default async function Inbox({
             noun="conversations"
           />
         </section>
-        <section className="panel stack">
-          <h2>Open a record</h2>
-          <ActionForm action={threadChange.bind(null, "new", "")}>
-            <Field label="Enquiry channel">
-              <select name="channel" defaultValue="" required>
-                <option value="" disabled>
-                  Choose where the customer enquired
-                </option>
-                {Object.entries(manualChannels).map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
+        <aside className="care-side" aria-labelledby="open-record-title">
+          <section className="care-section">
+            <h2 id="open-record-title">Open a record</h2>
+            <ActionForm action={threadChange.bind(null, "new", "")}>
+              <Field label="Enquiry channel">
+                <select name="channel" defaultValue="" required>
+                  <option value="" disabled>
+                    Choose where the customer enquired
                   </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Contact name">
-              <input name="name" required maxLength={120} />
-            </Field>
-            <Field label="Phone number">
-              <input name="phone" type="tel" required maxLength={35} />
-            </Field>
-            <Submit>Open contact record</Submit>
-          </ActionForm>
-        </section>
+                  {Object.entries(manualChannels).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Contact name">
+                <input name="name" required maxLength={120} />
+              </Field>
+              <Field label="Phone number">
+                <input name="phone" type="tel" required maxLength={35} />
+              </Field>
+              <Submit>Open contact record</Submit>
+            </ActionForm>
+          </section>
+        </aside>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -106,6 +131,8 @@ async function SimulationLink() {
     "admin/whatsapp-simulations",
   );
   return enabled ? (
-    <Link href="/inbox/simulate">Simulate WhatsApp enquiry</Link>
+    <Link className="care-link" href="/inbox/simulate">
+      Simulate WhatsApp enquiry
+    </Link>
   ) : null;
 }
