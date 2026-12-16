@@ -12,7 +12,11 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   icons: {
-    icon: "/illustrations/atelier-mark.svg",
+    icon: [
+      { url: "/brand/hair-innovate-icon.svg", type: "image/svg+xml" },
+      { url: "/brand/icon-32.png", sizes: "32x32", type: "image/png" },
+    ],
+    apple: "/brand/apple-touch-icon.png",
   },
   title: {
     default: "Human Hair Centre | Hair Innovate",
@@ -20,6 +24,8 @@ export const metadata: Metadata = {
   },
 };
 export const dynamic = "force-dynamic";
+// The header keeps a short texture list; the home rail and catalogue filter offer every texture.
+const headerTextureLimit = 5;
 
 export default async function Layout({
   children,
@@ -34,7 +40,9 @@ export default async function Layout({
           Skip to content
         </a>
         <ShopHeader
-          textures={sortedTextures(textures?.items ?? []).map((t) => t.name)}
+          textures={sortedTextures(textures?.items ?? [])
+            .slice(0, headerTextureLimit)
+            .map((t) => t.name)}
         />
         <main id="main" className="shop-main">
           {children}

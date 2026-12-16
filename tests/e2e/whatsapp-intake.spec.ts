@@ -113,7 +113,7 @@ test("W-07: a simulated WhatsApp enquiry leads through a copied retail option to
     });
     await expect(choice).toBeChecked();
     await expect(choice).toHaveAttribute("value", variantId);
-    await shopper.getByRole("button", { name: "Add to bag" }).click();
+    await shopper.getByRole("button", { name: "Add to cart" }).click();
     await expect(
       shopper.getByRole("article").filter({ hasText: sku }),
     ).toContainText("KSh 100.00 each");

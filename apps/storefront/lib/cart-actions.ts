@@ -85,7 +85,7 @@ export async function startNewBag(original: string): Promise<Result> {
       if (!(e instanceof ShopError && e.status === 404))
         return {
           error:
-            "We couldn’t check your bag just now, so it was kept. Try again.",
+            "We couldn’t check your cart just now, so it was kept. Try again.",
         };
     }
     if (!open) await forget("bag");
@@ -102,7 +102,7 @@ export async function updateBag(
   if (!c || c.id !== original)
     return {
       error:
-        "This bag is no longer open on this device. Your edit wasn’t applied. Refresh the page to review your current bag.",
+        "This cart is no longer open on this device. Your edit wasn’t applied. Refresh the page to review your current cart.",
     };
   const quantity = qty(form);
   if (quantity < 0)
@@ -248,6 +248,7 @@ async function checkout(
           values,
           error: conflictOutcome(cart),
           submitted: !!cart?.submitted,
+          review: true,
         };
       if (!cart) return { values, error: checkMessages.unchecked };
       if (!cart.submitted)

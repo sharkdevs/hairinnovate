@@ -1,168 +1,272 @@
-import { Empty, Field, Heading } from "@hair/ui";
+import { Heading } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import Link from "next/link";
-import { api, capability, segment, type Cart } from "@/lib/api";
+import { describeOptions } from "@hair/shared";
+import { api, capability, segment, type Cart, type Category } from "@/lib/api";
 import { needsAttention, stockIssues, stockMessage } from "@/lib/bag-review";
-import { bagQuantityLimit } from "@/lib/bag-quantity";
+import { bagQuantityLimit, units } from "@/lib/bag-quantity";
 import { updateBag } from "@/lib/cart-actions";
 import { BagSteps } from "@/components/bag-steps";
+import { Plate } from "@/components/product-plate";
 import { RetailMoney } from "@/components/retail-money";
-import { SelectionLine } from "@/components/selection-line";
 import { SubmittedBag } from "@/components/submitted-bag";
 
-export default async function Bag() {
+export const metadata = { title: "Cart" };
+
+// Real collections only: a link is offered when the live category index has it.
+const collections = [
+  { slug: "wigs", label: "Shop wigs" },
+  { slug: "bundles", label: "Shop bundles" },
+];
+
+async function EmptyCart() {
+  const categories = await api<{ items: Category[] }>("store/categories")
+    .then((c) => new Set(c.items.map((i) => i.slug)))
+    .catch(() => new Set<string>());
+  return (
+    <section className="cart-empty" aria-labelledby="cart-empty-title">
+      <h2 id="cart-empty-title">Your cart is empty</h2>
+      <p>
+        Choose a piece and its exact option, then add it to your cart. Prices
+        and stock are shown on every product.
+      </p>
+      <div className="actions">
+        <Link className="button" href="/shop">
+          Explore the catalogue
+        </Link>
+        {collections
+          .filter((c) => categories.has(c.slug))
+          .map((c) => (
+            <Link
+              key={c.slug}
+              className="button secondary"
+              href={`/shop?category=${c.slug}`}
+            >
+              {c.label}
+            </Link>
+          ))}
+      </div>
+      <p className="muted">
+        Not sure what to choose? Read the{" "}
+        <Link href="/guide">shopping guide</Link> or{" "}
+        <Link href="/services">ask about a service</Link>.
+      </p>
+    </section>
+  );
+}
+
+export default async function CartPage() {
   const c = await capability("bag");
-  const bag =
+  const cart =
     c &&
     (await api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
       "X-Cart-Token": c.token,
     }));
-  const short = new Map(
-    bag ? stockIssues(bag).map((s) => [s.variantId, s]) : [],
-  );
-  const attention = !!bag && needsAttention(bag);
-  if (bag && bag.submitted)
+  if (cart && cart.submitted)
     return (
       <>
         <BagSteps />
-        <Heading title="Shopping bag">
-          This bag was already sent to checkout.
+        <Heading title="Your cart">
+          This cart was already sent to checkout.
         </Heading>
-        <SubmittedBag bag={bag} />
+        <SubmittedBag bag={cart} />
       </>
     );
+  if (!cart || (!cart.items.length && !cart.unavailableItems?.length))
+    return (
+      <>
+        <BagSteps />
+        <Heading title="Your cart" />
+        <EmptyCart />
+      </>
+    );
+  const short = new Map(stockIssues(cart).map((s) => [s.variantId, s]));
+  const attention = needsAttention(cart);
+  const pieces = cart.items.reduce((n, i) => n + i.quantity, 0);
   return (
     <>
       <BagSteps />
-      <Heading title="Shopping bag">
-        Review your options and quantities before checkout.
+      <Heading title="Your cart">
+        Check each option and quantity. Stock and prices are confirmed again
+        when you place the order.
       </Heading>
-      {!bag || (!bag.items.length && !bag.unavailableItems?.length) ? (
-        <Empty title="Your bag is empty">
-          <Link href="/shop">Explore the catalogue</Link> to find your first
-          item.
-        </Empty>
-      ) : (
-        <div className="split order-layout">
-          <div className="collection">
-            {attention && (
-              <p className="notice error" id="bag-attention">
-                Some items need a decision before checkout. Your bag is saved;
-                nothing changes until you choose.
-              </p>
-            )}
-            {bag.items.map((i) => {
+      <div className="cart-layout">
+        <div className="cart-items">
+          {attention && (
+            <p className="notice error" id="bag-attention">
+              Some items need a decision before checkout. Your cart is saved;
+              nothing changes until you choose.
+            </p>
+          )}
+          <ul className="cart-lines">
+            {cart.items.map((i) => {
               const issue = short.get(i.variantId),
-                note = `bag-line-${i.variantId}`;
+                note = `bag-line-${i.variantId}`,
+                quantityId = `quantity-${i.variantId}`,
+                options =
+                  i.selection && describeOptions(i.selection.attributes);
               return (
-                <article
-                  className={
-                    issue ? "panel stack needs-attention" : "panel stack"
-                  }
-                  key={i.variantId}
-                >
-                  <SelectionLine line={i} heading="h2">
-                    <RetailMoney amount={i.unitPrice} currency={bag.currency} />{" "}
-                    each · Line total:{" "}
-                    <RetailMoney amount={i.lineTotal} currency={bag.currency} />
-                  </SelectionLine>
-                  {issue && (
-                    <p id={note} className="field-error">
-                      {stockMessage(issue)}
-                    </p>
-                  )}
-                  <ActionForm
-                    key={i.quantity}
-                    action={updateBag.bind(null, bag.id, i.variantId)}
-                    className="row"
+                <li key={i.variantId}>
+                  <article
+                    className={
+                      issue ? "cart-line needs-attention" : "cart-line"
+                    }
                   >
-                    <Field label={`Quantity for ${i.sku}`}>
-                      <input
-                        name="quantity"
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={bagQuantityLimit}
-                        defaultValue={i.quantity}
-                        required
-                        aria-invalid={issue ? true : undefined}
-                        aria-describedby={issue ? note : undefined}
+                    {i.selection && (
+                      <Plate
+                        name={i.selection.name}
+                        texture={i.selection.attributes.Texture}
+                        media={i.selection.thumbnail ?? undefined}
                       />
-                    </Field>
-                    <Submit secondary>Update quantity</Submit>
-                  </ActionForm>
-                  {issue && (
-                    <ActionForm
-                      action={updateBag.bind(null, bag.id, i.variantId)}
-                      className="row"
-                    >
-                      <input
-                        type="hidden"
-                        name="quantity"
-                        value={Math.max(0, issue.available)}
-                      />
-                      <Submit>
-                        {issue.available > 0 ? (
-                          <>
-                            Change to {issue.available}
-                            <span className="sr-only"> for {i.sku}</span>
-                          </>
-                        ) : (
-                          <>
-                            Remove<span className="sr-only"> {i.sku}</span>
-                          </>
+                    )}
+                    <div className="cart-line-body">
+                      <h2>
+                        {i.selection?.name ?? "Item details not recorded"}
+                      </h2>
+                      {options && (
+                        <p className="cart-line-options">{options}</p>
+                      )}
+                      <p className="cart-line-meta">
+                        <span>SKU: {i.sku}</span> ·{" "}
+                        <RetailMoney
+                          amount={i.unitPrice}
+                          currency={cart.currency}
+                        />{" "}
+                        each
+                      </p>
+                      {issue && (
+                        <p id={note} className="field-error">
+                          {stockMessage(issue)}
+                        </p>
+                      )}
+                      <div className="cart-line-controls">
+                        <ActionForm
+                          key={i.quantity}
+                          action={updateBag.bind(null, cart.id, i.variantId)}
+                          className="quantity-form"
+                        >
+                          <div className="field">
+                            <label htmlFor={quantityId}>
+                              Quantity
+                              <span className="sr-only"> for {i.sku}</span>
+                            </label>
+                            <input
+                              id={quantityId}
+                              name="quantity"
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={bagQuantityLimit}
+                              defaultValue={i.quantity}
+                              required
+                              aria-invalid={issue ? true : undefined}
+                              aria-describedby={issue ? note : undefined}
+                            />
+                          </div>
+                          <Submit secondary>Update quantity</Submit>
+                        </ActionForm>
+                        {issue && issue.available > 0 && (
+                          <ActionForm
+                            action={updateBag.bind(null, cart.id, i.variantId)}
+                            className="quantity-fix"
+                          >
+                            <input
+                              type="hidden"
+                              name="quantity"
+                              value={issue.available}
+                            />
+                            <Submit>
+                              Change to {issue.available}
+                              <span className="sr-only"> for {i.sku}</span>
+                            </Submit>
+                          </ActionForm>
                         )}
-                      </Submit>
-                    </ActionForm>
-                  )}
-                  <p className="muted">Set quantity to 0 to remove.</p>
-                </article>
+                        <ActionForm
+                          action={updateBag.bind(null, cart.id, i.variantId)}
+                          className="remove-form"
+                        >
+                          <input type="hidden" name="quantity" value="0" />
+                          <Submit secondary>
+                            Remove<span className="sr-only"> {i.sku}</span>
+                          </Submit>
+                        </ActionForm>
+                      </div>
+                    </div>
+                    <p className="cart-line-total">
+                      Line total:{" "}
+                      <RetailMoney
+                        amount={i.lineTotal}
+                        currency={cart.currency}
+                      />
+                    </p>
+                  </article>
+                </li>
               );
             })}
-            {bag.unavailableItems?.map((i) => (
-              <article
-                key={i.variantId}
-                className="panel stack needs-attention"
-              >
-                <h2>Unavailable item</h2>
-                <p>{i.quantity} in bag · Remove before checking out.</p>
-                <ActionForm action={updateBag.bind(null, bag.id, i.variantId)}>
-                  <input type="hidden" name="quantity" value="0" />
-                  <Submit secondary>Remove unavailable item</Submit>
-                </ActionForm>
-              </article>
+            {cart.unavailableItems?.map((i) => (
+              <li key={i.variantId}>
+                <article className="cart-line needs-attention">
+                  <div className="cart-line-body">
+                    <h2>Unavailable item</h2>
+                    <p>
+                      {i.quantity} in cart · This option is no longer sold.
+                      Remove it before checking out.
+                    </p>
+                    <ActionForm
+                      action={updateBag.bind(null, cart.id, i.variantId)}
+                      className="remove-form"
+                    >
+                      <input type="hidden" name="quantity" value="0" />
+                      <Submit secondary>Remove unavailable item</Submit>
+                    </ActionForm>
+                  </div>
+                </article>
+              </li>
             ))}
-          </div>
-          <aside className="panel stack order-summary">
-            <p className="eyebrow">Your bag</p>
-            <h2>Summary</h2>
-            <dl className="summary">
-              <div>
-                <dt>Retail subtotal</dt>
-                <dd>
-                  <RetailMoney amount={bag.subtotal} currency={bag.currency} />
-                </dd>
-              </div>
-            </dl>
-            {attention ? (
-              <p>
-                <a href="#bag-attention">Resolve the highlighted items</a> to
-                continue to checkout.
-              </p>
-            ) : (
-              <>
-                <Link className="button" href="/checkout">
-                  Continue to checkout
-                </Link>
-                <Link href="/checkout/trade">
-                  Review approved trade pricing
-                </Link>
-              </>
-            )}
-            <Link href="/shop">Continue browsing</Link>
-          </aside>
+          </ul>
         </div>
-      )}
+        <aside
+          className="order-summary cart-summary"
+          aria-labelledby="cart-summary-title"
+        >
+          <h2 id="cart-summary-title">Order summary</h2>
+          <p className="summary-count">
+            {units(pieces)} {pieces === 1 ? "piece" : "pieces"} ·{" "}
+            {cart.items.length} {cart.items.length === 1 ? "option" : "options"}
+          </p>
+          <dl className="summary">
+            <div className="summary-total">
+              <dt>Subtotal</dt>
+              <dd>
+                <RetailMoney amount={cart.subtotal} currency={cart.currency} />
+              </dd>
+            </div>
+          </dl>
+          <p className="summary-note">
+            Pickup or delivery is chosen at checkout, which shows any fee and
+            the full total before you place the test order.
+          </p>
+          {attention ? (
+            <p>
+              <a href="#bag-attention">Resolve the highlighted items</a> to
+              continue to checkout.
+            </p>
+          ) : (
+            <Link className="button" href="/checkout">
+              Continue to checkout
+            </Link>
+          )}
+          <Link className="summary-link" href="/shop">
+            Continue shopping
+          </Link>
+          {!attention && (
+            <p className="summary-trade">
+              Approved trade buyer?{" "}
+              <Link href="/checkout/trade">Review approved trade pricing</Link>
+            </p>
+          )}
+        </aside>
+      </div>
     </>
   );
 }

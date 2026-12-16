@@ -126,7 +126,7 @@ export function ProductOptions({
                     <p>
                       {selected.available > 0
                         ? "For pickup, confirm this option at your showroom. For delivery, confirm the fee and timing for your area."
-                        : "This option cannot be added to your bag for pickup or delivery."}{" "}
+                        : "This option cannot be added to your cart for pickup or delivery."}{" "}
                       <Link href="/guide#fulfilment">
                         Pickup &amp; delivery guidance
                       </Link>
@@ -144,7 +144,7 @@ export function ProductOptions({
                   />
                 </Field>
                 <Submit disabled={!selected || selected.available < 1}>
-                  Add to bag
+                  Add to cart
                 </Submit>
               </ActionForm>
             )}

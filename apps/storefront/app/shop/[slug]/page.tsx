@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { api, segment, ShopError, type Product } from "@/lib/api";
 import { demoProduct } from "@/components/catalogue";
 import { ProductOptions } from "@/components/product-options";
+import { byLength } from "@/lib/hair-length";
 import { initialChoice, type SelectionQuery } from "@/lib/variant-sharing";
 
 export default async function ProductDetail({
@@ -19,7 +20,10 @@ export default async function ProductDetail({
       throw e;
     },
   );
-  const variants = product.variants.map((v) => withRevision(product.name, v));
+  // Shoppers compare lengths shortest first; the API's own order is unchanged.
+  const variants = byLength(product.variants).map((v) =>
+    withRevision(product.name, v),
+  );
   const initial = initialChoice(variants, await searchParams);
   return (
     <ProductOptions

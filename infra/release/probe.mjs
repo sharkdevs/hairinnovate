@@ -24,7 +24,15 @@ try {
     );
     if (role === "smoke") {
       assert.ok(empty);
-      await get(`${shop}/illustrations/atelier-mark.svg`);
+      for (const asset of [
+        "/brand/hair-innovate-mark.svg",
+        "/brand/hair-innovate-icon.svg",
+        "/photos/campaign/trio-wide.webp",
+        "/photos/catalogue/assortment.webp",
+      ]) {
+        const response = await get(`${shop}${asset}`);
+        assert.ok((await response.arrayBuffer()).byteLength > 0);
+      }
       const catalogue = await (await get(`${api}/store/products`)).json();
       assert.ok(catalogue.total === 0 && catalogue.items.length === 0);
       await get(`${api}/admin/dashboard`, 401);

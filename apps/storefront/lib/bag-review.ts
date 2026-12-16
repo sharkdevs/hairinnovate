@@ -41,8 +41,8 @@ export function needsAttention(bag: BagLines) {
 
 export function stockMessage({ sku, quantity, available }: StockIssue) {
   return available < 1
-    ? `${sku} is out of stock for pickup or delivery right now. Remove it to continue; the rest of your bag is kept.`
-    : `Only ${available} of ${sku} can be ordered right now; your bag has ${quantity}. Choose ${available} or fewer, or remove it.`;
+    ? `${sku} is out of stock for pickup or delivery right now. Remove it to continue; the rest of your cart is kept.`
+    : `Only ${available} of ${sku} can be ordered right now; your cart has ${quantity}. Choose ${available} or fewer, or remove it.`;
 }
 
 export type CheckoutField = "name" | "phone" | "method" | "address" | "confirm";
@@ -56,8 +56,10 @@ export type CheckoutState = {
   error?: string;
   errors?: Partial<Record<CheckoutField, string>>;
   values?: CheckoutValues;
-  /** This bag already has an order: only checking it remains, never placing one. */
+  /** This cart already has an order: only checking it remains, never placing one. */
   submitted?: boolean;
+  /** The server rejected this attempt because the cart changed: reviewing it is the next step. */
+  review?: boolean;
   /** Failed order checks from this form. */
   misses?: number;
   /** Checking can't help here; only tracking and assistance are offered. */
@@ -109,7 +111,7 @@ export function readCheckout(
     errors.address = "Shorten the delivery address to 360 characters or fewer.";
   if (!read("confirm"))
     errors.confirm = check
-      ? "Confirm these are exactly the details you used for this bag’s order."
+      ? "Confirm these are exactly the details you used for this cart’s order."
       : "Confirm the items, total and details for this test order.";
   return {
     values,

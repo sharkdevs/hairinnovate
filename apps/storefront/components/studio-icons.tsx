@@ -3,7 +3,7 @@ type IconName =
   | "forward"
   | "back"
   | "search"
-  | "bag"
+  | "cart"
   | "pin"
   | "cut"
   | "store"
@@ -23,10 +23,11 @@ const art: Record<IconName, React.ReactNode> = {
       <path d="m15.5 15.5 5 5" />
     </>
   ),
-  bag: (
+  cart: (
     <>
-      <path d="M5 8h14l-1.1 12.2H6.1Z" />
-      <path d="M9 10V6.8a3 3 0 0 1 6 0V10" />
+      <path d="M2.5 4h2.6l2.3 10.6a1.6 1.6 0 0 0 1.6 1.3h8.4a1.6 1.6 0 0 0 1.6-1.2L20.8 8H6.2" />
+      <circle cx="9.5" cy="19.6" r="1.4" />
+      <circle cx="17" cy="19.6" r="1.4" />
     </>
   ),
   pin: (

@@ -8,7 +8,7 @@ const slides = [
   {
     key: "trio",
     title: "Straight, curls or waves: find your texture.",
-    text: "Compare each option’s length, price and availability before it goes in your bag.",
+    text: "Compare each option’s length, price and availability before you add it to your cart.",
     cta: "Explore the catalogue",
     href: "/shop",
     alt: "Illustrative photo: three models wearing a sleek straight bob, a curl halo and long loose waves",
@@ -17,8 +17,9 @@ const slides = [
     key: "wave",
     title: "Long waves, chosen by length.",
     text: "Pick the exact texture and length first, then check the price and availability of that option.",
-    cta: "Shop Wave",
-    href: "/shop?texture=Wave",
+    // The call to action comes from the catalogue's own wave texture (see Campaign).
+    cta: "",
+    href: "",
     alt: "Illustrative photo: a model with long, loose wave hair",
   },
   {
@@ -31,10 +32,20 @@ const slides = [
   },
 ] as const;
 
-export function Campaign() {
+export function Campaign({ wave }: { wave: string | null }) {
   const [index, setIndex] = useState(0);
   const count = slides.length;
   const show = (next: number) => setIndex((next + count) % count);
+  // The wave slide opens the catalogue's own wave texture; without one it opens the whole catalogue.
+  const action = (slide: (typeof slides)[number]) =>
+    slide.key !== "wave"
+      ? slide
+      : wave
+        ? {
+            href: `/shop?${new URLSearchParams({ texture: wave })}`,
+            cta: `Shop ${wave}`,
+          }
+        : { href: "/shop", cta: "Browse the catalogue" };
   return (
     <section
       className="campaign"
@@ -83,8 +94,8 @@ export function Campaign() {
               <div className="campaign-copy">
                 <h2>{slide.title}</h2>
                 <p>{slide.text}</p>
-                <Link className="button campaign-cta" href={slide.href}>
-                  {slide.cta}
+                <Link className="button campaign-cta" href={action(slide).href}>
+                  {action(slide).cta}
                   <Icon name="forward" />
                 </Link>
               </div>

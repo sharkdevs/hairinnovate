@@ -40,10 +40,10 @@ test("stock issues report every over-quantity line without proposing a substitut
     ],
   );
   assert.equal(bag.items[0]!.quantity, 3);
-  assert.match(stockMessage(issues[0]!), /Only 2 of SYN-a .* bag has 3/);
+  assert.match(stockMessage(issues[0]!), /Only 2 of SYN-a .* cart has 3/);
   assert.match(
     stockMessage(issues[1]!),
-    /SYN-c is out of stock.*rest of your bag is kept/,
+    /SYN-c is out of stock.*rest of your cart is kept/,
   );
   assert.equal(
     needsAttention({ items: [line("b", 1)], stock: bag.stock }),

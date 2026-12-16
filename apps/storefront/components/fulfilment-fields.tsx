@@ -1,30 +1,32 @@
 "use client";
-import { useState } from "react";
 import Link from "next/link";
-import { RetailMoney } from "./retail-money";
 import type { CheckoutReview } from "@hair/contracts";
 
+export type Method = "PICKUP" | "DELIVERY";
+
+/** The pickup or delivery choice. The form owns the method so its running summary shows the matching fee and total. */
 export function FulfilmentFields({
   review,
-  currency,
-  subtotal,
-  initial,
+  method,
+  onMethod,
+  address,
   errors = {},
   estimates = true,
+  labelledBy,
+  price,
 }: {
   review: CheckoutReview;
-  currency: string;
-  subtotal: string;
-  initial?: { method: "PICKUP" | "DELIVERY"; address: string };
+  method: Method;
+  onMethod: (method: Method) => void;
+  address?: string;
   errors?: { method?: string; address?: string };
   /** Off when checking an existing order: today's fees and totals aren't what that order recorded. */
   estimates?: boolean;
+  /** The visible step heading that names this choice; without one the group has its own legend. */
+  labelledBy?: string;
+  price: (amount: string) => React.ReactNode;
 }) {
-  const [delivery, set] = useState(
-    initial?.method === "DELIVERY" && !!review.DELIVERY,
-  );
-  const selected =
-    delivery && review.DELIVERY ? review.DELIVERY : review.PICKUP;
+  const delivery = method === "DELIVERY" && !!review.DELIVERY;
   return (
     <>
       {/* Both keys come from the reviewed page; the server uses the one for the submitted method. */}
@@ -38,69 +40,61 @@ export function FulfilmentFields({
       )}
       <fieldset
         className="fulfilment-choice"
+        aria-labelledby={labelledBy}
         aria-describedby={errors.method ? "checkout-method-error" : undefined}
       >
-        <legend>Pickup or delivery</legend>
+        {!labelledBy && <legend>Pickup or delivery</legend>}
         {errors.method && (
           <p id="checkout-method-error" className="field-error">
             {errors.method}
           </p>
         )}
-        <label className="option">
-          <input
-            type="radio"
-            name="method"
-            value="PICKUP"
-            id="checkout-method"
-            defaultChecked={!delivery}
-            onChange={() => set(false)}
-          />
-          <span>
-            <strong>Pickup</strong>
-            <small>
-              Collect at the pilot showroom
-              {estimates && (
-                <>
-                  {" · "}
-                  <RetailMoney amount={review.PICKUP.fee} currency={currency} />
-                </>
-              )}
-            </small>
-          </span>
-        </label>
-        {review.DELIVERY ? (
-          <label className="option">
+        <div className="method-options">
+          <label className="method-card">
             <input
               type="radio"
               name="method"
-              value="DELIVERY"
-              defaultChecked={delivery}
-              onChange={() => set(true)}
+              value="PICKUP"
+              id="checkout-method"
+              checked={!delivery}
+              onChange={() => onMethod("PICKUP")}
             />
-            <span>
-              <strong>Delivery</strong>
-              <small>
-                Test delivery
-                {estimates && (
-                  <>
-                    {" fee · "}
-                    <RetailMoney
-                      amount={review.DELIVERY.fee}
-                      currency={currency}
-                    />
-                  </>
-                )}
-              </small>
+            <span className="method-text">
+              <strong>Pickup</strong>
+              <small>Collect from the pilot showroom</small>
             </span>
+            {estimates && (
+              <span className="method-fee">{price(review.PICKUP.fee)}</span>
+            )}
           </label>
-        ) : estimates ? (
-          <p className="muted">Delivery isn’t offered for this test order.</p>
-        ) : (
-          <p className="muted">
-            Used delivery? It can’t be checked here. Use Track your order or
-            contact the team.
-          </p>
-        )}
+          {review.DELIVERY && (
+            <label className="method-card">
+              <input
+                type="radio"
+                name="method"
+                value="DELIVERY"
+                checked={delivery}
+                onChange={() => onMethod("DELIVERY")}
+              />
+              <span className="method-text">
+                <strong>Delivery</strong>
+                <small>Test delivery to an address you enter</small>
+              </span>
+              {estimates && (
+                <span className="method-fee">{price(review.DELIVERY.fee)}</span>
+              )}
+            </label>
+          )}
+        </div>
+        {!review.DELIVERY &&
+          (estimates ? (
+            <p className="muted">Delivery isn’t offered for this test order.</p>
+          ) : (
+            <p className="muted">
+              Used delivery? It can’t be checked here. Use Track your order or
+              contact the team.
+            </p>
+          ))}
       </fieldset>
       {delivery && (
         <div className="field">
@@ -120,8 +114,9 @@ export function FulfilmentFields({
             name="address"
             autoComplete="street-address"
             maxLength={360}
+            rows={3}
             required
-            defaultValue={initial?.address}
+            defaultValue={address}
             aria-invalid={errors.address ? true : undefined}
             aria-describedby={
               errors.address
@@ -131,30 +126,7 @@ export function FulfilmentFields({
           />
         </div>
       )}
-      {estimates && (
-        <dl className="summary">
-          <div>
-            <dt>Items subtotal</dt>
-            <dd>
-              <RetailMoney amount={subtotal} currency={currency} />
-            </dd>
-          </div>
-          <div>
-            <dt>{delivery ? "Delivery fee" : "Pickup fee"}</dt>
-            <dd>
-              <RetailMoney amount={selected.fee} currency={currency} />
-            </dd>
-          </div>
-          <div>
-            <dt>Order total (before final availability check)</dt>
-            <dd>
-              <RetailMoney amount={selected.total} currency={currency} />
-            </dd>
-          </div>
-        </dl>
-      )}
       <p className="muted">
-        Use fictional details only.{" "}
         <Link href="/guide#fulfilment">Pickup &amp; delivery guidance</Link>
         {" · "}
         <Link href="/guide#pilot">Pilot data, returns &amp; terms</Link>

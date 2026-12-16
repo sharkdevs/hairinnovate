@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Money } from "@hair/ui";
 import { Submit } from "@hair/ui/forms";
 import {
   customKinds,
@@ -16,12 +17,14 @@ import {
   type ServiceRequestState,
   type ServiceValues,
 } from "@/lib/service-request";
+import type { ServiceOffer } from "@/lib/service-needs";
+import { useServiceChoice } from "./service-choice";
 
 type Action = (
   state: ServiceRequestState,
   form: FormData,
 ) => Promise<ServiceRequestState>;
-type Offer = { id: string; name: string; kind: string };
+type Offer = ServiceOffer;
 
 const fieldId = (k: ServiceField) =>
   `service-${k === "preferences" ? "style" : k}`;
@@ -94,10 +97,19 @@ function RequestForm({
     values = state.values ?? initial ?? {};
   const custom = (id?: string) =>
     customKinds.includes(types.find((t) => t.id === id)?.kind ?? "");
+  // With a shared choice the need links, guidance and this field stay in step; alone it is local.
+  const shared = useServiceChoice();
+  const [own, setOwn] = useState(values.type ?? "");
+  const chosen = shared ? shared.chosen : own;
+  const offer = types.find((t) => t.id === chosen);
   const [specOpen, setSpecOpen] = useState(
     () =>
       custom(values.type) || preferenceFields.some(([k]) => values[k]?.trim()),
   );
+  const customChosen = custom(chosen);
+  useEffect(() => {
+    if (customChosen) setSpecOpen(true);
+  }, [customChosen]);
   const summary = useRef<HTMLDivElement>(null),
     done = useRef<HTMLDivElement>(null),
     first = useRef<HTMLSelectElement>(null);
@@ -204,11 +216,11 @@ function RequestForm({
             ref={first}
             name="type"
             required
-            defaultValue={values.type ?? ""}
-            onChange={(e) => {
-              if (custom(e.target.value)) setSpecOpen(true);
-            }}
-            {...describe("type", errors)}
+            value={chosen}
+            onChange={(e) =>
+              shared ? shared.choose(e.target.value) : setOwn(e.target.value)
+            }
+            {...describe("type", errors, true)}
           >
             <option value="" disabled>
               Choose a service
@@ -219,6 +231,23 @@ function RequestForm({
               </option>
             ))}
           </select>
+          {/* Polite updates without a status role: the request receipt stays the page's only status. */}
+          <p id="service-type-hint" className="field-hint" aria-live="polite">
+            {!offer ? (
+              "Each service is assessed before any work is agreed."
+            ) : offer.indicativePrice != null && offer.currency ? (
+              <>
+                Indicative price:{" "}
+                <Money
+                  amount={offer.indicativePrice}
+                  currency={offer.currency}
+                />
+                . Any quote after assessment is yours to approve or decline.
+              </>
+            ) : (
+              "No indicative price for this service; you receive a quote after assessment."
+            )}
+          </p>
         </Labelled>
         <Labelled k="branch" label="Branch" errors={errors}>
           <select
@@ -333,17 +362,20 @@ export function ServiceRequestForm({
   initialKey,
   types,
   branches,
+  initial,
 }: {
   action: Action;
   initialKey: string;
   types: Offer[];
   branches: { id: string; name: string }[];
+  /** A preselection from the need the shopper chose; never a submitted value. */
+  initial?: ServiceValues;
 }) {
   const [current, setCurrent] = useState<{
     key: string;
     initial?: ServiceValues;
     started?: boolean;
-  }>({ key: initialKey });
+  }>({ key: initialKey, initial });
   const [references, setReferences] = useState<string[]>([]);
   return (
     <>

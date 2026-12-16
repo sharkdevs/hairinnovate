@@ -6,9 +6,9 @@ export function BagSteps({ checkout = false }: { checkout?: boolean }) {
       <Link href="/shop">Catalogue</Link>
       <span aria-hidden="true">/</span>
       {checkout ? (
-        <Link href="/cart">Shopping bag</Link>
+        <Link href="/cart">Cart</Link>
       ) : (
-        <strong aria-current="step">Shopping bag</strong>
+        <strong aria-current="step">Cart</strong>
       )}
       <span aria-hidden="true">/</span>
       {checkout ? (

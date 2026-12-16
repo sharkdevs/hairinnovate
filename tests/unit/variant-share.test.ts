@@ -9,6 +9,7 @@ import {
   initialChoice,
   shareText,
 } from "../../apps/storefront/lib/variant-sharing";
+import { byLength } from "../../apps/storefront/lib/hair-length";
 
 const first = {
   id: "first",
@@ -182,6 +183,43 @@ test("shared variant wins over texture suggestions; missing, changed and sold-ou
   });
   assert.equal(sold.id, "second");
   assert.match(sold.notice, /unavailable/i);
+});
+test("a plain product view starts on the advertised price, and lengths read shortest first", () => {
+  const at = (id: string, length: string, price: string, available = 3) => ({
+    ...first,
+    id,
+    sku: `SYN-${id}`,
+    revision: id,
+    price,
+    available,
+    attributes: { Texture: "Straight", Length: length },
+  });
+  // The API's stable SKU order is arbitrary: 20, 22, 16, 14 inches.
+  const api = [
+    at("l20", "20 in", "9500.00"),
+    at("l22", "22 in", "10500.00"),
+    at("l16", "16 in", "7500.00"),
+    at("l14", "14 in", "6500.00", 0),
+  ];
+  assert.deepEqual(
+    byLength(api).map((o) => o.id),
+    ["l14", "l16", "l20", "l22"],
+  );
+  assert.deepEqual(
+    api.map((o) => o.id),
+    ["l20", "l22", "l16", "l14"],
+  );
+  assert.equal(initialChoice(api, {}).id, "l16");
+  assert.equal(initialChoice(api, { texture: "straight" }).id, "l16");
+  assert.equal(initialChoice(api, { variant: "l22", v: "l22" }).id, "l22");
+  const soldOut = initialChoice(api, { variant: "l14", v: "l14" });
+  assert.equal(soldOut.id, "l14");
+  assert.match(soldOut.notice, /unavailable/i);
+  const unmeasured = [
+    { ...first, attributes: { Length: "Long" } },
+    { ...second, attributes: { Length: "12 in" } },
+  ];
+  assert.deepEqual(byLength(unmeasured), unmeasured);
 });
 test("the public enquiry contains only the named option and clean selection URL", () => {
   const { link, enquiry } = shareText(

@@ -33,11 +33,18 @@ export function initialChoice(options: ShareOption[], query: SelectionQuery) {
   }
   const texture =
     typeof query.texture === "string" ? query.texture.toLowerCase() : "";
-  const match = options.find(
-    (v) =>
-      v.available > 0 &&
-      (!texture || texture === v.attributes.Texture?.toLowerCase()),
-  );
+  // Without an explicit choice, start on the price the card advertised: the lowest-priced
+  // available option for the active texture, the first in display order on a tie.
+  const match = options
+    .filter(
+      (v) =>
+        v.available > 0 &&
+        (!texture || texture === v.attributes.Texture?.toLowerCase()),
+    )
+    .reduce<ShareOption | undefined>(
+      (best, v) => (!best || Number(v.price) < Number(best.price) ? v : best),
+      undefined,
+    );
   return {
     id: match?.id,
     notice:

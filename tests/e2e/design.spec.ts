@@ -60,7 +60,11 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
   const shelf = page.getByRole("region", { name: "Shop the edit" });
   async function checkShelf(texture?: string) {
     const listing = await request.get(`${api}/store/products`, {
-      params: { page: 1, pageSize: 4, ...(texture ? { texture } : {}) },
+      params: {
+        page: 1,
+        pageSize: texture ? 4 : 100,
+        ...(texture ? { texture } : {}),
+      },
     });
     expect(listing.ok()).toBe(true);
     const { items }: { items: RetailProduct[] } = await listing.json();
@@ -71,11 +75,33 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
     await expect(shelf.getByRole("heading", { level: 2 })).toHaveText(
       texture ? `${texture} selection` : "Shop the edit",
     );
-    await expect(cards).toHaveCount(items.length);
-    for (const [i, item] of items.entries()) {
-      await expect(cards.nth(i)).toHaveAttribute("href", href(item));
-      await expect(cards.nth(i).getByRole("heading")).toHaveText(item.name);
+    if (texture) {
+      // A texture keeps the catalogue's own order.
+      await expect(cards).toHaveCount(items.length);
+      for (const [i, item] of items.entries()) {
+        await expect(cards.nth(i)).toHaveAttribute("href", href(item));
+        await expect(cards.nth(i).getByRole("heading")).toHaveText(item.name);
+      }
+      return;
     }
+    // Unfiltered, the shelf leads with distinct in-stock products from as many ranges as possible.
+    const inStock = items.filter((i) =>
+      i.variants.some((v) => v.available > 0),
+    );
+    await expect(cards).toHaveCount(Math.min(4, items.length));
+    const shown = await cards.evaluateAll((links) =>
+      links.map((a) => a.getAttribute("href")),
+    );
+    expect(new Set(shown).size).toBe(shown.length);
+    const picked = shown.map((h) => items.find((i) => href(i) === h));
+    expect(picked.every(Boolean)).toBe(true);
+    const leads = picked.slice(0, Math.min(4, inStock.length));
+    expect(leads.every((p) => p!.variants.some((v) => v.available > 0))).toBe(
+      true,
+    );
+    expect(new Set(leads.map((p) => p!.category.slug)).size).toBe(
+      Math.min(leads.length, new Set(inStock.map((i) => i.category.slug)).size),
+    );
   }
   await checkShelf();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -111,10 +137,8 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
     page.getByRole("radio", { name: /Texture: Curly/ }),
   ).toBeChecked();
   await checkMedia(page);
-  await page.getByRole("button", { name: "Add to bag" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Shopping bag" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Add to cart" }).click();
+  await expect(page.getByRole("heading", { name: "Your cart" })).toBeVisible();
   await expect(page.getByLabel(`Quantity for ${option!.sku}`)).toHaveValue("1");
   await checkSelectedLine();
   await page.getByRole("link", { name: "Continue to checkout" }).click();
@@ -365,7 +389,7 @@ test("exact SKU search and sharing preserve the option through the bag and never
     await card.click();
     await expect(page).toHaveURL(href);
     await checkCurly(page);
-    await page.getByRole("button", { name: "Add to bag" }).click();
+    await page.getByRole("button", { name: "Add to cart" }).click();
     const line = page.getByRole("article").filter({ hasText: variant.sku });
     await expect(line).toContainText("Length: 18 in");
     await expect(line).toContainText("KSh 48.50 each");
@@ -383,7 +407,7 @@ test("exact SKU search and sharing preserve the option through the bag and never
       recipient.locator('input[name="variantId"]:checked'),
     ).toHaveCount(0);
     await expect(
-      recipient.getByRole("button", { name: "Add to bag" }),
+      recipient.getByRole("button", { name: "Add to cart" }),
     ).toBeDisabled();
     await db.productVariant.update({
       where: { id: variant.id },

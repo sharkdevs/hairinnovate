@@ -6,13 +6,13 @@ import { startCheckout } from "@/lib/cart-actions";
 import { BagSteps } from "@/components/bag-steps";
 import { CheckoutForm } from "@/components/checkout-form";
 import { RetailMoney } from "@/components/retail-money";
-import { SelectionLine } from "@/components/selection-line";
+import { SummaryLine } from "@/components/selection-line";
 import { OrderCheck, Recovery } from "@/components/submitted-bag";
 
 export default async function Checkout() {
   const c = await capability("bag");
   if (!c) redirect("/cart");
-  const bag = await api<ReviewedCart>(
+  const cart = await api<ReviewedCart>(
     `carts/${segment(c.id)}`,
     "GET",
     undefined,
@@ -21,54 +21,38 @@ export default async function Checkout() {
     },
   );
   // An order already exists: only an exact retry, which returns it, is offered.
-  if (bag.submitted) return <OrderCheck bag={bag} />;
-  // The bag page explains each line that needs a decision; never adjust it here.
-  if (!bag.items.length || needsAttention(bag)) redirect("/cart");
+  if (cart.submitted) return <OrderCheck bag={cart} />;
+  // The cart page explains each line that needs a decision; never adjust it here.
+  if (!cart.items.length || needsAttention(cart)) redirect("/cart");
   return (
     <CheckoutForm
       action={startCheckout}
-      review={bag.review}
-      currency={bag.currency}
-      subtotal={bag.subtotal}
-      recovery={<Recovery bag={bag} trade={false} />}
+      review={cart.review}
+      currency={cart.currency}
+      subtotal={cart.subtotal}
+      recovery={<Recovery bag={cart} trade={false} />}
       heading={
         <>
           <BagSteps checkout />
           <Heading title="Checkout">
-            Review your selection, then add contact and fulfilment details. This
-            is a test checkout; no real payment is collected.
+            Add your contact details, choose pickup or delivery, then check the
+            total and place your test order. No real payment is taken.
           </Heading>
         </>
       }
-    >
-      <section
-        className="panel stack order-summary"
-        aria-labelledby="checkout-review"
-      >
-        <p className="eyebrow">Review</p>
-        <h2 id="checkout-review">Your selection</h2>
-        {bag.items.map((i) => (
-          <SelectionLine key={i.variantId} line={i}>
-            {i.quantity} ×{" "}
-            <RetailMoney amount={i.unitPrice} currency={bag.currency} /> ·{" "}
-            <RetailMoney amount={i.lineTotal} currency={bag.currency} />
-          </SelectionLine>
-        ))}
-        <dl className="summary">
-          <div>
-            <dt>Items subtotal</dt>
-            <dd>
-              <RetailMoney amount={bag.subtotal} currency={bag.currency} />
-            </dd>
-          </div>
-        </dl>
-        <p className="muted">
-          Availability and prices are checked again when you place the order.
-        </p>
-        <a className="quiet-link" href="/cart">
-          Change items or quantities
-        </a>
-      </section>
-    </CheckoutForm>
+      lines={
+        <ul className="summary-lines">
+          {cart.items.map((i) => (
+            <SummaryLine
+              key={i.variantId}
+              line={i}
+              total={
+                <RetailMoney amount={i.lineTotal} currency={cart.currency} />
+              }
+            />
+          ))}
+        </ul>
+      }
+    />
   );
 }

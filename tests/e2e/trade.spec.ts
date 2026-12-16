@@ -206,7 +206,7 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
     await shopper.goto(`${shop}/shop/sample-studio-wig`);
     // Shared sample SKU: identify only the bag added by this fresh shopper, never a previous run's.
     const existing = new Set((await sampleBags()).map((line) => line.cartId));
-    await shopper.getByRole("button", { name: "Add to bag" }).click();
+    await shopper.getByRole("button", { name: "Add to cart" }).click();
     await shopper
       .getByRole("link", { name: "Review approved trade pricing" })
       .click();
@@ -215,13 +215,13 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
     ).toBeVisible();
     await expect(
       shopper.getByText(
-        /^Your approved trade minimum for SYN-WIG-01 is 2 units; your bag has 1\.$/,
+        /^Your approved trade minimum for SYN-WIG-01 is 2 units; your cart has 1\.$/,
       ),
     ).toBeVisible();
     await expect(
       shopper.getByRole("button", { name: "Change to 2 for SYN-WIG-01" }),
     ).toBeVisible();
-    await shopper.getByRole("link", { name: "Return to bag" }).click();
+    await shopper.getByRole("link", { name: "Return to cart" }).click();
     await shopper.getByLabel("Quantity for SYN-WIG-01").fill("2");
     await shopper.getByRole("button", { name: "Update quantity" }).click();
     await shopper
@@ -231,8 +231,12 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
       shopper.getByRole("heading", { name: "Trade quote", exact: true }),
     ).toBeVisible();
     await expect(
-      shopper.getByText("Subtotal: KES 50.00", { exact: true }),
-    ).toBeVisible();
+      shopper
+        .getByRole("complementary", { name: "Trade quote" })
+        .locator("dl > div")
+        .filter({ has: shopper.getByText("Items subtotal", { exact: true }) })
+        .locator("dd"),
+    ).toHaveText("KES 50.00");
     // The trade form's first entry is fulfilment; the pilot notice precedes it.
     await expect(shopper.locator("#checkout-pilot-notice")).toContainText(
       "use fictional details only",
@@ -291,12 +295,14 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
     const held = { ...stock, reserved: stock.reserved + 2 };
     expect(await sampleStock()).toEqual(held);
 
-    await shopper.getByRole("link", { name: "Review updated bag" }).click();
+    await shopper.getByRole("link", { name: "Edit cart" }).click();
     await expect(
-      shopper.getByRole("heading", { name: /This bag can.t be ordered again/ }),
+      shopper.getByRole("heading", {
+        name: /This cart can.t be ordered again/,
+      }),
     ).toBeVisible();
     await expect(
-      shopper.getByText("2 in this bag", { exact: true }),
+      shopper.getByText("2 in this cart", { exact: true }),
     ).toBeVisible();
     await expect(
       shopper.getByRole("link", { name: "Continue to checkout" }),

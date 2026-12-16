@@ -181,14 +181,14 @@ test("service types can be priced, repriced, cleared and retired from the public
     .filter({ has: page.getByRole("heading", { name, exact: true }) });
   await expect(section).toContainText("KES 1,500");
   await page.goto(`${shop}/services`);
-  const offering = page.locator("aside").getByText(name, { exact: true });
-  await expect(offering).toBeVisible();
-  await expect(offering.locator("..")).toContainText("KES 1,500");
-  await expect(
-    page
-      .getByLabel("Service", { exact: true })
-      .getByRole("option", { name, exact: true }),
-  ).toHaveCount(1);
+  const service = page.getByLabel("Service", { exact: true });
+  await expect(service.getByRole("option", { name, exact: true })).toHaveCount(
+    1,
+  );
+  await service.selectOption({ label: name });
+  await expect(page.locator("#service-type-hint")).toContainText(
+    "Indicative price: KES 1,500",
+  );
 
   await page.goto(`${erp}/services/types`);
   await section.getByText(`Edit ${name}`, { exact: true }).click();

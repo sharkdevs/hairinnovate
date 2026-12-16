@@ -5,6 +5,10 @@ import {
   readServiceRequest,
   serviceFieldOrder,
 } from "../../apps/storefront/lib/service-request";
+import {
+  findNeed,
+  serviceForNeed,
+} from "../../apps/storefront/lib/service-needs";
 
 const offered = {
   items: [
@@ -93,4 +97,51 @@ test("only a UUID request key is sent as the idempotency key", () => {
   assert.ok(isRequestKey("3f2b8a52-6c1d-4e8f-9a0b-1c2d3e4f5a6b"));
   for (const key of [null, "", "not-a-key", "3f2b8a52-6c1d-4e8f-9a0b"])
     assert.equal(isRequestKey(key), false);
+});
+
+test("a need only opens a service the API offers, preferring the closest match", () => {
+  const fixtures = [
+    { id: "svc-assess", name: "Demo service assessment", kind: "SERVICE" },
+    { id: "svc-fit", name: "Synthetic wig fitting", kind: "SERVICE" },
+    { id: "svc-any", name: "Synthetic custom", kind: "CUSTOM" },
+    { id: "svc-wig", name: "Synthetic custom wig", kind: "CUSTOM_WIG" },
+  ];
+  const need = (id: string) => findNeed(id)!;
+  assert.equal(serviceForNeed(need("fit"), fixtures)?.id, "svc-fit");
+  assert.equal(serviceForNeed(need("refresh"), fixtures)?.id, "svc-assess");
+  assert.equal(serviceForNeed(need("custom"), fixtures)?.id, "svc-wig");
+  assert.equal(
+    serviceForNeed(
+      need("custom"),
+      fixtures.filter((o) => o.kind !== "CUSTOM_WIG"),
+    )?.id,
+    "svc-any",
+  );
+  const customOnly = fixtures.filter((o) => o.kind.startsWith("CUSTOM"));
+  assert.equal(serviceForNeed(need("fit"), customOnly), undefined);
+  assert.equal(serviceForNeed(need("custom"), fixtures.slice(0, 2)), undefined);
+  assert.equal(serviceForNeed(need("refresh"), []), undefined);
+  assert.equal(findNeed("unknown"), undefined);
+  assert.equal(findNeed(["fit"]), undefined);
+});
+
+test("a need never borrows a service named for another need or an unrelated first row", () => {
+  const need = (id: string) => findNeed(id)!;
+  const fittingOnly = [
+    { id: "svc-braid", name: "Synthetic braid takedown", kind: "SERVICE" },
+    { id: "svc-fit", name: "Synthetic wig fitting", kind: "SERVICE" },
+  ];
+  assert.equal(serviceForNeed(need("fit"), fittingOnly)?.id, "svc-fit");
+  assert.equal(serviceForNeed(need("refresh"), fittingOnly), undefined);
+  const refreshOnly = [
+    { id: "svc-wash", name: "Synthetic wash and restyle", kind: "SERVICE" },
+  ];
+  assert.equal(serviceForNeed(need("fit"), refreshOnly), undefined);
+  assert.equal(serviceForNeed(need("refresh"), refreshOnly)?.id, "svc-wash");
+  // A fitting assessment is named for fitting, so it is not the general assessment for a refresh.
+  const fittingAssessment = [
+    { id: "svc-fa", name: "Synthetic fitting assessment", kind: "SERVICE" },
+  ];
+  assert.equal(serviceForNeed(need("fit"), fittingAssessment)?.id, "svc-fa");
+  assert.equal(serviceForNeed(need("refresh"), fittingAssessment), undefined);
 });

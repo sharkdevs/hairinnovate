@@ -191,7 +191,8 @@ test("@a11y the shop header keeps search, menu and focus usable on phone and des
   const first = shelf.locator(".product-link").first();
   await expect(first).toBeVisible();
   await page.getByRole("contentinfo").getByRole("link").first().focus();
-  for (let i = 0; i < 12; i++) {
+  // The home guides sit between the shelf and the footer, so reverse travel crosses them first.
+  for (let i = 0; i < 60; i++) {
     await page.keyboard.press("Shift+Tab");
     const sticky = await box(page.locator(".shop-header"));
     const focused = await page.evaluate(() => {
@@ -212,77 +213,118 @@ test("texture shortcuts and key pages fit every review width without hidden tags
   page,
 }, testInfo) => {
   test.setTimeout(240000);
+  assertTestEnvironment(process.env);
   await page.emulateMedia({ reducedMotion: "reduce" });
   const widths =
     testInfo.project.name === "mobile" ? [320, 390, 570] : reviewWidths;
-  for (const width of widths) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(shop);
-    const shortcuts = page.getByRole("navigation", { name: "Shop by texture" });
-    const links = shortcuts.getByRole("link");
-    await expect(links.nth(4)).toBeVisible();
-    expect((await links.allTextContents()).slice(0, 5)).toEqual([
-      "All textures",
-      "Curly",
-      "Straight",
-      "Wave",
-      "Yaki",
-    ]);
-    for (const link of await links.all()) {
-      await link.scrollIntoViewIfNeeded();
-      const rect = await box(link);
-      expect(rect.x).toBeGreaterThanOrEqual(0);
-      expect(rect.x + rect.width).toBeLessThanOrEqual(width);
-      expect(rect.height).toBeGreaterThanOrEqual(44);
-      // The capsule label must show its whole name on one line inside the link.
-      const label = await link.locator(".texture-name").evaluate((el) => {
-        const lines = new Set(
-          [...el.childNodes]
-            .filter((node) => node.nodeType === Node.TEXT_NODE)
-            .flatMap((node) => {
-              const range = document.createRange();
-              range.selectNodeContents(node);
-              return [...range.getClientRects()];
-            })
-            .map((r) => Math.round(r.top)),
-        );
-        const own = el.getBoundingClientRect();
-        const parent = el.parentElement!.getBoundingClientRect();
-        return {
-          lines: lines.size,
-          inside: own.left >= parent.left - 1 && own.right <= parent.right + 1,
-          clipped: el.scrollWidth > el.clientWidth + 1,
-        };
+  // Catalogues can publish long texture names; the rail and header must still fit.
+  const db = new PrismaClient();
+  const key = randomUUID();
+  const longTexture = `Synthetic-unbroken-texture-name-${key}`;
+  const slug = `long-texture-${key}`;
+  const standard = ["All textures", "Curly", "Straight", "Wave", "Yaki"];
+  try {
+    const { id: categoryId } = await db.category.findUniqueOrThrow({
+      where: { slug: "wigs" },
+    });
+    await db.product.create({
+      data: {
+        categoryId,
+        slug,
+        name: `Synthetic long texture ${key}`,
+        description: "Isolated browser fixture.",
+        published: true,
+        variants: {
+          create: [
+            {
+              sku: `SYN-LONG-${key}`,
+              attributes: { Texture: longTexture },
+              price: "40.00",
+            },
+          ],
+        },
+      },
+    });
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(shop);
+      const shortcuts = page.getByRole("navigation", {
+        name: "Shop by texture",
       });
-      expect(label).toEqual({ lines: 1, inside: true, clipped: false });
-      await expect
-        .poll(() =>
-          link
-            .locator("img")
-            .evaluate(
-              (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
-            ),
-        )
-        .toBe(true);
+      const links = shortcuts.getByRole("link");
+      await expect(
+        shortcuts.getByRole("link", { name: longTexture }),
+      ).toBeVisible();
+      const names = await links.allTextContents();
+      expect(names.slice(0, 5)).toEqual(standard);
+      for (const [i, link] of (await links.all()).entries()) {
+        await link.scrollIntoViewIfNeeded();
+        const rect = await box(link);
+        expect(rect.x).toBeGreaterThanOrEqual(0);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+        expect(rect.height).toBeGreaterThanOrEqual(44);
+        // Every capsule label stays inside its link; the standard names also stay on one line.
+        const label = await link.locator(".texture-name").evaluate((el) => {
+          const lines = new Set(
+            [...el.childNodes]
+              .filter((node) => node.nodeType === Node.TEXT_NODE)
+              .flatMap((node) => {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                return [...range.getClientRects()];
+              })
+              .map((r) => Math.round(r.top)),
+          );
+          const own = el.getBoundingClientRect();
+          const parent = el.parentElement!.getBoundingClientRect();
+          return {
+            lines: lines.size,
+            inside:
+              own.left >= parent.left - 1 && own.right <= parent.right + 1,
+            clipped: el.scrollWidth > el.clientWidth + 1,
+          };
+        });
+        expect(label).toMatchObject({ inside: true, clipped: false });
+        if (standard.includes(names[i]!)) expect(label.lines).toBe(1);
+        const photo = link.locator("img");
+        if (await photo.count())
+          await expect
+            .poll(() =>
+              photo.evaluate(
+                (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+              ),
+            )
+            .toBe(true);
+        else await expect(link.locator(".texture-initial")).toBeVisible();
+      }
+      for (const path of [
+        "/",
+        "/shop",
+        "/shop/sample-curl-halo",
+        "/cart",
+        "/services",
+        "/contact",
+        "/guide",
+        "/about",
+        "/track",
+      ]) {
+        if (path !== "/") await page.goto(`${shop}${path}`);
+        // Measure the streamed page itself, not its loading notice.
+        await expect(page.locator("main h1")).toBeVisible();
+        expect(await overflow(page), `${path} at ${width}px`).toBe(0);
+        await expect(page.getByText(/illustrative image/i)).toHaveCount(0);
+        await expect(page.getByText(/texture illustration/i)).toHaveCount(0);
+      }
+      const menu = page.getByRole("button", { name: "Menu" });
+      if (await menu.isVisible()) await menu.click();
+      expect(await overflow(page), `open menu at ${width}px`).toBe(0);
     }
-    for (const path of [
-      "/",
-      "/shop",
-      "/shop/sample-curl-halo",
-      "/cart",
-      "/services",
-      "/contact",
-      "/guide",
-      "/about",
-      "/track",
-    ]) {
-      if (path !== "/") await page.goto(`${shop}${path}`);
-      // Measure the streamed page itself, not its loading notice.
-      await expect(page.locator("main h1")).toBeVisible();
-      expect(await overflow(page), `${path} at ${width}px`).toBe(0);
-      await expect(page.getByText(/illustrative image/i)).toHaveCount(0);
-      await expect(page.getByText(/texture illustration/i)).toHaveCount(0);
-    }
+  } finally {
+    await db.product.updateMany({
+      where: { slug },
+      data: { published: false, archived: true },
+    });
+    await db.$disconnect();
   }
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(shop);

@@ -284,3 +284,74 @@ test("the pilot note before the form leads to a guide that explains test request
     "A request reference (REQ-…) is not a job number",
   );
 });
+
+test("the chosen need, form service and guidance stay in step, and repeating a need keeps the entries", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 929, height: 917 });
+  await page.goto(`${shop}/services`);
+  const main = page.getByRole("main");
+  const custom = main.getByRole("link", { name: /Order a custom wig/ });
+  await expect(custom).toHaveAttribute("href", "/services?need=custom#request");
+  await custom.click();
+  await expect(page).toHaveURL(/\/services\?need=custom#request$/);
+  await expect(custom).toHaveAttribute("aria-current", "true");
+  const service = page.getByLabel("Service", { exact: true });
+  await expect(service.locator("option:checked")).toHaveText(
+    "Demo custom wig consultation",
+  );
+  // A custom service opens the specification without another click.
+  await expect(page.getByLabel("Style", { exact: true })).toBeVisible();
+  const guide = main.locator(".request-guide");
+  const line = guide.locator(".request-chosen");
+  await expect(line).toContainText("Order a custom wig");
+  await expect(
+    guide.getByRole("heading", {
+      name: "What to tell the team: Order a custom wig",
+    }),
+  ).toBeVisible();
+  await expect(guide).toContainText("custom wig specification below");
+
+  // Choosing a service the need doesn't request clears the need everywhere.
+  await service.selectOption({ label: "Demo service assessment" });
+  await expect(custom).not.toHaveAttribute("aria-current");
+  await expect(line).toHaveCount(0);
+  await expect(
+    guide.getByRole("heading", { name: "What to tell the team", exact: true }),
+  ).toBeVisible();
+  await expect(guide).toContainText(
+    "Showing general guidance for Demo service assessment.",
+  );
+  await expect(guide).not.toContainText("custom wig specification below");
+  await expect(page).not.toHaveURL(/need=/);
+  await expect(page.locator("#service-type-hint")).not.toBeEmpty();
+
+  // Picking the same need again reselects its service and brings the form back, keeping entries.
+  const note = page.getByLabel("What do you have in mind?");
+  await note.fill("Synthetic note kept across need changes");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.locator("#request")).not.toBeInViewport();
+  await custom.click();
+  await expect(service.locator("option:checked")).toHaveText(
+    "Demo custom wig consultation",
+  );
+  await expect(custom).toHaveAttribute("aria-current", "true");
+  await expect(line).toContainText("Order a custom wig");
+  await expect(page).toHaveURL(/\/services\?need=custom#request$/);
+  await expect(page.locator("#request")).toBeInViewport();
+  await expect(service).toBeFocused();
+  await expect(note).toHaveValue("Synthetic note kept across need changes");
+
+  // Clearing the choice keeps the selected service but drops the need-specific checklist.
+  await line.getByRole("link", { name: "Clear choice" }).click();
+  await expect(custom).not.toHaveAttribute("aria-current");
+  await expect(service.locator("option:checked")).toHaveText(
+    "Demo custom wig consultation",
+  );
+  await expect(page).not.toHaveURL(/need=/);
+  await expect(note).toHaveValue("Synthetic note kept across need changes");
+
+  // The private status route stays one step away from the guide.
+  await main.getByRole("link", { name: "Check a job" }).click();
+  await expect(page).toHaveURL(/\/services\/status$/);
+});

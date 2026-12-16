@@ -69,7 +69,10 @@ test("an unknown outcome asks for the same details once more instead of a new or
     unknownOutcome,
     /couldn.t confirm whether your order was placed/,
   );
-  assert.match(unknownOutcome, /Don.t start a new bag or change these details/);
+  assert.match(
+    unknownOutcome,
+    /Don.t start a new cart or change these details/,
+  );
   // Recovery isn't promised: a changed catalogue can stop an exact retry from matching.
   assert.doesNotMatch(unknownOutcome, /you.ll see it/);
   assert.match(
@@ -96,7 +99,7 @@ test("checking an existing order never invites a new one and stops after a repea
   }
   assert.match(
     checkMessages.changed,
-    /wasn.t sent.*didn.t change your current bag/,
+    /wasn.t sent.*didn.t change your current cart/,
   );
   assert.deepEqual(
     [checkMiss(1).closed, checkMiss(2).closed, checkMiss(3).closed],
@@ -108,7 +111,7 @@ test("checking an existing order never invites a new one and stops after a repea
   const blank = (key: string) => (key === "method" ? "PICKUP" : null);
   assert.match(
     readCheckout(blank, false, true).errors.confirm!,
-    /exactly the details you used for this bag.s order/,
+    /exactly the details you used for this cart.s order/,
   );
   assert.match(
     readCheckout(blank, false).errors.confirm!,

@@ -10,7 +10,7 @@ import { SelectionLine } from "./selection-line";
 const Lines = ({ bag }: { bag: Cart }) =>
   bag.items.map((i) => (
     <SelectionLine key={i.variantId} line={i}>
-      {i.quantity} in this bag
+      {i.quantity} in this cart
     </SelectionLine>
   ));
 
@@ -61,9 +61,9 @@ export function SubmittedBag({ bag }: { bag: Cart }) {
         aria-labelledby="submitted-bag"
       >
         <p className="eyebrow">Already sent to checkout</p>
-        <h2 id="submitted-bag">This bag can’t be ordered again</h2>
+        <h2 id="submitted-bag">This cart can’t be ordered again</h2>
         <p>
-          An order was already created from this bag, so its items and
+          An order was already created from this cart, so its items and
           quantities can’t change and nothing can be added to it.
         </p>
         <p>
@@ -77,11 +77,11 @@ export function SubmittedBag({ bag }: { bag: Cart }) {
       <aside className="panel stack">
         <h2>Keep shopping</h2>
         <p>
-          Start a new bag for anything else. The order from this bag isn’t
+          Start a new cart for anything else. The order from this cart isn’t
           changed, and nothing new is ordered until you check out again.
         </p>
         <ActionForm action={newBagAction}>
-          <Submit secondary>Start a new bag</Submit>
+          <Submit secondary>Start a new cart</Submit>
         </ActionForm>
       </aside>
     </div>
@@ -99,16 +99,16 @@ export function OrderCheck({
   return (
     <>
       <Heading title="Check your order">
-        This bag already has an order. Only the original details can match it.
+        This cart already has an order. Only the original details can match it.
         Checking never places another order. If prices or options have changed,
         use Track your order or contact the team.
       </Heading>
       <div className="checkout-layout">
         <section className="panel stack" aria-labelledby="checkout-review">
-          <h2 id="checkout-review">Items in this bag</h2>
+          <h2 id="checkout-review">Items in this cart</h2>
           <Lines bag={bag} />
           <a className="quiet-link" href="/cart">
-            Back to bag
+            Back to cart
           </a>
         </section>
         <CheckoutForm

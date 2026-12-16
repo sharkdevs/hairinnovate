@@ -21,8 +21,8 @@ export function addedQuantity(
   const room = Math.max(0, bagQuantityLimit - inBag);
   return {
     error: room
-      ? `Your bag already has ${units(inBag)} of this option. One order can hold up to ${units(bagQuantityLimit)} of an option, so add ${units(room)} or fewer.`
-      : `Your bag already has ${units(inBag)} of this option, the most one order can hold. Review your bag to check out or change the quantity.`,
+      ? `Your cart already has ${units(inBag)} of this option. One order can hold up to ${units(bagQuantityLimit)} of an option, so add ${units(room)} or fewer.`
+      : `Your cart already has ${units(inBag)} of this option, the most one order can hold. Review your cart to check out or change the quantity.`,
   };
 }
 

@@ -163,7 +163,7 @@ async function approvedBuyer(f: Fixture) {
 async function addToBag(page: Page, line: Line, quantity: number) {
   await page.goto(`${shop}/shop/${line.slug}`);
   await page.getByLabel("Quantity to add").fill(String(quantity));
-  await page.getByRole("button", { name: "Add to bag" }).click();
+  await page.getByRole("button", { name: "Add to cart" }).click();
 }
 
 async function signInBuyer(page: Page, f: Fixture) {
@@ -216,7 +216,7 @@ test("a bag line accepts 1,000 units, and an accumulated add above it is explain
   try {
     await addToBag(page, line, 1000);
     await expect(
-      page.getByRole("heading", { name: "Shopping bag" }),
+      page.getByRole("heading", { name: "Your cart" }),
     ).toBeVisible();
     const field = page.getByLabel(`Quantity for ${line.sku}`);
     await expect(field).toHaveValue("1000");
@@ -240,7 +240,7 @@ test("a bag line accepts 1,000 units, and an accumulated add above it is explain
     await addToBag(page, line, 1);
     const full = page.getByRole("main").getByRole("alert");
     await expect(full).toContainText(
-      "Your bag already has 1,000 of this option, the most one order can hold.",
+      "Your cart already has 1,000 of this option, the most one order can hold.",
     );
     expect(await storedQuantities(f)).toEqual([
       { variantId: line.variantId, quantity: 1000 },
@@ -250,7 +250,7 @@ test("a bag line accepts 1,000 units, and an accumulated add above it is explain
     await setQuantity(page, f, line, 400);
     await addToBag(page, line, 601);
     await expect(page.getByRole("main").getByRole("alert")).toContainText(
-      "Your bag already has 400 of this option. One order can hold up to 1,000 of an option, so add 600 or fewer.",
+      "Your cart already has 400 of this option. One order can hold up to 1,000 of an option, so add 600 or fewer.",
     );
     expect(await storedQuantities(f)).toEqual([
       { variantId: line.variantId, quantity: 400 },
@@ -293,13 +293,13 @@ test("an approved trade minimum of 1,000 offers its correction, and one above th
     const main = page.getByRole("main");
     await expect(
       main.getByText(
-        `Your approved trade minimum for ${atLimit.sku} is 1,000 units; your bag has 1.`,
+        `Your approved trade minimum for ${atLimit.sku} is 1,000 units; your cart has 1.`,
       ),
     ).toBeVisible();
     await expect(
       main.getByText(
         new RegExp(
-          `minimum for ${aboveLimit.sku} is 1,500 units; your bag has 1\\. This online checkout can place up to 1,000 of one option, so it can.t meet this minimum\\.`,
+          `minimum for ${aboveLimit.sku} is 1,500 units; your cart has 1\\. This online checkout can place up to 1,000 of one option, so it can.t meet this minimum\\.`,
         ),
       ),
     ).toBeVisible();
@@ -423,7 +423,7 @@ test("old tabs cannot change a replacement bag or pay or close a different order
       { variantId: first.variantId, quantity: 2 },
       { variantId: second.variantId, quantity: 3 },
     ]);
-    const stale = /bag is no longer open.*edit wasn.t applied.*refresh/i;
+    const stale = /cart is no longer open.*edit wasn.t applied.*refresh/i;
     const line = oldBag
       .locator("article")
       .filter({ has: oldBag.getByLabel(`Quantity for ${first.sku}`) });

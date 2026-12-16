@@ -40,7 +40,7 @@ export default async function Account() {
           </p>
           <div className="actions">
             <Link className="button" href="/cart">
-              Open shopping bag
+              Open your cart
             </Link>
             <Link href="/track">Track an order</Link>
           </div>

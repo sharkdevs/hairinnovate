@@ -14,7 +14,7 @@ import { stockIssues, stockMessage } from "@/lib/bag-review";
 import { bagQuantityLimit, minimumCorrection, units } from "@/lib/bag-quantity";
 import { tradeCheckout, updateBag } from "@/lib/cart-actions";
 import { CheckoutForm } from "@/components/checkout-form";
-import { SelectionLine } from "@/components/selection-line";
+import { SelectionLine, SummaryLine } from "@/components/selection-line";
 import { OrderCheck, Recovery } from "@/components/submitted-bag";
 
 function Correction({
@@ -56,7 +56,7 @@ function IssueLine({
   if (issue.reason === "NO_TRADE_PRICE")
     return (
       <article className="stack needs-attention">
-        <SelectionLine line={issue}>{issue.quantity} in bag</SelectionLine>
+        <SelectionLine line={issue}>{issue.quantity} in cart</SelectionLine>
         <p className="field-error">
           {issue.sku} has no approved trade price on your account. Remove it to
           continue with a trade order, or use retail checkout.
@@ -68,16 +68,16 @@ function IssueLine({
   return (
     <article className="stack needs-attention">
       <SelectionLine line={issue}>
-        {issue.quantity} in bag · Your trade price{" "}
+        {issue.quantity} in cart · Your trade price{" "}
         <Money amount={issue.unitPrice} currency={currency} /> each
       </SelectionLine>
       <p className="field-error">
         Your approved trade minimum for {issue.sku} is {units(issue.minimum)}{" "}
-        units; your bag has {issue.quantity}.
+        units; your cart has {issue.quantity}.
         {fix === "short" &&
           ` Only ${available} can be ordered right now, so this line can’t meet the minimum. Remove it or use retail checkout.`}
         {fix === "over-limit" &&
-          ` This online checkout can place up to ${units(bagQuantityLimit)} of one option, so it can’t meet this minimum. Remove the line to continue with the rest of your bag, or contact the team to arrange this quantity.`}
+          ` This online checkout can place up to ${units(bagQuantityLimit)} of one option, so it can’t meet this minimum. Remove the line to continue with the rest of your cart, or contact the team to arrange this quantity.`}
       </p>
       {fix === "change" ? (
         <Correction
@@ -139,21 +139,27 @@ export default async function Trade() {
         trade
         heading={heading}
         recovery={<Recovery bag={bag} trade />}
-      >
-        <section className="panel stack">
-          <h2>Trade quote</h2>
-          {bag.items.map((i) => (
-            <SelectionLine key={i.variantId} line={i}>
-              {i.quantity} ×{" "}
-              <Money amount={i.unitPrice} currency={bag.currency} /> ·{" "}
-              <Money amount={i.lineTotal} currency={bag.currency} />
-            </SelectionLine>
-          ))}
-          <p>
-            Subtotal: <Money amount={bag.subtotal} currency={bag.currency} />
-          </p>
-        </section>
-      </CheckoutForm>
+        summaryTitle="Trade quote"
+        lines={
+          <ul className="summary-lines">
+            {bag.items.map((i) => (
+              <SummaryLine
+                key={i.variantId}
+                line={i}
+                total={
+                  <>
+                    <Money amount={i.lineTotal} currency={bag.currency} />
+                    <small>
+                      <Money amount={i.unitPrice} currency={bag.currency} />{" "}
+                      each
+                    </small>
+                  </>
+                }
+              />
+            ))}
+          </ul>
+        }
+      />
     );
   return (
     <>
@@ -200,11 +206,11 @@ export default async function Trade() {
             <h2>Next step</h2>
             <p>
               Correct the highlighted lines here, or change any quantity in your
-              bag. Retail checkout stays available for the same bag.
+              cart. Retail checkout stays available for the same cart.
             </p>
             <div className="actions">
               <Link href="/cart" className="button">
-                Return to bag
+                Return to cart
               </Link>
               <Link href="/account">Customer account</Link>
             </div>
@@ -226,7 +232,7 @@ export default async function Trade() {
             <Link href="/account" className="button">
               Customer account
             </Link>
-            <Link href="/cart">Return to bag</Link>
+            <Link href="/cart">Return to cart</Link>
           </div>
         </div>
       )}

@@ -83,7 +83,7 @@ test("@smoke a tagged landing carries content, term, landing label and referral 
   await unchanged("client navigation");
 
   await page.goto(`${shop}/shop/sample-studio-wig`);
-  await page.getByRole("button", { name: "Add to bag" }).click();
+  await page.getByRole("button", { name: "Add to cart" }).click();
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await page.getByLabel("Full name").fill(`Synthetic campaign shopper ${tag}`);
   await page

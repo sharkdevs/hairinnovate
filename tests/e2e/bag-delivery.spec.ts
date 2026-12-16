@@ -154,15 +154,15 @@ test("@a11y an over-stock bag, invalid phone and a mid-checkout stock change are
   try {
     await page.goto(`${shop}/shop/${f.slug}`);
     await page.getByLabel("Quantity to add").fill("3");
-    await page.getByRole("button", { name: "Add to bag" }).click();
+    await page.getByRole("button", { name: "Add to cart" }).click();
     await expect(
-      page.getByRole("heading", { name: "Shopping bag" }),
+      page.getByRole("heading", { name: "Your cart" }),
     ).toBeVisible();
     const quantity = page.getByLabel(`Quantity for ${f.sku}`);
     await expect(quantity).toHaveValue("3");
     await expect(quantity).toHaveAttribute("aria-invalid", "true");
     await expect(quantity).toHaveAccessibleDescription(
-      `Only 2 of ${f.sku} can be ordered right now; your bag has 3. Choose 2 or fewer, or remove it.`,
+      `Only 2 of ${f.sku} can be ordered right now; your cart has 3. Choose 2 or fewer, or remove it.`,
     );
     await expect(
       page.getByRole("link", { name: "Continue to checkout" }),
@@ -217,11 +217,11 @@ test("@a11y an over-stock bag, invalid phone and a mid-checkout stock change are
     await sellElsewhere(f);
     await page.getByRole("button", { name: "Place test order" }).click();
     await expect(alert).toContainText(
-      `Only 1 of ${f.sku} can be ordered right now; your bag has 2.`,
+      `Only 1 of ${f.sku} can be ordered right now; your cart has 2.`,
     );
     await expect(alert).toContainText("Nothing was ordered");
     await expect(phone).toHaveValue(valid);
-    await page.getByRole("link", { name: "Review updated bag" }).click();
+    await page.getByRole("link", { name: "Review updated cart" }).click();
     await expect(quantity).toHaveValue("2");
     await page
       .getByRole("button", { name: `Change to 1 for ${f.sku}` })
@@ -258,7 +258,7 @@ test("@smoke the API's synthetic delivery fee carries through review, signed pay
     phone = `+2547${randomInt(10000000, 99999999)}`,
     address = `Synthetic Studio Lane ${key}, Westlands`;
   await page.goto(`${shop}/shop/sample-studio-wig`);
-  await page.getByRole("button", { name: "Add to bag" }).click();
+  await page.getByRole("button", { name: "Add to cart" }).click();
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   const form = page.locator("form").filter({
     has: page.getByRole("button", { name: "Place test order" }),
@@ -269,15 +269,9 @@ test("@smoke the API's synthetic delivery fee carries through review, signed pay
   expect(cents(await row(page, "Delivery fee", form).innerText())).toBe(
     feeCents,
   );
-  expect(
-    cents(
-      await row(
-        page,
-        "Order total (before final availability check)",
-        form,
-      ).innerText(),
-    ),
-  ).toBe(subtotal + feeCents);
+  expect(cents(await row(page, "Order total", form).innerText())).toBe(
+    subtotal + feeCents,
+  );
   await page.getByLabel("Full name").fill(name);
   await page.getByLabel("Phone number").fill(phone);
   await page.getByRole("checkbox").check();

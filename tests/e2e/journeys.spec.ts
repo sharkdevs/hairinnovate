@@ -35,10 +35,8 @@ test("@smoke tagged shopping journey persists the order, attribution and private
     .filter({ hasText: "Sample Studio Wig" })
     .first()
     .click();
-  await page.getByRole("button", { name: "Add to bag" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Shopping bag" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Add to cart" }).click();
+  await expect(page.getByRole("heading", { name: "Your cart" })).toBeVisible();
   const startingSubtotal = await page.locator(".order-summary dd").innerText();
   await page.getByLabel("Quantity for SYN-WIG-01").fill("2");
   await page.getByRole("button", { name: "Update quantity" }).click();
@@ -71,7 +69,7 @@ test("@smoke tagged shopping journey persists the order, attribution and private
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     /changed.*review/i,
   );
-  await page.getByRole("link", { name: "Review updated bag" }).click();
+  await page.getByRole("link", { name: "Review updated cart" }).click();
   await expect(page.getByLabel("Quantity for SYN-WIG-01")).toHaveValue("1");
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await page.getByLabel("Full name").fill(shopperName);

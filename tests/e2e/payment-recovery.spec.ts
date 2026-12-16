@@ -140,7 +140,7 @@ test("test payment is offered only when it can start, never while pending, and a
   assertTestEnvironment(process.env);
   const shopper = `Synthetic recovery ${randomUUID()}`;
   await page.goto(`${shop}/shop/sample-yaki-bundle`);
-  await page.getByRole("button", { name: "Add to bag" }).click();
+  await page.getByRole("button", { name: "Add to cart" }).click();
   await expect(page.getByLabel("Quantity for SYN-BND-01")).toHaveValue("1");
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await page.getByLabel("Full name").fill(shopper);

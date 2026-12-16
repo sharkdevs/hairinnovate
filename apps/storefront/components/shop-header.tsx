@@ -8,9 +8,9 @@ export function Wordmark() {
   return (
     <span className="wordmark">
       <img
-        src="/illustrations/atelier-mark.svg"
-        width="40"
-        height="40"
+        src="/brand/hair-innovate-mark.svg"
+        width="316"
+        height="414"
         alt=""
       />
       <span>
@@ -120,9 +120,9 @@ export function ShopHeader({ textures }: { textures: string[] }) {
             <Icon name="account" />
             <span>Account</span>
           </Link>
-          <Link href="/cart" aria-label="Shopping bag">
-            <Icon name="bag" />
-            <span>Bag</span>
+          <Link href="/cart" aria-label="Cart">
+            <Icon name="cart" />
+            <span>Cart</span>
           </Link>
         </nav>
       </div>

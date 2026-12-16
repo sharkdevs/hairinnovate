@@ -77,7 +77,7 @@ export function CheckEntry({
         <a href="/track">Track your order</a>
         <a href="/contact">Contact the team</a>
         {entry && trade !== false && <a href="/account">Customer account</a>}
-        {fromCheckout && <a href="/cart">Back to bag</a>}
+        {fromCheckout && <a href="/cart">Back to cart</a>}
       </div>
     </div>
   );

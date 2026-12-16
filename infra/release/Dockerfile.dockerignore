@@ -17,6 +17,12 @@
 !apps/*/postcss.config.mjs
 !apps/storefront/proxy.ts
 !apps/storefront/public/illustrations/*.svg
+!apps/storefront/public/brand/*.svg
+!apps/storefront/public/brand/*.png
+!apps/storefront/public/photos/**/*.webp
+# Merchant derivatives are private deployment assets served from MERCHANT_MEDIA_DIR, never baked into the image.
+apps/storefront/public/photos/merchant
+apps/storefront/public/photos/merchant/**
 !packages/*/package.json
 !packages/*/index.js
 !packages/shared/option-revision.js

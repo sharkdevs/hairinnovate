@@ -30,3 +30,33 @@ export function SelectionLine({
     </div>
   );
 }
+
+/** A compact line for the running order summary: identity, option, quantity and its total. */
+export function SummaryLine({
+  line: { selection, sku, quantity },
+  total,
+}: {
+  line: Pick<CommerceLine, "selection" | "sku" | "quantity">;
+  total: React.ReactNode;
+}) {
+  const options = selection && describeOptions(selection.attributes);
+  return (
+    <li className="summary-line">
+      {selection && (
+        <Plate
+          name={selection.name}
+          texture={selection.attributes.Texture}
+          media={selection.thumbnail ?? undefined}
+        />
+      )}
+      <div>
+        <h3>{selection?.name ?? "Item details not recorded"}</h3>
+        {options && <p>{options}</p>}
+        <small>
+          Qty {quantity} · <span>SKU: {sku}</span>
+        </small>
+      </div>
+      <strong>{total}</strong>
+    </li>
+  );
+}
