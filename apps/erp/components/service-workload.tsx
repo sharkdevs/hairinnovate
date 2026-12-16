@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { call, has, me } from "@/lib/api";
+import { call, has, me, StaffError } from "@/lib/api";
+import styles from "./dashboard.module.css";
 
 type Workload = {
   date: string;
@@ -27,13 +28,14 @@ export async function ServiceWorkload() {
     data = await call<Workload>(
       manage ? "admin/service-jobs/workload" : "admin/work/jobs/workload",
     );
-  } catch {
+  } catch (error) {
+    if (!(error instanceof StaffError)) throw error;
     return (
-      <section className="stack">
+      <section id="workload" className={styles.section}>
         <h2>Service workload</h2>
-        <p className="muted">
-          Service workload isn’t available right now. Open the job list to check
-          due dates.
+        <p role="alert">
+          Service workload isn’t available right now.{" "}
+          <Link href={links.path}>Open the job list</Link> to check due dates.
         </p>
       </section>
     );
@@ -57,19 +59,19 @@ export async function ServiceWorkload() {
     timeZone: "UTC",
   }).format(new Date(`${data.date}T00:00:00Z`));
   return (
-    <section className="stack">
+    <section id="workload" className={styles.section}>
       <h2>Service workload</h2>
-      <p className="muted">
+      <p className={styles.muted}>
         {data.scope === "branch"
           ? "Open jobs in this branch"
           : "Your open jobs"}
         , checked against {today} (Nairobi). Overdue means due before today;
         jobs without a due date are not counted as overdue.
       </p>
-      <div className="stats">
+      <div className={styles.band}>
         {cards.map((card) => (
-          <div className="stat panel" key={card.label}>
-            <span className="kicker">{card.label}</span>
+          <div className={`stat ${styles.stat}`} key={card.label}>
+            <span>{card.label}</span>
             <strong>{card.count}</strong>
             <Link href={card.to}>View {card.label.toLowerCase()} jobs</Link>
           </div>

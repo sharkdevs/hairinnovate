@@ -335,6 +335,26 @@ test("manager reconciles the Nairobi sales CSV with branch tenders without expor
     // Without the restricted option the same labels stay legible and no cost columns appear.
     await page.goto(`${erp}/reports?${period}`);
     await expect(page.locator("tbody tr")).toHaveCount(2);
+    const trend = page.getByRole("slider", {
+      name: "Inspect daily sales in KES",
+    });
+    await trend.focus();
+    await trend.press("Home");
+    await expect(trend).toHaveAttribute(
+      "aria-valuetext",
+      "28 Feb 2024: gross sales 129.75, net collected 63.25, gap 66.50",
+    );
+    await trend.press("ArrowRight");
+    await expect(trend).toHaveAttribute(
+      "aria-valuetext",
+      "29 Feb 2024: gross sales 15.75, net collected 15.75, gap 0.00",
+    );
+    await page
+      .getByRole("button", { name: "Daily sales figures in KES" })
+      .click();
+    const days = page.getByRole("region", { name: "Daily figures in KES" });
+    await expect(days).toContainText("129.75");
+    await expect(days).toContainText("63.25");
     await expectLegibleTable(page, "Sales by channel", salesColumns, [
       "Pos",
       "Trade",
@@ -376,6 +396,15 @@ test("manager reconciles the Nairobi sales CSV with branch tenders without expor
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);
     await signIn(page, cashier, password);
+    await expect(
+      page.getByRole("link", { name: "Open point of sale" }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sales reports" })).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("link", { name: "Download sales CSV (no cost data)" }),
+    ).toHaveCount(0);
     await page.goto(`${erp}/reports?${period}`);
     await expect(page).toHaveURL(`${erp}/restricted`);
     expect((await page.request.get(downloadUrl)).status()).toBe(403);
