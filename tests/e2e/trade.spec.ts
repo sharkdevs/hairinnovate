@@ -400,14 +400,18 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
     exceptions: before.exceptions,
   });
   await page.goto(erp);
-  const performance = page.getByRole("region", {
-    name: "Sales and collections",
+  const channels = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Channel performance" }),
   });
-  const trade = performance.getByRole("row").filter({
-    has: page.getByRole("rowheader", { name: "Trade", exact: true }),
-  });
-  await expect(trade.locator("td").first()).toHaveText(String(after.orders));
   await expect(
-    performance.getByRole("rowheader", { name: "Manual enquiry" }).first(),
+    channels.getByText(
+      new RegExp(`^Trade\\s*Orders: ${after.orders}\\s*Sales share`),
+    ),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Order sources and campaigns" })
+      .getByRole("rowheader", { name: "Manual enquiry" })
+      .first(),
   ).toBeVisible();
 });

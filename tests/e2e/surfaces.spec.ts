@@ -54,7 +54,10 @@ test("@smoke @a11y staff access requires a valid session and sales cannot manage
     timeout: 20000,
   });
   await expect(
-    page.getByRole("region", { name: "Sales and collections" }),
+    page.getByRole("heading", { name: /^Sales and collections/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Channel performance" }),
   ).toHaveCount(0);
   await page.goto(`${erp}/catalogue/new`);
   await expect(
