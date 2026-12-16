@@ -1,4 +1,5 @@
 import {
+  applyDecorators,
   CanActivate,
   createParamDecorator,
   ExecutionContext,
@@ -13,12 +14,17 @@ import { Prisma } from "@prisma/client";
 import type { Request } from "express";
 import type { StaffPrincipal } from "@hair/contracts";
 import { Db } from "../db";
+import { StaffAccess } from "../openapi";
 import { tokenHash } from "./password";
 
 export type { StaffPrincipal };
 export const Public = () => SetMetadata("public", true);
+// Beyond the guard metadata, this publishes the bearer requirement and permissions in the OpenAPI document.
 export const Requires = (...permissions: string[]) =>
-  SetMetadata("permissions", permissions);
+  applyDecorators(
+    SetMetadata("permissions", permissions),
+    StaffAccess(permissions),
+  );
 type AuthRequest = Request & { staff?: StaffPrincipal };
 export const Actor = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext) =>

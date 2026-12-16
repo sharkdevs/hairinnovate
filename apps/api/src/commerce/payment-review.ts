@@ -8,7 +8,8 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
-import { ApiBearerAuth, ApiBody, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { ApiTags } from "@nestjs/swagger";
+import type { SchemaObject } from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type {
   PaymentReview,
@@ -17,6 +18,14 @@ import type {
 import { paymentClosing, paymentLookup } from "@hair/validation";
 import { Actor, Requires } from "../auth/access";
 import { Db } from "../db";
+import {
+  Endpoint,
+  listOf,
+  moneySchema,
+  objectOf,
+  timestampSchema,
+  uuidSchema,
+} from "../openapi";
 import { read, uuid } from "./input";
 import { lateSuccessAction } from "./payments";
 import {
@@ -254,8 +263,113 @@ export class PaymentReviewService {
   }
 }
 
+const nullableTime: SchemaObject = { ...timestampSchema, nullable: true };
+const money = (description: string): SchemaObject => ({
+  ...moneySchema,
+  description,
+});
+const states = [
+  "UNPAID",
+  "PENDING",
+  "FAILED",
+  "PARTIALLY_PAID",
+  "SUCCEEDED",
+  "CANCELLED",
+  "PARTIALLY_REFUNDED",
+  "REFUNDED",
+];
+const reviewedPayment = objectOf(
+  {
+    paymentId: uuidSchema,
+    method: { type: "string", enum: methods },
+    status: { type: "string", enum: states },
+    currency: { type: "string", example: "KES" },
+    amount: money("Amount due on the payment."),
+    captured: money("Amount captured so far."),
+    refunded: money("Amount refunded so far."),
+    createdAt: timestampSchema,
+    order: objectOf({
+      id: uuidSchema,
+      orderNumber: { type: "string", example: "HI-0123456789abcdef01234567" },
+      status: {
+        type: "string",
+        enum: [
+          "PENDING_PAYMENT",
+          "CONFIRMED",
+          "PROCESSING",
+          "READY_FOR_PICKUP",
+          "READY_FOR_DISPATCH",
+          "SHIPPED",
+          "COMPLETED",
+          "CANCELLED",
+          "REFUNDED",
+        ],
+      },
+      expiresAt: {
+        ...nullableTime,
+        description: "Payment deadline of the order; null when it has none.",
+      },
+      deadlinePassed: {
+        type: "boolean",
+        description: "True when the payment deadline has passed.",
+      },
+    }),
+    attempts: listOf(
+      objectOf({
+        id: uuidSchema,
+        providerReference: { type: "string", example: "test-0001" },
+        status: { type: "string", enum: states },
+        createdAt: timestampSchema,
+        resolvedAt: nullableTime,
+        lateSuccessAt: {
+          ...nullableTime,
+          description:
+            "When a verified, fully matching success arrived after the order expired; it was rejected and settled nothing.",
+        },
+      }),
+    ),
+    hasMoreAttempts: {
+      type: "boolean",
+      description: "True when more attempts exist than are listed.",
+    },
+  },
+  [],
+  "A cash or test-provider payment with its order and payment attempts, newest attempt first.",
+);
+const paymentReview = objectOf({
+  date: { type: "string", format: "date", example: "2026-01-15" },
+  rows: listOf(
+    objectOf({
+      method: { type: "string", enum: methods },
+      currency: { type: "string", example: "KES" },
+      payments: {
+        type: "integer",
+        minimum: 0,
+        description: "Payments captured on the day.",
+      },
+      refunds: {
+        type: "integer",
+        minimum: 0,
+        description: "Refunds approved on the day.",
+      },
+      captured: money("Total captured on the day."),
+      refunded: money("Total refunded on the day."),
+      net: money("Captured minus refunded."),
+    }),
+  ),
+  unsettled: listOf(reviewedPayment),
+  hasMore: {
+    type: "boolean",
+    description: "True when more unsettled payments follow this page.",
+  },
+  lateSuccesses: listOf(reviewedPayment),
+  moreLateSuccesses: {
+    type: "boolean",
+    description: "True when more late successes exist than are listed.",
+  },
+});
+
 @ApiTags("Commerce")
-@ApiBearerAuth()
 @Requires(...permissions)
 @Controller("admin/reports/payments")
 export class PaymentReviewController {
@@ -263,26 +377,49 @@ export class PaymentReviewController {
     @Inject(PaymentReviewService) private readonly review: PaymentReviewService,
   ) {}
 
+  @Endpoint("Review payments for a business day", {
+    description:
+      "Closing report for one Nairobi business day (Africa/Nairobi) for the caller's branch, covering cash and test-provider payments only. `rows` totals what was captured and refunded that day per payment method and currency: each payment counts once, a cash payment when it was created and a test payment when its provider success was resolved, and a refund counts when it was approved. `unsettled` lists test payments with nothing captured yet and a pending, failed or cancelled attempt, newest first, 20 per page. `lateSuccesses` lists payments that, on that day, received a verified success after the order's payment deadline; those were rejected and settled nothing, and need follow-up (up to 50, with `moreLateSuccesses` set when there are more). Each payment here carries only one attempt; use the lookup for its full history.",
+    query: paymentClosing,
+    queryNotes: {
+      date: "Nairobi business day, `YYYY-MM-DD`.",
+      page: "Page of unsettled payments, 20 per page. Defaults to 1.",
+    },
+    response: paymentReview,
+    errors: [
+      [
+        400,
+        "The date is missing or invalid, or the page is not a whole number from 1 to 9999.",
+      ],
+    ],
+  })
   @Get()
-  @ApiQuery({ name: "date", description: "Nairobi business day (YYYY-MM-DD)" })
-  @ApiQuery({ name: "page", required: false })
   report(@Actor() actor: Staff, @Query() query: unknown) {
     return this.review.report(actor, query);
   }
 
   // Keep the search term out of access logs and browser history.
+  @Endpoint("Look up a payment by id or provider reference", {
+    description:
+      "Finds one cash or test-provider payment in the caller's branch, by payment id (a UUID) or by the provider reference of one of its attempts, and returns it with its order. A lookup by id lists the payment's attempts, newest first, 20 per page; a lookup by provider reference lists only the attempt with that reference. It is a POST, and changes nothing, so that the reference stays out of access logs and browser history.",
+    body: paymentLookup,
+    bodyDescription:
+      "`reference` is a payment id or an attempt's provider reference. `page` selects the page of attempts, 20 per page, and defaults to 1.",
+    response: reviewedPayment,
+    ok: "The payment was found.",
+    errors: [
+      [
+        400,
+        "The reference is empty, too long or contains unsupported characters, or the page is out of range.",
+      ],
+      [
+        404,
+        "No cash or test payment in the caller's branch matches the reference, or the page is beyond its last attempt.",
+      ],
+    ],
+  })
   @Post("lookup")
   @HttpCode(200)
-  @ApiBody({
-    schema: {
-      type: "object",
-      required: ["reference"],
-      properties: {
-        reference: { type: "string", maxLength: 80 },
-        page: { type: "integer", minimum: 1, maximum: 9999 },
-      },
-    },
-  })
   lookup(@Actor() actor: Staff, @Body() body: unknown) {
     return this.review.lookup(actor, body);
   }
