@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+overrides:
+  "@prisma/config>deepmerge-ts": "8.0.0"
+  "@prisma/config>effect": "3.22.1"
+onlyBuiltDependencies:
+  - "@embedded-postgres/linux-x64"
+  - "@embedded-postgres/windows-x64"
+  - "@nestjs/core"
+  - "@prisma/client"
+  - "@prisma/engines"
+  - esbuild
+  - prisma
+  - sharp
+  - unrs-resolver

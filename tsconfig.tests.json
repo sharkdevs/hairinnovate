@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "jsx": "react-jsx" },
+  "include": [
+    "tests/**/*.ts",
+    "scripts/**/*.ts",
+    "prisma/seed.ts",
+    "prisma/import-research.ts",
+    "playwright.config.ts"
+  ]
+}

@@ -1,0 +1,458 @@
+enum ServiceJobStatus {
+  RECEIVED
+  ASSESSMENT
+  AWAITING_CUSTOMER_APPROVAL
+  APPROVED
+  IN_PROGRESS
+  QUALITY_CHECK
+  READY_FOR_COLLECTION
+  COMPLETED
+  ON_HOLD
+  CANCELLED
+}
+
+enum ContactChannel {
+  WHATSAPP
+  SMS
+  EMAIL
+  PHOTO
+}
+
+enum ConsentPurpose {
+  TRANSACTIONAL
+  MARKETING
+  INTAKE
+}
+
+model Customer {
+  id            String                  @id @default(uuid()) @db.Uuid
+  name          String                  @db.VarChar(120)
+  phone         String                  @unique @db.VarChar(16)
+  email         String?                 @db.VarChar(254)
+  passwordHash  String?
+  createdAt     DateTime                @default(now()) @db.Timestamptz(3)
+  branches      CustomerBranch[]
+  addresses     CustomerAddress[]
+  consents      CustomerConsent[]
+  jobs          ServiceJob[]
+  tradeAccounts TradeAccount[]
+  conversations Conversation[]
+  notifications Notification[]
+  touchpoints   AttributionTouchpoint[]
+  orders        Order[]
+  sessions      CustomerSession[]
+}
+
+model CustomerBranch {
+  customerId String   @db.Uuid
+  branchId   String   @db.Uuid
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@id([customerId, branchId])
+  @@index([branchId])
+}
+
+model CustomerAddress {
+  id         String   @id @default(uuid()) @db.Uuid
+  customerId String   @db.Uuid
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  label      String   @db.VarChar(80)
+  address    String   @db.VarChar(500)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([customerId])
+}
+
+model CustomerConsent {
+  id         String         @id @default(uuid()) @db.Uuid
+  customerId String         @db.Uuid
+  customer   Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  channel    ContactChannel
+  purpose    ConsentPurpose
+  granted    Boolean
+  evidence   String         @db.VarChar(300)
+  actorId    String         @db.Uuid
+  actor      User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  sequence   BigInt         @unique @default(autoincrement())
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  notices    Notification[]
+
+  @@index([customerId, channel, purpose, sequence])
+}
+
+model ServiceType {
+  id              String           @id @default(uuid()) @db.Uuid
+  name            String           @unique @db.VarChar(100)
+  kind            String           @default("SERVICE") @db.VarChar(12)
+  indicativePrice Decimal?         @db.Decimal(14, 2)
+  currency        String           @default("KES") @db.Char(3)
+  active          Boolean          @default(true)
+  requests        ServiceRequest[]
+  jobs            ServiceJob[]
+}
+
+model ServiceRequest {
+  id            String      @id @default(uuid()) @db.Uuid
+  reference     String      @unique
+  branchId      String      @db.Uuid
+  branch        Branch      @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  serviceTypeId String      @db.Uuid
+  serviceType   ServiceType @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
+  name          String      @db.VarChar(120)
+  phone         String      @db.VarChar(16)
+  description   String      @db.VarChar(1500)
+  specification Json?
+  status        String      @default("REQUESTED")
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  job           ServiceJob?
+
+  @@index([branchId, createdAt])
+}
+
+model ServiceJob {
+  id                String                @id @default(uuid()) @db.Uuid
+  jobNumber         String                @unique
+  branchId          String                @db.Uuid
+  branch            Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId        String                @db.Uuid
+  customer          Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  requestId         String?               @unique @db.Uuid
+  request           ServiceRequest?       @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  serviceTypeId     String                @db.Uuid
+  serviceType       ServiceType           @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
+  itemDescription   String                @db.VarChar(500)
+  conditionOnIntake String                @db.VarChar(1000)
+  instructions      String                @db.VarChar(1500)
+  specification     Json?
+  collectorName     String                @db.VarChar(120)
+  tokenHash         String                @db.Char(64)
+  status            ServiceJobStatus      @default(RECEIVED)
+  heldFrom          ServiceJobStatus?
+  priority          String                @default("NORMAL")
+  dueAt             DateTime?             @db.Timestamptz(3)
+  assignedTo        String?               @db.Uuid
+  assignee          User?                 @relation(fields: [assignedTo], references: [id], onDelete: Restrict)
+  quotedTotal       Decimal?              @db.Decimal(14, 2)
+  approvedTotal     Decimal?              @db.Decimal(14, 2)
+  amountPaid        Decimal               @default(0) @db.Decimal(14, 2)
+  currency          String                @default("KES") @db.Char(3)
+  createdAt         DateTime              @default(now()) @db.Timestamptz(3)
+  items             ServiceJobItem[]
+  history           JobStatusHistory[]
+  assignments       JobAssignment[]
+  quotes            JobQuote[]
+  materials         MaterialConsumption[]
+  appointments      Appointment[]
+  custody           JobCustodyEvent[]
+  qualityChecks     JobQualityCheck[]
+  settlements       JobSettlement[]
+  handover          JobHandover?
+
+  @@index([branchId, status, createdAt])
+  @@index([assignedTo, status])
+  @@index([customerId])
+}
+
+model ServiceJobItem {
+  id          String     @id @default(uuid()) @db.Uuid
+  jobId       String     @db.Uuid
+  job         ServiceJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  description String     @db.VarChar(500)
+  condition   String     @db.VarChar(1000)
+  accessories String[]
+
+  @@index([jobId])
+}
+
+model JobStatusHistory {
+  id         String            @id @default(uuid()) @db.Uuid
+  jobId      String            @db.Uuid
+  job        ServiceJob        @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  fromStatus ServiceJobStatus?
+  toStatus   ServiceJobStatus
+  reason     String            @db.VarChar(500)
+  actorId    String?           @db.Uuid
+  actor      User?             @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([jobId, createdAt])
+}
+
+model JobAssignment {
+  id        String     @id @default(uuid()) @db.Uuid
+  jobId     String     @db.Uuid
+  job       ServiceJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  userId    String     @db.Uuid
+  user      User       @relation("JobAssignee", fields: [userId], references: [id], onDelete: Restrict)
+  actorId   String     @db.Uuid
+  actor     User       @relation("JobAssigner", fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([jobId, createdAt])
+}
+
+model JobQuote {
+  id            String            @id @default(uuid()) @db.Uuid
+  jobId         String            @db.Uuid
+  job           ServiceJob        @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  revision      Int
+  scope         String            @db.VarChar(1500)
+  specification Json?
+  dueAt         DateTime?         @db.Timestamptz(3)
+  total         Decimal           @db.Decimal(14, 2)
+  deposit       Decimal           @default(0) @db.Decimal(14, 2)
+  currency      String            @db.Char(3)
+  actorId       String            @db.Uuid
+  actor         User              @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  lines         QuoteLine[]
+  approval      CustomerApproval?
+
+  @@unique([jobId, revision])
+}
+
+model QuoteLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  quoteId     String   @db.Uuid
+  quote       JobQuote @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  description String   @db.VarChar(300)
+  quantity    Int
+  unitPrice   Decimal  @db.Decimal(14, 2)
+  currency    String   @db.Char(3)
+
+  @@index([quoteId])
+}
+
+model CustomerApproval {
+  id        String   @id @default(uuid()) @db.Uuid
+  quoteId   String   @unique @db.Uuid
+  quote     JobQuote @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  decision  String   @db.VarChar(12)
+  method    String   @default("PRIVATE_RECEIPT")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model MaterialConsumption {
+  id         String         @id @default(uuid()) @db.Uuid
+  jobId      String         @db.Uuid
+  job        ServiceJob     @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  reference  String         @db.VarChar(80)
+  variantId  String         @db.Uuid
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  locationId String         @db.Uuid
+  location   Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  quantity   Int
+  actorId    String         @db.Uuid
+  actor      User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([jobId, reference])
+}
+
+model Appointment {
+  id        String     @id @default(uuid()) @db.Uuid
+  jobId     String     @db.Uuid
+  job       ServiceJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  startsAt  DateTime   @db.Timestamptz(3)
+  purpose   String     @db.VarChar(120)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([jobId, startsAt])
+}
+
+model JobCustodyEvent {
+  id        String     @id @default(uuid()) @db.Uuid
+  jobId     String     @db.Uuid
+  job       ServiceJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  from      String     @db.VarChar(120)
+  to        String     @db.VarChar(120)
+  reason    String     @db.VarChar(300)
+  actorId   String     @db.Uuid
+  actor     User       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  sequence  BigInt     @unique @default(autoincrement())
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([jobId, sequence])
+}
+
+model JobQualityCheck {
+  id        String     @id @default(uuid()) @db.Uuid
+  jobId     String     @db.Uuid
+  job       ServiceJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  passed    Boolean
+  notes     String     @db.VarChar(500)
+  actorId   String     @db.Uuid
+  actor     User       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([jobId, createdAt])
+}
+
+model JobSettlement {
+  id        String     @id @default(uuid()) @db.Uuid
+  jobId     String     @db.Uuid
+  job       ServiceJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  amount    Decimal    @db.Decimal(14, 2)
+  currency  String     @db.Char(3)
+  reference String     @db.VarChar(80)
+  method    String     @default("SIMULATED_CASH")
+  actorId   String     @db.Uuid
+  actor     User       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@unique([jobId, reference])
+}
+
+model JobHandover {
+  id                 String     @id @default(uuid()) @db.Uuid
+  jobId              String     @unique @db.Uuid
+  job                ServiceJob @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  collectorName      String     @db.VarChar(120)
+  verificationMethod String     @db.VarChar(30)
+  acknowledgement    String     @db.VarChar(300)
+  actorId            String     @db.Uuid
+  actor              User       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt          DateTime   @default(now()) @db.Timestamptz(3)
+}
+
+model TradePriceList {
+  id           String         @id @default(uuid()) @db.Uuid
+  branchId     String         @db.Uuid
+  branch       Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  priceListId  String         @db.Uuid
+  priceList    PriceList      @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  minimumUnits Int
+  active       Boolean        @default(true)
+  accounts     TradeAccount[]
+
+  @@unique([branchId, priceListId])
+}
+
+model TradeAccount {
+  id           String         @id @default(uuid()) @db.Uuid
+  customerId   String         @db.Uuid
+  customer     Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  priceListId  String         @db.Uuid
+  priceList    TradePriceList @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  businessName String         @db.VarChar(120)
+  status       String         @default("PENDING")
+  approverId   String?        @db.Uuid
+  approver     User?          @relation(fields: [approverId], references: [id], onDelete: Restrict)
+  approvedAt   DateTime?      @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  credit       CreditAccount?
+
+  @@unique([customerId, priceListId])
+}
+
+model CreditAccount {
+  id             String       @id @default(uuid()) @db.Uuid
+  tradeAccountId String       @unique @db.Uuid
+  tradeAccount   TradeAccount @relation(fields: [tradeAccountId], references: [id], onDelete: Restrict)
+  creditLimit    Decimal      @db.Decimal(14, 2)
+  currency       String       @db.Char(3)
+  policyRef      String       @db.VarChar(120)
+}
+
+model Conversation {
+  id          String                   @id @default(uuid()) @db.Uuid
+  branchId    String                   @db.Uuid
+  branch      Branch                   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId  String                   @db.Uuid
+  customer    Customer                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  channel     String                   @default("WHATSAPP_MANUAL")
+  createdAt   DateTime                 @default(now()) @db.Timestamptz(3)
+  messages    ConversationMessage[]
+  assignments ConversationAssignment[]
+  touchpoints AttributionTouchpoint[]
+
+  @@unique([branchId, customerId, channel])
+}
+
+model ConversationMessage {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  text           String       @db.VarChar(1000)
+  kind           String       @default("MANUAL_NOTE")
+  actorId        String       @db.Uuid
+  actor          User         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([conversationId, createdAt])
+}
+
+model ConversationAssignment {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  userId         String       @db.Uuid
+  user           User         @relation("ConversationAssignee", fields: [userId], references: [id], onDelete: Restrict)
+  actorId        String       @db.Uuid
+  actor          User         @relation("ConversationAssigner", fields: [actorId], references: [id], onDelete: Restrict)
+  sequence       BigInt       @unique @default(autoincrement())
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([conversationId, sequence])
+}
+
+model NotificationTemplate {
+  id      String         @id @default(uuid()) @db.Uuid
+  code    String         @unique @db.VarChar(80)
+  channel ContactChannel
+  purpose ConsentPurpose
+  active  Boolean        @default(false)
+  notices Notification[]
+}
+
+model Notification {
+  id         String               @id @default(uuid()) @db.Uuid
+  customerId String               @db.Uuid
+  customer   Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  templateId String               @db.Uuid
+  template   NotificationTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  reference  String               @db.VarChar(80)
+  status     String               @default("SIMULATED")
+  actorId    String?              @db.Uuid
+  actor      User?                @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  branchId   String?              @db.Uuid
+  branch     Branch?              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  consentId  String?              @db.Uuid
+  consent    CustomerConsent?     @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  sourceEventId String?           @unique @db.Uuid
+  sourceEvent OutboxEvent?        @relation(fields: [sourceEventId], references: [id], onDelete: Restrict)
+  attempts   Int                  @default(0)
+  nextAttemptAt DateTime?         @db.Timestamptz(3)
+  reasonCode String?              @db.VarChar(40)
+  receipt    OfflineNoticeReceipt?
+
+  @@unique([customerId, templateId, reference])
+  @@index([branchId, status, createdAt])
+}
+
+model OfflineNoticeReceipt {
+  notificationId String       @id @db.Uuid
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Restrict)
+  recordedAt     DateTime     @default(now()) @db.Timestamptz(3)
+}
+
+model AttributionTouchpoint {
+  id             String       @id @default(uuid()) @db.Uuid
+  customerId     String       @db.Uuid
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  orderId        String       @db.Uuid
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  source         String       @db.VarChar(80)
+  medium         String       @db.VarChar(80)
+  campaign       String?      @db.VarChar(80)
+  actorId        String       @db.Uuid
+  actor          User         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([conversationId, orderId])
+  @@index([orderId])
+}

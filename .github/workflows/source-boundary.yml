@@ -1,0 +1,21 @@
+name: Public source boundary
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  public-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject private inputs and local secrets
+        shell: bash
+        run: |
+          # Inspect even force-added files. Count bytes without logging any paths.
+          blocked=$(git -c core.ignoreCase=true ls-files --cached --ignored --exclude-from=.gitignore -z | wc -c)
+          if (( blocked )); then
+            echo "::error::Tracked files violate the public source boundary. Check ignored paths locally."
+            exit 1
+          fi
+      - name: Require delivery documents
+        run: |
+          for file in DELIVERY_PLAN REQUIREMENTS_TRACEABILITY DECISIONS IMPLEMENTATION_STATUS KNOWN_GAPS; do test -s "docs/$file.md"; done

@@ -1,0 +1,34 @@
+# Only for smoke.sh: no host ports, existing networks or persistent data.
+services:
+  storefront:
+    ports: !reset []
+  erp:
+    ports: !reset []
+  db:
+    image: postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    user: postgres
+    environment:
+      POSTGRES_DB: release_smoke
+      POSTGRES_HOST_AUTH_METHOD: trust
+      PGDATA: /var/lib/postgresql/data/cluster
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [data]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "postgres",
+          "-d",
+          "release_smoke",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+networks:
+  edge: { internal: true }
+  data: !override { internal: true }

@@ -1,0 +1,271 @@
+enum CommerceChannel {
+  ONLINE
+  POS
+  TRADE
+}
+
+enum CommerceOrderState {
+  PENDING_PAYMENT
+  CONFIRMED
+  PROCESSING
+  READY_FOR_PICKUP
+  READY_FOR_DISPATCH
+  SHIPPED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum CommercePaymentState {
+  UNPAID
+  PENDING
+  FAILED
+  PARTIALLY_PAID
+  SUCCEEDED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum CommerceRefundState {
+  REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum CommerceDisposition {
+  RESTOCK
+  QUARANTINE
+  DISCARD
+}
+
+enum CommerceFulfilmentMethod {
+  PICKUP
+  DELIVERY
+}
+
+model Cart {
+  id        String     @id @default(uuid()) @db.Uuid
+  tokenHash String     @db.Char(64)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  items     CartItem[]
+  order     Order?
+}
+
+model CartItem {
+  id        String         @id @default(uuid()) @db.Uuid
+  cartId    String         @db.Uuid
+  variantId String         @db.Uuid
+  quantity  Int
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, variantId])
+}
+
+model Order {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  orderNumber            String                  @unique @db.VarChar(40)
+  cartId                 String?                 @unique @db.Uuid
+  lookupTokenHash        String?                 @db.Char(64)
+  customerId             String?                 @db.Uuid
+  branchId               String                  @db.Uuid
+  locationId             String                  @db.Uuid
+  actorId                String?                 @db.Uuid
+  contactName            String?                 @db.VarChar(120)
+  contactPhone           String?                 @db.VarChar(16)
+  source                 String?                 @db.VarChar(80)
+  medium                 String?                 @db.VarChar(80)
+  campaign               String?                 @db.VarChar(80)
+  campaignContent        String?                 @db.VarChar(80)
+  campaignTerm           String?                 @db.VarChar(80)
+  landingPage            String?                 @db.VarChar(24)
+  referralDomain         String?                 @db.VarChar(120)
+  channel                CommerceChannel
+  status                 CommerceOrderState
+  paymentStatus          CommercePaymentState    @default(UNPAID)
+  currency               String                  @db.Char(3)
+  subtotal               Decimal                 @db.Decimal(14, 2)
+  discountTotal          Decimal                 @default(0) @db.Decimal(14, 2)
+  discountReason         String?                 @db.VarChar(240)
+  deliveryFee            Decimal                 @default(0) @db.Decimal(14, 2)
+  taxTotal               Decimal?                @db.Decimal(14, 2)
+  total                  Decimal                 @db.Decimal(14, 2)
+  paid                   Decimal                 @default(0) @db.Decimal(14, 2)
+  refunded               Decimal                 @default(0) @db.Decimal(14, 2)
+  expiresAt              DateTime?               @db.Timestamptz(3)
+  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
+  cart                   Cart?                   @relation(fields: [cartId], references: [id], onDelete: Restrict)
+  customer               Customer?               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  branch                 Branch                  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  location               Location                @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  items                  OrderItem[]
+  history                OrderStatusHistory[]
+  payments               Payment[]
+  receipt                SaleReceipt?
+  fulfilment             Fulfilment?
+  reservations           StockReservation[]
+  attributionTouchpoints AttributionTouchpoint[]
+
+  @@index([branchId, createdAt])
+  @@index([status, expiresAt])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id        String         @id @default(uuid()) @db.Uuid
+  orderId   String         @db.Uuid
+  variantId String         @db.Uuid
+  sku       String         @db.VarChar(120)
+  /// Public catalogue presentation at purchase; absent on pre-snapshot lines.
+  selection Json?
+  quantity  Int
+  unitPrice Decimal        @db.Decimal(14, 2)
+  lineTotal Decimal        @db.Decimal(14, 2)
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  returns   ReturnLine[]
+
+  @@unique([orderId, variantId])
+}
+
+model OrderStatusHistory {
+  id         String              @id @default(uuid()) @db.Uuid
+  orderId    String              @db.Uuid
+  fromStatus CommerceOrderState?
+  toStatus   CommerceOrderState
+  actorId    String?             @db.Uuid
+  reason     String?             @db.VarChar(240)
+  createdAt  DateTime            @default(now()) @db.Timestamptz(3)
+  order      Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+}
+
+model Payment {
+  id        String               @id @default(uuid()) @db.Uuid
+  orderId   String               @db.Uuid
+  method    String               @db.VarChar(24)
+  amount    Decimal              @db.Decimal(14, 2)
+  currency  String               @db.Char(3)
+  status    CommercePaymentState
+  captured  Decimal              @default(0) @db.Decimal(14, 2)
+  refunded  Decimal              @default(0) @db.Decimal(14, 2)
+  actorId   String?              @db.Uuid
+  createdAt DateTime             @default(now()) @db.Timestamptz(3)
+  order     Order                @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  attempts  PaymentAttempt[]
+  history   PaymentHistory[]
+  refunds   Refund[]
+
+  @@index([orderId, createdAt])
+}
+
+model PaymentAttempt {
+  id                String                 @id @default(uuid()) @db.Uuid
+  paymentId         String                 @db.Uuid
+  provider          String                 @db.VarChar(24)
+  providerReference String                 @unique @db.VarChar(80)
+  status            CommercePaymentState   @default(PENDING)
+  createdAt         DateTime               @default(now()) @db.Timestamptz(3)
+  resolvedAt        DateTime?              @db.Timestamptz(3)
+  payment           Payment                @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  events            PaymentCallbackEvent[]
+
+  @@index([paymentId, createdAt])
+}
+
+model PaymentCallbackEvent {
+  id         String         @id @default(uuid()) @db.Uuid
+  provider   String         @db.VarChar(24)
+  eventId    String         @db.Uuid
+  attemptId  String         @db.Uuid
+  digest     String         @db.Char(64)
+  receivedAt DateTime       @default(now()) @db.Timestamptz(3)
+  attempt    PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, eventId])
+}
+
+model PaymentHistory {
+  id         String                @id @default(uuid()) @db.Uuid
+  paymentId  String                @db.Uuid
+  fromStatus CommercePaymentState?
+  toStatus   CommercePaymentState
+  actorId    String?               @db.Uuid
+  createdAt  DateTime              @default(now()) @db.Timestamptz(3)
+  payment    Payment               @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, createdAt])
+}
+
+model Refund {
+  id           String              @id @default(uuid()) @db.Uuid
+  paymentId    String              @db.Uuid
+  status       CommerceRefundState @default(REQUESTED)
+  amount       Decimal             @db.Decimal(14, 2)
+  currency     String              @db.Char(3)
+  reason       String              @db.VarChar(240)
+  requestedBy  String              @db.Uuid
+  decidedBy    String?             @db.Uuid
+  decisionNote String?             @db.VarChar(240)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  decidedAt    DateTime?           @db.Timestamptz(3)
+  payment      Payment             @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  returns      ReturnLine[]
+
+  @@index([paymentId, status])
+}
+
+model ReturnLine {
+  id          String              @id @default(uuid()) @db.Uuid
+  refundId    String              @db.Uuid
+  orderItemId String              @db.Uuid
+  quantity    Int
+  disposition CommerceDisposition
+  condition   String              @db.VarChar(240)
+  refund      Refund              @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  orderItem   OrderItem           @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@unique([refundId, orderItemId])
+  @@index([orderItemId])
+}
+
+model Fulfilment {
+  id       String                   @id @default(uuid()) @db.Uuid
+  orderId  String                   @unique @db.Uuid
+  method   CommerceFulfilmentMethod
+  address  String?                  @db.VarChar(360)
+  order    Order                    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  shipment Shipment?
+}
+
+model Shipment {
+  id           String          @id @default(uuid()) @db.Uuid
+  fulfilmentId String          @unique @db.Uuid
+  shippedAt    DateTime        @default(now()) @db.Timestamptz(3)
+  fulfilment   Fulfilment      @relation(fields: [fulfilmentId], references: [id], onDelete: Restrict)
+  events       DeliveryEvent[]
+}
+
+model DeliveryEvent {
+  id         String             @id @default(uuid()) @db.Uuid
+  shipmentId String             @db.Uuid
+  status     CommerceOrderState
+  actorId    String             @db.Uuid
+  createdAt  DateTime           @default(now()) @db.Timestamptz(3)
+  shipment   Shipment           @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+
+  @@index([shipmentId, createdAt])
+}
+
+model SaleReceipt {
+  id            String   @id @default(uuid()) @db.Uuid
+  orderId       String   @unique @db.Uuid
+  receiptNumber String   @unique @db.VarChar(40)
+  amountPaid    Decimal  @db.Decimal(14, 2)
+  balance       Decimal  @db.Decimal(14, 2)
+  currency      String   @db.Char(3)
+  issuedAt      DateTime @default(now()) @db.Timestamptz(3)
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+}

@@ -1,0 +1,55 @@
+name: Platform checks
+on:
+  pull_request:
+  push:
+    branches: [master, delivery/platform]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hair
+          POSTGRES_DB: hair_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:55432:5432"]
+        options: --health-cmd "pg_isready -U hair -d hair_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql://hair@127.0.0.1:55432/hair_test
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: corepack enable && pnpm install --frozen-lockfile
+      # Runs on every push to this workflow's branches, before the long gates can stop the job.
+      - name: Reject Prisma drift after a clean migration replay and deploy
+        run: |
+          psql "postgresql://hair@127.0.0.1:55432/postgres" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE hair_shadow'
+          pnpm exec prisma migrate diff --from-migrations prisma/schema/migrations --to-schema-datamodel prisma/schema --shadow-database-url postgresql://hair@127.0.0.1:55432/hair_shadow --exit-code
+          pnpm db:migrate
+          pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema --exit-code
+      - name: Configure disposable fixtures
+        run: |
+          for name in SEED_PASSWORD COMMERCE_TEST_CALLBACK_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm verify
+      - name: Require every discovered journey on desktop and mobile
+        run: node --import tsx scripts/browser-evidence.ts
+      - run: pnpm audit --prod --audit-level high
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('test-results/summary.json') != '' }}
+        with:
+          name: browser-outcomes
+          path: test-results/summary.json
+          if-no-files-found: error
+          retention-days: 5

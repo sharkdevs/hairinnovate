@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="440" viewBox="0 0 400 440">
+  <title>Curly study — a rounded halo of tight coils</title>
+  <defs>
+    <path id="coil" fill="none" stroke="#785347" stroke-linecap="round" stroke-width="2" d="M0 9C-8 2-1-5 6-3c8 2 6 13-1 13-5 0-7-6-3-8"/>
+    <g id="tuft"><use href="#coil"/><use href="#coil" x="15" y="-7"/><use href="#coil" x="29" y="2"/><use href="#coil" x="11" y="11"/></g>
+  </defs>
+  <path fill="#c99d9c" d="M0 0h400v440H0z"/>
+  <circle cx="190" cy="169" r="142" fill="#e1b5b1"/>
+  <path fill="#b98f90" d="M0 373c96-23 225-24 400-75v142H0z"/>
+  <path fill="#392927" d="M80 167c-13-11-11-26-2-35-3-15 4-27 16-32-3-13 6-27 20-30 3-15 12-24 27-24 7-13 18-17 31-14 12-11 25-10 36-4 13-6 28-2 36 6 14-3 28 3 34 15 14 0 26 8 29 22 16 4 24 13 25 28 10 6 16 18 12 31 11 11 11 24 4 36 7 13 6 26-3 36 2 14-4 27-15 33 0 14-9 25-22 28-6 14-17 19-31 17-12 10-25 9-38 4-13 8-25 5-35-2-16 5-29 3-38-6-13 4-27-2-32-13-16 0-25-9-28-22-15-6-22-17-19-30-11-11-13-24-6-36-4-3-3-6-1-8Z"/>
+  <g opacity=".95"><use href="#tuft" x="95" y="124"/><use href="#tuft" x="126" y="86"/><use href="#tuft" x="165" y="55"/><use href="#tuft" x="211" y="53"/><use href="#tuft" x="250" y="71"/><use href="#tuft" x="282" y="97"/><use href="#tuft" x="306" y="132"/><use href="#tuft" x="304" y="179"/><use href="#tuft" x="278" y="223"/><use href="#tuft" x="238" y="252"/><use href="#tuft" x="105" y="206"/><use href="#tuft" x="87" y="165"/><use href="#tuft" x="146" y="110"/><use href="#tuft" x="194" y="87"/><use href="#tuft" x="238" y="112"/><use href="#tuft" x="263" y="153"/></g>
+  <path fill="#834c3a" d="M169 213c7 43 10 69-4 87-13 18-44 23-67 41-29 22-44 58-52 99h301c-8-45-24-83-54-103-27-19-58-22-69-41-7-13-7-33-4-57Z"/>
+  <path fill="#663b30" d="M170 230l58-12c-8 29-10 55-5 76-20-5-44-35-53-64Z"/>
+  <path fill="#a9684e" d="M139 151c15 7 19 2 26-1 5 15 21 17 33 10 9 14 26 14 39 8 4 11 11 17 23 19 2 26-10 50-26 69-13 14-42 29-60 22-12-4-14-18-19-23-7-3-10-9-8-15-5-2-8-6-7-12l-8-4q-6-3-2-8l13-17c-3-12-8-28-4-48Z"/>
+  <path fill="#57332e" d="M142 191q13-8 26-2-10-11-26-3Zm37 0q16-10 34-1-14-13-32-6zm-35 9q10 6 21 0-12 2-23-4zm36 0q10 8 26 1l4-4q-16 7-30 1z"/>
+  <path fill="none" stroke="#7f4638" stroke-linecap="round" stroke-width="2" d="M152 204l-5 15q6 4 12 0m-6 31q7 4 16 1m7-27q5-1 9-6"/>
+  <path fill="#824136" d="M152 235q6-5 11-3 5-3 15-2-10 6-15 8-6 2-11-3zm3 4q11 1 21-6-6 12-17 11z"/>
+  <path fill="#af7154" d="M241 204c18-12 25 1 16 15-5 6-9 9-15 8z"/>
+  <path fill="none" stroke="#804a3c" stroke-width="2" stroke-linecap="round" d="M256 207q-9-3-11 11"/>
+  <circle cx="247" cy="228" r="4.3" fill="#f2d89e"/>
+  <path fill="none" stroke="#e2bb79" stroke-width="3" d="M247 233c-11 10-14 24-6 27 9 2 13-13 6-27Z"/>
+  <path fill="#eee2cf" d="M109 335c6 19 26 38 51 46 28 10 67 5 86-9 14-9 24-23 29-45 20 7 39 26 50 44 12 19 20 44 27 69H44c9-45 26-86 65-105Z"/>
+  <path fill="none" stroke="#c9b9a2" stroke-width="1.6" d="M100 344c11 29 46 48 79 49 50 1 87-21 104-61"/>
+</svg>

@@ -1,0 +1,1 @@
+Follow AGENTS.md and the delivery/decision logs. Trace every customer or staff action to an authorized API and database transaction. Verify with real PostgreSQL and browser journeys. Keep private source material and runtime secrets out of public history. Do not deploy, charge, refund or send a customer message without authorization.
