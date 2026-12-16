@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { CounterReceipt } from "@hair/contracts/counter";
 import { Money, localDate } from "@hair/ui";
 import { call, requirePerm, seg, StaffError } from "@/lib/api";
+import { BrandMark, Icon } from "@/components/sales-ui";
 import { PrintReceipt } from "./print-receipt";
 import "./receipt.css";
 
@@ -24,14 +25,16 @@ async function readReceipt(id: string) {
 function Totals({
   rows,
   currency,
+  strong,
 }: {
   rows: Record<string, string>;
   currency: string;
+  strong: string;
 }) {
   return (
-    <dl className="summary">
+    <dl className="sx-statement">
       {Object.entries(rows).map(([label, amount]) => (
-        <div key={label}>
+        <div key={label} data-strong={label === strong ? "true" : undefined}>
           <dt>{label}</dt>
           <dd>
             <Money amount={amount} currency={currency} />
@@ -54,23 +57,27 @@ export default async function ReceiptPage({
     <main
       id="main"
       tabIndex={-1}
-      className="receipt-page shell workspace stack"
+      className="sx receipt-page shell workspace stack"
     >
       <div className="actions">
-        <Link href={`/orders/${seg(id)}`} prefetch={false}>
+        <Link className="sx-back" href={`/orders/${seg(id)}`} prefetch={false}>
+          <Icon name="back" size={17} />
           Back to order
         </Link>
         <PrintReceipt />
       </div>
-      <div className="split">
+      <div className="sx-receipt-grid">
         <article
-          className="original-receipt panel stack"
+          className="original-receipt sx-receipt"
           aria-labelledby="receipt-title"
         >
-          <header>
-            <p className="eyebrow">Hair Innovate · Test sale</p>
+          <header className="sx-receipt-head">
+            <div className="sx-receipt-brand">
+              <BrandMark height={44} />
+              <p className="sx-receipt-name">Hair Innovate · Test sale</p>
+            </div>
             <h1 id="receipt-title">Customer receipt</h1>
-            <p>
+            <p className="sx-receipt-number">
               <strong>{original.receiptNumber}</strong>
             </p>
             <p>Order {original.orderNumber}</p>
@@ -78,9 +85,9 @@ export default async function ReceiptPage({
               Issued {localDate(original.issuedAt)} (Nairobi)
             </time>
           </header>
-          <ul aria-label="Items purchased">
+          <ul aria-label="Items purchased" className="sx-receipt-lines">
             {original.items.map((item) => (
-              <li className="record" key={item.sku}>
+              <li className="sx-receipt-line" key={item.sku}>
                 <div>
                   <strong>{item.name ?? "Item details not recorded"}</strong>
                   {Object.entries(item.attributes).map(([key, value]) => (
@@ -103,6 +110,7 @@ export default async function ReceiptPage({
           </ul>
           <Totals
             currency={currency}
+            strong="Total"
             rows={{
               Subtotal: original.subtotal,
               Discount: original.discount,
@@ -112,14 +120,15 @@ export default async function ReceiptPage({
             }}
           />
         </article>
-        <section className="panel stack" aria-labelledby="since-issue">
+        <section className="sx-panel stack" aria-labelledby="since-issue">
           <h2 id="since-issue">Since issue</h2>
-          <p>
+          <p className="sx-note">
             Only the original receipt prints. See the order for payment and
             refund history.
           </p>
           <Totals
             currency={currency}
+            strong="Current balance"
             rows={{
               "Later payments": current.laterPayments,
               "Approved refunds": current.refunded,

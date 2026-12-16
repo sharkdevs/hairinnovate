@@ -1,13 +1,19 @@
-import Link from "next/link";
-import { Empty, Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
+import { statusLabel, localDate } from "@hair/ui";
 import { call, requirePerm, seg, type List } from "@/lib/api";
 import type { Params } from "@/lib/queue";
+import { orderQuery, readOrderFilters, type RegisterSale } from "@/lib/orders";
 import {
-  orderQuery,
-  orderStatuses,
-  readOrderFilters,
-  type RegisterSale,
-} from "@/lib/orders";
+  ORDER_PAGE_SIZE,
+  nairobiParts,
+  orderTone,
+  pageRange,
+  paymentTone,
+  type RegisterChip,
+  type RegisterView,
+} from "@/lib/order-display";
+import { OrderRegister } from "@/components/order-register";
+import { PageHead } from "@/components/sales-ui";
+
 export default async function Orders({
   searchParams,
 }: {
@@ -23,112 +29,67 @@ export default async function Orders({
   const r = await call<List<RegisterSale> & { nextOffset: number | null }>(
     `admin/orders?${orderQuery(filters)}`,
   );
+  // Removing one filter keeps the other and returns to the first page.
+  const without = (key: "reference" | "status") => {
+    const query = orderQuery({ ...filters, [key]: "" }, 0);
+    return query ? `/orders?${query}` : "/orders";
+  };
+  const chips: RegisterChip[] = [];
+  if (reference)
+    chips.push({
+      key: "reference",
+      label: "Reference",
+      value: reference,
+      href: without("reference"),
+    });
+  if (status)
+    chips.push({
+      key: "status",
+      label: "Status",
+      value: statusLabel(status),
+      href: without("status"),
+    });
+  const { page, from, to } = pageRange(n, r.items.length);
+  const view: RegisterView = {
+    rows: r.items.map((o) => ({
+      id: o.id,
+      href: `/orders/${seg(o.id)}`,
+      orderNumber: o.orderNumber,
+      receiptNumber: o.receiptNumber,
+      channel: o.channel,
+      status: o.status,
+      statusTone: orderTone(o.status),
+      holdEnds:
+        o.status === "PENDING_PAYMENT" && o.expiresAt
+          ? { iso: o.expiresAt, text: localDate(o.expiresAt) }
+          : null,
+      paymentStatus: o.paymentStatus,
+      paymentTone: paymentTone(o.paymentStatus),
+      currency: o.currency,
+      total: o.total,
+      paid: o.paid,
+      balance: o.balance,
+      createdAt: o.createdAt,
+      ...nairobiParts(o.createdAt),
+    })),
+    reference,
+    status,
+    chips,
+    clearHref: "/orders",
+    filterKey: orderQuery(filters, 0),
+    queryKey: orderQuery(filters),
+    page,
+    from,
+    to,
+    previousHref: n > 0 ? href(Math.max(0, n - ORDER_PAGE_SIZE)) : null,
+    nextHref: r.nextOffset != null ? href(r.nextOffset) : null,
+  };
   return (
-    <>
-      <Heading eyebrow="Branch sales / Operations" title="Orders">
+    <div className="sx sx-orders">
+      <PageHead title="Orders">
         Review branch orders, payments, receipts and fulfilment.
-      </Heading>
-      <section className="panel stack">
-        <h2>Order register</h2>
-        {/* Remount on filter change: client navigation (Clear filters, back) does not re-apply a select's defaultValue. */}
-        <form key={orderQuery(filters, 0)} action="/orders" className="row">
-          <Field label="Order or receipt reference">
-            <input
-              name="reference"
-              type="search"
-              defaultValue={reference}
-              maxLength={64}
-              placeholder="Enter the full HI- or RCT- reference"
-            />
-          </Field>
-          <Field label="Order status">
-            <select name="status" defaultValue={status}>
-              <option value="">All statuses</option>
-              {orderStatuses.map((value) => (
-                <option key={value} value={value}>
-                  {statusLabel(value)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <button className="button secondary">Find reference</button>
-          {(reference || status) && <Link href="/orders">Clear filters</Link>}
-        </form>
-        {r.items.length ? (
-          <div className="scroll-table">
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    "Order",
-                    "Receipt",
-                    "Channel",
-                    "Status",
-                    "Payment",
-                    "Total",
-                    "Balance",
-                    "Created (Nairobi)",
-                  ].map((v) => (
-                    <th key={v}>{v}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {r.items.map((o) => (
-                  <tr key={o.id}>
-                    <td>
-                      <Link href={`/orders/${seg(o.id)}`}>{o.orderNumber}</Link>
-                    </td>
-                    <td>{o.receiptNumber ?? "—"}</td>
-                    <td>{o.channel}</td>
-                    <td>
-                      {statusLabel(o.status)}
-                      {o.status === "PENDING_PAYMENT" && o.expiresAt && (
-                        <>
-                          <br />
-                          <small>
-                            Hold ends{" "}
-                            <time dateTime={o.expiresAt}>
-                              {localDate(o.expiresAt)}
-                            </time>{" "}
-                            (Nairobi)
-                          </small>
-                        </>
-                      )}
-                    </td>
-                    <td>{statusLabel(o.paymentStatus)}</td>
-                    <td>
-                      <Money amount={o.total} currency={o.currency} />
-                    </td>
-                    <td>
-                      <Money amount={o.balance} currency={o.currency} />
-                    </td>
-                    <td>{localDate(o.createdAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty
-            title={reference || status ? "No matching order" : "No orders"}
-          >
-            {reference
-              ? "Check the full order or receipt reference and status for this branch."
-              : status
-                ? "No branch orders have this status."
-                : "Sales and online orders will appear here."}
-          </Empty>
-        )}
-        <div className="actions">
-          {n > 0 && (
-            <Link href={href(Math.max(0, n - 30))}>Previous orders</Link>
-          )}
-          {r.nextOffset != null && (
-            <Link href={href(r.nextOffset)}>Next orders</Link>
-          )}
-        </div>
-      </section>
-    </>
+      </PageHead>
+      <OrderRegister view={view} />
+    </div>
   );
 }

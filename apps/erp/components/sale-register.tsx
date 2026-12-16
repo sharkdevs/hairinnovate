@@ -5,6 +5,7 @@ import { Field, Money } from "@hair/ui";
 import { Submit } from "@hair/ui/forms";
 import type { CounterBasket, CounterQuote } from "@hair/contracts";
 import { previewSale } from "@/lib/sale-actions";
+import { owes } from "@/lib/order-display";
 import type { Person } from "@/lib/customer-options";
 import type { SaleSearch } from "@/lib/sale-choices";
 import { CustomerPicker } from "./customer-picker";
@@ -108,14 +109,14 @@ export function SaleRegister({
   return (
     <div
       ref={root}
-      className="split"
+      className="sx-builder"
       onKeyDown={(e) => {
         // Enter in a field never records the sale; staff choose Record sale.
         if (e.key === "Enter" && e.target instanceof HTMLInputElement)
           e.preventDefault();
       }}
     >
-      <section className="panel stack">
+      <section className="sx-panel stack">
         <h2>Sale items</h2>
         <Field label="Stock location">
           <select
@@ -142,7 +143,7 @@ export function SaleRegister({
           trade={channel === "TRADE"}
         />
       </section>
-      <section className="panel stack">
+      <section className="sx-panel stack">
         <h2>Sale details</h2>
         {canTrade && (
           <Field label="Sale channel">
@@ -199,71 +200,86 @@ export function SaleRegister({
             </Field>
           </details>
         )}
-        <h3>Basket quote</h3>
-        <div aria-live="polite">
-          {quote ? (
-            <dl className="summary">
-              {[
-                ["Subtotal", quote.subtotal],
-                ["Discount", quote.discount],
-                ["Total due", quote.total],
-                ["Balance after tender", quote.balance],
-              ].map(([label, amount]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <Money amount={amount} currency={quote.currency} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p>
-              {result && "error" in result
-                ? result.error
-                : basket
-                  ? "Pricing basket…"
-                  : "Choose the location, items and any required trade customer to view the quote."}
-            </p>
+        <div className="sx-group">
+          <h3>Basket quote</h3>
+          <div className="sx-quote" aria-live="polite">
+            {quote ? (
+              <dl className="sx-statement">
+                {[
+                  ["Subtotal", quote.subtotal],
+                  ["Discount", quote.discount],
+                  ["Total due", quote.total],
+                  ["Balance after tender", quote.balance],
+                ].map(([label, amount]) => (
+                  <div
+                    key={label}
+                    data-strong={label === "Total due" ? "true" : undefined}
+                  >
+                    <dt>{label}</dt>
+                    <dd
+                      data-tone={
+                        label === "Balance after tender"
+                          ? owes(amount)
+                            ? "bad"
+                            : "good"
+                          : undefined
+                      }
+                    >
+                      <Money amount={amount} currency={quote.currency} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="sx-quote-state">
+                {result && "error" in result
+                  ? result.error
+                  : basket
+                    ? "Pricing basket…"
+                    : "Choose the location, items and any required trade customer to view the quote."}
+              </p>
+            )}
+            {quote?.issue && <p className="notice error">{quote.issue}</p>}
+          </div>
+          {basket && (
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => refresh((r) => r + 1)}
+            >
+              Refresh quote
+            </button>
           )}
-          {quote?.issue && <p>{quote.issue}</p>}
         </div>
-        {basket && (
-          <button
-            className="button secondary"
-            type="button"
-            onClick={() => refresh((r) => r + 1)}
-          >
-            Refresh quote
-          </button>
-        )}
-        <Field label="Cash tender amount (KES)">
+        <div className="sx-group sx-tender">
+          <Field label="Cash tender amount (KES)">
+            <input
+              name="paid"
+              type="number"
+              min=".01"
+              step=".01"
+              required
+              value={paid}
+              onChange={(e) => setPaid(e.target.value)}
+            />
+          </Field>
           <input
-            name="paid"
-            type="number"
-            min=".01"
-            step=".01"
-            required
-            value={paid}
-            onChange={(e) => setPaid(e.target.value)}
+            type="hidden"
+            name="expectedPricing"
+            value={quote?.pricingKey ?? ""}
           />
-        </Field>
-        <input
-          type="hidden"
-          name="expectedPricing"
-          value={quote?.pricingKey ?? ""}
-        />
-        <label className="check">
-          <input
-            key={quote?.pricingKey ?? "unpriced"}
-            type="checkbox"
-            name="confirm"
-            required
-            disabled={!quote?.canSubmit}
-          />
-          I confirm the selected stock, customer and test cash tender.
-        </label>
-        <Submit disabled={!quote?.canSubmit}>Record sale</Submit>
+          <label className="check">
+            <input
+              key={quote?.pricingKey ?? "unpriced"}
+              type="checkbox"
+              name="confirm"
+              required
+              disabled={!quote?.canSubmit}
+            />
+            I confirm the selected stock, customer and test cash tender.
+          </label>
+          <Submit disabled={!quote?.canSubmit}>Record sale</Submit>
+        </div>
       </section>
     </div>
   );

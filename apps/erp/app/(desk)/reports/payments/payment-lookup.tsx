@@ -4,6 +4,8 @@ import Link from "next/link";
 import type { ReviewedPayment } from "@hair/contracts/payment-review";
 import { Field, Money, localDate, statusLabel } from "@hair/ui";
 import { Submit } from "@hair/ui/forms";
+import { paymentTone } from "@/lib/order-display";
+import { Pill } from "@/components/sales-ui";
 
 export type LookupState = {
   error?: string;
@@ -21,24 +23,25 @@ export function PaymentLookup({
     FormData
   >((_, form) => action(form), {});
   return (
-    <section className="panel stack">
+    <section className="sx-panel stack">
       <h2>Find a payment</h2>
-      <form className="form" action={submit}>
+      <form className="sx-lookup" action={submit}>
         <Field label="Payment ID or provider reference">
           <input
             name="reference"
+            className="sx-lens"
             required
             autoComplete="off"
             maxLength={80}
             aria-describedby="lookup-help"
           />
         </Field>
-        <p id="lookup-help" className="muted">
-          Use the exact reference, not a private access code. All times are in
-          Nairobi.
-        </p>
         <Submit>Find payment</Submit>
       </form>
+      <p id="lookup-help" className="sx-note">
+        Use the exact reference, not a private access code. All times are in
+        Nairobi.
+      </p>
       {error && !pending && (
         <p role="alert" className="notice error">
           {error}
@@ -84,23 +87,23 @@ export function PaymentLookup({
 
 export function PaymentDetails({ payment: p }: { payment: ReviewedPayment }) {
   return (
-    <article className="stack">
-      <div className="row between">
+    <article className="sx-pay">
+      <div className="sx-payment-head">
         <h3>
           <Link
-            className="token"
+            className="sx-order-link"
             prefetch={false}
             href={`/orders/${p.order.id}`}
           >
             {p.order.orderNumber}
           </Link>
         </h3>
-        <span className="pill">
+        <Pill tone={paymentTone(p.status)}>
           {statusLabel(p.method)} / {statusLabel(p.status)}
-        </span>
+        </Pill>
       </div>
-      <div className="two">
-        <div>
+      <div className="sx-pay-body">
+        <div className="sx-pay-facts">
           <p>
             Payment ID <span className="token">{p.paymentId}</span>
           </p>
@@ -123,9 +126,9 @@ export function PaymentDetails({ payment: p }: { payment: ReviewedPayment }) {
             </p>
           )}
         </div>
-        <div className="stack">
+        <div className="sx-attempts">
           {p.attempts.map((a) => (
-            <div key={a.id} className="callout">
+            <div key={a.id} className="sx-attempt">
               <strong>Attempt: {statusLabel(a.status)}</strong>
               <p className="token">{a.providerReference}</p>
               <p>Started {localDate(a.createdAt)}</p>
@@ -136,7 +139,7 @@ export function PaymentDetails({ payment: p }: { payment: ReviewedPayment }) {
               </p>
               {a.lateSuccessAt && (
                 <div
-                  className="notice stack"
+                  className="notice warn"
                   role="group"
                   aria-label="Late success exception"
                 >

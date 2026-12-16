@@ -123,7 +123,7 @@ export function PosItems({
             {failure} Choose Find items to try again.
           </p>
         )}
-        <p className="muted" aria-live="polite">
+        <p className="muted sx-search-help" aria-live="polite">
           {loading
             ? "Searching the catalogue…"
             : found
@@ -136,7 +136,7 @@ export function PosItems({
         const priced = quote?.items.find((x) => x.variantId === l.id),
           options = lineOptions(results, picked, lines, l);
         return (
-          <fieldset className="form" key={l.key}>
+          <fieldset className="form sx-line" key={l.key}>
             <legend>Sale line {i + 1}</legend>
             <div className="two">
               <Field label="Product option">
@@ -177,7 +177,7 @@ export function PosItems({
               </Field>
             </div>
             {priced && quote && (
-              <p>
+              <p className="sx-priced">
                 {trade ? "Approved trade price" : "Retail price"}:{" "}
                 <Money amount={priced.unitPrice} currency={quote.currency} />{" "}
                 per unit ·{" "}

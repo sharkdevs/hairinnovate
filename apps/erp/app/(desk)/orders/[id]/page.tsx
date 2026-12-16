@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
+import { Field, Money, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm, seg } from "@/lib/api";
 import { changeOrder } from "@/lib/sale-actions";
 import { openedBy, SIGN_IN_FIELD } from "@/lib/sign-in-guard";
+import { orderTone, owes } from "@/lib/order-display";
 import type { Detail } from "@/lib/orders";
+import { Amount, PageHead, Pill } from "@/components/sales-ui";
+
 function Confirm({ text }: { text: string }) {
   return (
     <label className="check">
@@ -14,6 +17,15 @@ function Confirm({ text }: { text: string }) {
     </label>
   );
 }
+
+// Money in hand reads green and money still owed or paid back reads red; everything else stays ink.
+function figureTone(label: string, amount: string) {
+  if (label === "Paid") return owes(amount) ? "good" : undefined;
+  if (label === "Balance") return owes(amount) ? "bad" : "good";
+  if (label === "Refunded") return owes(amount) ? "bad" : undefined;
+  return undefined;
+}
+
 export default async function OrderPage({
   params,
 }: {
@@ -37,43 +49,49 @@ export default async function OrderPage({
   )[o.status];
   const action = (target: string, op: Parameters<typeof changeOrder>[2]) =>
     changeOrder.bind(null, id, target, op, randomUUID());
+  const figures: Record<string, string> = {
+    "Items subtotal": o.subtotal,
+    Discount: o.discount,
+    [o.fulfilment?.method === "DELIVERY"
+      ? "Delivery fee"
+      : o.fulfilment?.method === "PICKUP"
+        ? "Pickup fee"
+        : "Fulfilment fee"]: o.deliveryFee,
+    ...(o.tax === null ? {} : { Tax: o.tax }),
+    Total: o.total,
+    Paid: o.paid,
+    Refunded: o.refunded,
+    Balance: o.balance,
+  };
   return (
-    <>
-      <Heading eyebrow={`Sales / ${o.channel}`} title={o.orderNumber}>
-        {localDate(o.createdAt)} (Nairobi) · {statusLabel(o.status)}
+    <div className="sx sx-detail">
+      <PageHead
+        title={o.orderNumber}
+        actions={
+          o.receipt && (
+            <Link
+              className="button secondary"
+              href={`/receipts/${seg(id)}`}
+              prefetch={false}
+            >
+              View receipt
+            </Link>
+          )
+        }
+      >
+        {localDate(o.createdAt)} (Nairobi) ·{" "}
+        <Pill tone={orderTone(o.status)}>{statusLabel(o.status)}</Pill>
         {o.receipt && ` · Receipt ${o.receipt.receiptNumber}`}
-      </Heading>
-      <div className="split">
+      </PageHead>
+      <div className="sx-split">
         <div className="stack">
-          <section className="panel stack">
+          <section className="sx-panel stack">
             <h2>Order summary</h2>
-            {o.receipt && (
-              <Link
-                className="button secondary"
-                href={`/receipts/${seg(id)}`}
-                prefetch={false}
-              >
-                View receipt
-              </Link>
-            )}
-            <dl className="summary">
-              {Object.entries({
-                "Items subtotal": o.subtotal,
-                Discount: o.discount,
-                [o.fulfilment?.method === "DELIVERY"
-                  ? "Delivery fee"
-                  : o.fulfilment?.method === "PICKUP"
-                    ? "Pickup fee"
-                    : "Fulfilment fee"]: o.deliveryFee,
-                ...(o.tax === null ? {} : { Tax: o.tax }),
-                Total: o.total,
-                Paid: o.paid,
-                Refunded: o.refunded,
-                Balance: o.balance,
-              }).map(([k, v]) => (
-                <div key={k}>
+            <dl className="sx-statement">
+              {Object.entries(figures).map(([k, v]) => (
+                <div key={k} data-strong={k === "Total" ? "true" : undefined}>
                   <dt>{k}</dt>
-                  <dd>
+                  <dd data-tone={figureTone(k, v)}>
                     <Money amount={v} currency={o.currency} />
                   </dd>
                 </div>
@@ -84,40 +102,49 @@ export default async function OrderPage({
               </div>
             </dl>
             {o.status === "PENDING_PAYMENT" && o.expiresAt && (
-              <p>
+              <p className="sx-note">
                 Stock hold ends{" "}
                 <time dateTime={o.expiresAt}>{localDate(o.expiresAt)}</time>{" "}
                 (Nairobi)
               </p>
             )}
-            {o.items.map((i) => (
-              <p key={i.id}>
-                <strong>
-                  {i.selection?.name ?? "Item details not recorded"}
-                </strong>
-                {i.selection &&
-                  Object.entries(i.selection.attributes)
-                    .map(([k, v]) => ` · ${k}: ${v}`)
-                    .join("")}
-                <br />
-                SKU: {i.sku} · {i.quantity} ×{" "}
-                <Money amount={i.unitPrice} currency={o.currency} /> ·{" "}
-                <Money amount={i.lineTotal} currency={o.currency} />
-              </p>
-            ))}
-            {o.contactName && (
-              <p>
-                {o.contactName} · {o.contactPhone}
-              </p>
-            )}
-            {o.fulfilment && (
-              <p>
-                {statusLabel(o.fulfilment.method)}
-                {o.fulfilment.address ? ` · ${o.fulfilment.address}` : ""}
-              </p>
+            <div className="sx-items">
+              {o.items.map((i) => (
+                <p className="sx-item" key={i.id}>
+                  <span className="sx-item-name">
+                    <strong>
+                      {i.selection?.name ?? "Item details not recorded"}
+                    </strong>
+                    {i.selection &&
+                      Object.entries(i.selection.attributes)
+                        .map(([k, v]) => ` · ${k}: ${v}`)
+                        .join("")}
+                  </span>
+                  <span className="sx-item-meta">
+                    SKU: {i.sku} · {i.quantity} ×{" "}
+                    <Money amount={i.unitPrice} currency={o.currency} /> ·{" "}
+                    <Money amount={i.lineTotal} currency={o.currency} />
+                  </span>
+                </p>
+              ))}
+            </div>
+            {(o.contactName || o.fulfilment) && (
+              <div className="sx-facts">
+                {o.contactName && (
+                  <p>
+                    {o.contactName} · {o.contactPhone}
+                  </p>
+                )}
+                {o.fulfilment && (
+                  <p>
+                    {statusLabel(o.fulfilment.method)}
+                    {o.fulfilment.address ? ` · ${o.fulfilment.address}` : ""}
+                  </p>
+                )}
+              </div>
             )}
             {o.attribution && (
-              <dl className="summary">
+              <dl className="sx-statement">
                 {Object.entries(o.attribution)
                   .filter(([, v]) => v)
                   .map(([k, v]) => (
@@ -135,11 +162,11 @@ export default async function OrderPage({
               </dl>
             )}
           </section>
-          <section className="panel stack">
+          <section className="sx-panel stack">
             <h2>Payments</h2>
             {!o.payments.length && <p>No payments recorded.</p>}
             {o.payments.map((p) => (
-              <article className="stack" key={p.id}>
+              <article className="sx-payment" key={p.id}>
                 <h3>
                   {p.method} · {statusLabel(p.status)}
                 </h3>
@@ -199,10 +226,10 @@ export default async function OrderPage({
                     </details>
                   )}
                 {p.refunds.map((r) => (
-                  <div className="callout" key={r.id}>
+                  <div className="sx-refund" key={r.id}>
                     <p>
-                      Refund request ·{" "}
-                      <Money amount={r.amount} currency={o.currency} /> ·{" "}
+                      <strong>Refund request</strong> ·{" "}
+                      <Amount amount={r.amount} currency={o.currency} /> ·{" "}
                       {statusLabel(r.status)}
                     </p>
                     <p>{r.reason}</p>
@@ -255,8 +282,16 @@ export default async function OrderPage({
           {o.channel === "POS" &&
             o.paymentStatus === "PARTIALLY_PAID" &&
             has(u, "sales.create") && (
-              <section className="panel stack">
+              <section className="sx-panel stack">
                 <h2>Balance payment</h2>
+                <p className="sx-due">
+                  <span>Balance due</span>
+                  <Amount
+                    amount={o.balance}
+                    currency={o.currency}
+                    tone={owes(o.balance) ? "bad" : "good"}
+                  />
+                </p>
                 {/* A recorded payment changes this key and remounts the form, so a recovered retry
                     cannot keep its old error or ticked confirmation beside the new balance. */}
                 <ActionForm
@@ -284,7 +319,7 @@ export default async function OrderPage({
               </section>
             )}
           {!o.receipt && has(u, "orders.manage") && next && (
-            <section className="panel stack">
+            <section className="sx-panel stack">
               <h2>Fulfilment</h2>
               <ActionForm action={action("", "status")}>
                 <input type="hidden" name="status" value={next} />
@@ -307,18 +342,20 @@ export default async function OrderPage({
               </ActionForm>
             </section>
           )}
-          <section className="panel stack">
+          <section className="sx-panel stack">
             <h2>Order history</h2>
-            {o.history.map((h) => (
-              <div key={h.id}>
-                <strong>{statusLabel(h.toStatus)}</strong>
-                <p>{localDate(h.createdAt)} (Nairobi)</p>
-                {h.reason && <p>{h.reason}</p>}
-              </div>
-            ))}
+            <ol className="sx-timeline">
+              {o.history.map((h) => (
+                <li key={h.id}>
+                  <strong>{statusLabel(h.toStatus)}</strong>
+                  <p>{localDate(h.createdAt)} (Nairobi)</p>
+                  {h.reason && <p>{h.reason}</p>}
+                </li>
+              ))}
+            </ol>
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }

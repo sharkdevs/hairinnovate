@@ -4,8 +4,10 @@ import type {
   PaymentReview,
   ReviewedPayment,
 } from "@hair/contracts/payment-review";
-import { Field, Heading, Money, statusLabel } from "@hair/ui";
+import { Field, Money, statusLabel } from "@hair/ui";
 import { call, issue, requirePerm, StaffError, text } from "@/lib/api";
+import { owes } from "@/lib/order-display";
+import { Amount, Icon, PageHead } from "@/components/sales-ui";
 import {
   PaymentDetails,
   PaymentLookup,
@@ -70,16 +72,16 @@ export default async function Payments({
   const href = (n: number) =>
     `/reports/payments?date=${date}&page=${n}#unsettled`;
   return (
-    <>
-      <Heading eyebrow="Management / Branch closing" title="Payment review">
+    <div className="sx sx-payments">
+      <PageHead title="Payment review">
         Check recorded cash and offline test payments. A screenshot is not proof
         of payment.
-      </Heading>
+      </PageHead>
       <div className="stack">
         <PaymentLookup action={lookup} />
-        <section className="panel stack">
+        <section className="sx-panel stack">
           <h2>Daily closing</h2>
-          <p>
+          <p className="sx-report-note">
             Cash counts when recorded, test payments when confirmed, and refunds
             when approved.
             <Link href="/reports" className="quiet-link">
@@ -88,7 +90,7 @@ export default async function Payments({
             </Link>{" "}
             use the order date instead.
           </p>
-          <Form className="actions" action="/reports/payments">
+          <Form className="sx-date-form" action="/reports/payments">
             <Field label="Business date (Nairobi)">
               <input
                 type="date"
@@ -105,12 +107,12 @@ export default async function Payments({
             </p>
           ) : report.rows.length ? (
             <div
-              className="scroll-table"
+              className="scroll-table sx-scroll"
               tabIndex={0}
               role="region"
               aria-label="Closing by method and currency"
             >
-              <table className="report-table">
+              <table className="report-table sx-table sx-table-compact">
                 <thead>
                   <tr>
                     {[
@@ -120,8 +122,12 @@ export default async function Payments({
                       "Approved refunds",
                       "Refunded",
                       "Net collected",
-                    ].map((h) => (
-                      <th key={h} scope="col">
+                    ].map((h, i) => (
+                      <th
+                        key={h}
+                        scope="col"
+                        className={i > 0 ? "sx-num" : undefined}
+                      >
                         {h}
                       </th>
                     ))}
@@ -133,15 +139,23 @@ export default async function Payments({
                       <th scope="row">
                         {statusLabel(r.method)} / {r.currency}
                       </th>
-                      <td>{r.payments}</td>
-                      <td>
-                        <Money currency={r.currency} amount={r.captured} />
+                      <td className="sx-num">{r.payments}</td>
+                      <td className="sx-num">
+                        <Amount
+                          currency={r.currency}
+                          amount={r.captured}
+                          tone={owes(r.captured) ? "good" : "quiet"}
+                        />
                       </td>
-                      <td>{r.refunds}</td>
-                      <td>
-                        <Money currency={r.currency} amount={r.refunded} />
+                      <td className="sx-num">{r.refunds}</td>
+                      <td className="sx-num">
+                        <Amount
+                          currency={r.currency}
+                          amount={r.refunded}
+                          tone={owes(r.refunded) ? "bad" : "quiet"}
+                        />
                       </td>
-                      <td>
+                      <td className="sx-num">
                         <Money currency={r.currency} amount={r.net} />
                       </td>
                     </tr>
@@ -150,17 +164,19 @@ export default async function Payments({
               </table>
             </div>
           ) : (
-            <p>No tenders or approved refunds on this date.</p>
+            <p className="sx-note">
+              No tenders or approved refunds on this date.
+            </p>
           )}
         </section>
         {report && (
           <section
-            className="panel stack"
+            className="sx-panel stack"
             id="late-successes"
             aria-labelledby="late-successes-title"
           >
             <h2 id="late-successes-title">Late success exceptions</h2>
-            <p>
+            <p className="sx-report-note">
               Signed test successes received on this date after their payment
               window expired. Each was rejected and is not in the closing above.
               Times are in Nairobi.
@@ -169,7 +185,9 @@ export default async function Payments({
               <PaymentDetails payment={p} key={p.paymentId} />
             ))}
             {!report.lateSuccesses.length && (
-              <p>No late success exceptions on this date.</p>
+              <p className="sx-note">
+                No late success exceptions on this date.
+              </p>
             )}
             {report.moreLateSuccesses && (
               <p className="notice">
@@ -180,9 +198,9 @@ export default async function Payments({
           </section>
         )}
         {report && (
-          <section className="panel stack" id="unsettled">
+          <section className="sx-panel stack" id="unsettled">
             <h2>Unsettled payments</h2>
-            <p>
+            <p className="sx-report-note">
               Latest attempt for each uncaptured test payment, across all dates.
               Search the payment ID for earlier attempts. Times are in Nairobi.
             </p>
@@ -190,19 +208,25 @@ export default async function Payments({
               <PaymentDetails payment={p} key={p.paymentId} />
             ))}
             {!report.unsettled.length && (
-              <p>No unsettled payments on this page.</p>
+              <p className="sx-note">No unsettled payments on this page.</p>
             )}
             <div className="actions">
               {Number(page) > 1 && (
-                <Link href={href(Number(page) - 1)}>Previous payments</Link>
+                <Link className="sx-page-link" href={href(Number(page) - 1)}>
+                  <Icon name="left" size={16} />
+                  Previous payments
+                </Link>
               )}
               {report.hasMore && (
-                <Link href={href(Number(page) + 1)}>Next payments</Link>
+                <Link className="sx-page-link" href={href(Number(page) + 1)}>
+                  Next payments
+                  <Icon name="right" size={16} />
+                </Link>
               )}
             </div>
           </section>
         )}
       </div>
-    </>
+    </div>
   );
 }

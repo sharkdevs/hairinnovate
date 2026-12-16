@@ -1,12 +1,110 @@
+/* The customer receipt: a branded sheet on screen, the same content alone when printed. */
 .receipt-page {
-  max-width: 65rem;
+  max-width: 64rem;
   overflow-wrap: anywhere;
 }
 .receipt-page .actions {
   justify-content: space-between;
+  align-items: center;
 }
-.original-receipt h1 {
-  margin-block: 0.5rem 1rem;
+.sx .sx-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  color: var(--sx-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.sx .sx-back:hover {
+  color: var(--sx-accent);
+  text-decoration: underline;
+}
+.sx .sx-receipt-grid {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+  align-items: start;
+}
+@media (min-width: 58rem) {
+  .sx .sx-receipt-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(16rem, 1fr);
+  }
+}
+.sx .sx-receipt {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--sx-line);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 0.5rem 1.5rem -0.75rem rgb(25 25 33 / 0.18);
+}
+.sx .sx-receipt-head {
+  display: grid;
+  gap: 0.2rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--sx-line);
+}
+.sx .sx-receipt-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+.sx .sx-mark {
+  display: block;
+  flex-shrink: 0;
+  height: auto;
+}
+.sx .sx-receipt-name {
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.sx .sx-receipt h1 {
+  margin: 0 0 0.4rem;
+  font-family: inherit;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+.sx .sx-receipt-number strong {
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+}
+.sx .sx-receipt-head time {
+  color: var(--sx-muted);
+}
+.sx .sx-receipt-lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sx .sx-receipt-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--sx-line);
+}
+.sx .sx-receipt-line:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.sx .sx-receipt-line > div {
+  min-width: 0;
+}
+.sx .sx-receipt-line p {
+  color: var(--sx-muted);
+  font-size: 0.875rem;
+}
+.sx .sx-receipt-line > strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 @media print {
   .receipt-page .actions,
@@ -17,25 +115,31 @@
   body:has(.receipt-page) > next-route-announcer {
     display: none;
   }
-  .receipt-page,
-  .receipt-page .split,
-  .original-receipt {
+  .receipt-page.sx,
+  .receipt-page.sx .sx-receipt-grid,
+  .receipt-page.sx .original-receipt {
     display: block;
     width: 100%;
+    max-width: none;
     padding: 0;
     border: 0;
+    border-radius: 0;
+    box-shadow: none;
     background: white;
     color: black;
   }
-  .original-receipt h1 {
+  .receipt-page.sx .original-receipt h1 {
     font-size: 1.5rem;
   }
-  .original-receipt header,
-  .original-receipt li,
-  .original-receipt dl {
+  .receipt-page.sx .original-receipt header,
+  .receipt-page.sx .original-receipt li,
+  .receipt-page.sx .original-receipt dl {
     break-inside: avoid;
   }
-  .original-receipt header {
+  .receipt-page.sx .original-receipt header {
     margin-bottom: 1rem;
+  }
+  .receipt-page.sx .original-receipt :is(p, time, dt) {
+    color: #333;
   }
 }

@@ -95,7 +95,7 @@ export function CustomerPicker({
             {pending ? "Searching…" : "Find contacts"}
           </button>
         </div>
-        <p className="muted" aria-live="polite">
+        <p className="muted sx-search-help" aria-live="polite">
           {note}
         </p>
       </div>

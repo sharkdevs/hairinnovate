@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { Heading } from "@hair/ui";
 import { ActionForm } from "@hair/ui/forms";
 import { call, has, requirePerm, type List, type Location } from "@/lib/api";
 import { makeSale, searchSaleItems } from "@/lib/sale-actions";
 import { openedBy, SIGN_IN_FIELD } from "@/lib/sign-in-guard";
 import { SaleRegister } from "@/components/sale-register";
+import { PageHead } from "@/components/sales-ui";
 import type { Option } from "@/components/stock-fields";
 export default async function Pos({
   searchParams,
@@ -24,11 +24,11 @@ export default async function Pos({
       : Promise.resolve({ items: [] } as List<Option & { phone?: string }>),
   ]);
   return (
-    <>
-      <Heading eyebrow="Branch sales / Register" title="Point of sale">
+    <div className="sx sx-pos">
+      <PageHead title="Point of sale">
         Choose your stock location and items to see the amount due before
         recording a test cash tender.
-      </Heading>
+      </PageHead>
       <ActionForm action={makeSale.bind(null, randomUUID())} className="form">
         <input type="hidden" name={SIGN_IN_FIELD} value={openedBy(u)} />
         <SaleRegister
@@ -44,6 +44,6 @@ export default async function Pos({
           canDiscount={has(u, "discount.apply")}
         />
       </ActionForm>
-    </>
+    </div>
   );
 }
