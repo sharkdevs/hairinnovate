@@ -1048,6 +1048,11 @@
   font-size: 0.85rem;
   text-align: end;
 }
+/* The column header strip shares the row grid; keep its label in the header type. */
+.care-cols.care-priced > .care-min {
+  color: inherit;
+  font-size: inherit;
+}
 .care-consent .care-lozenge {
   margin-inline-end: 0.5rem;
 }
