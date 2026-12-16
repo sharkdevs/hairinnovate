@@ -304,7 +304,8 @@ test("an imported catalogue photo survives an unrelated edit unchanged", async (
     });
     await signIn(page);
     // Hold the editor's scripts so the server's HTML is showing. Hydration rewrites a textarea's
-    // stored text, so an edit made before it would be lost or land before the old text.
+    // stored text, so an edit made before it would be lost, and text selected before it would
+    // end up after the new text.
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const origin = new URL(erp).origin;
@@ -322,15 +323,24 @@ test("an imported catalogue photo survives an unrelated edit unchanged", async (
     const description = page.getByLabel("Description", { exact: true });
     await expect(description).toHaveValue("Synthetic copy");
     await expect(description).not.toBeEditable();
+    // Selecting the stored text to replace it is still possible; it must survive hydration.
+    await description.focus();
+    await page.keyboard.press("ControlOrMeta+A");
+    await expect(description).toHaveJSProperty("selectionStart", 0);
+    await expect(description).toHaveJSProperty(
+      "selectionEnd",
+      "Synthetic copy".length,
+    );
     release();
     await page.unrouteAll({ behavior: "wait" });
     await expect(description).toBeEditable();
+    await page.keyboard.insertText("Synthetic copy, corrected");
+    await expect(description).toHaveValue("Synthetic copy, corrected");
     const kept = page.getByLabel("Imported catalogue photo");
     await expect(kept).toHaveValue(photo);
     await expect(kept).toHaveAttribute("readonly", "");
     await expect(kept).toHaveAttribute("type", "text");
     await expect(page.getByLabel("Image URL")).toHaveCount(0);
-    await description.fill("Synthetic copy, corrected");
     await page.getByRole("button", { name: "Save product" }).click();
     await expect(page).toHaveURL(`${erp}/catalogue`);
     const saved = await db.product.findUniqueOrThrow({
