@@ -325,6 +325,12 @@ test("the chosen need, form service and guidance stay in step, and repeating a n
   await expect(guide).not.toContainText("custom wig specification below");
   await expect(page).not.toHaveURL(/need=/);
   await expect(page.locator("#service-type-hint")).not.toBeEmpty();
+  // The specification opened for the custom service closes again while it is untouched.
+  const style = page.getByLabel("Style", { exact: true });
+  await expect(style).toBeHidden();
+  await expect(
+    main.getByText("Custom wig specification", { exact: true }),
+  ).toBeVisible();
 
   // Picking the same need again reselects its service and brings the form back, keeping entries.
   const note = page.getByLabel("What do you have in mind?");
@@ -341,6 +347,17 @@ test("the chosen need, form service and guidance stay in step, and repeating a n
   await expect(page.locator("#request")).toBeInViewport();
   await expect(service).toBeFocused();
   await expect(note).toHaveValue("Synthetic note kept across need changes");
+  await expect(style).toBeVisible();
+
+  // An entry keeps the specification open, with its value, when another service is chosen.
+  await style.fill("Synthetic style kept");
+  await service.selectOption({ label: "Demo service assessment" });
+  await expect(style).toBeVisible();
+  await expect(style).toHaveValue("Synthetic style kept");
+  await custom.click();
+  await expect(service.locator("option:checked")).toHaveText(
+    "Demo custom wig consultation",
+  );
 
   // Clearing the choice keeps the selected service but drops the need-specific checklist.
   await line.getByRole("link", { name: "Clear choice" }).click();
@@ -354,4 +371,23 @@ test("the chosen need, form service and guidance stay in step, and repeating a n
   // The private status route stays one step away from the guide.
   await main.getByRole("link", { name: "Check a job" }).click();
   await expect(page).toHaveURL(/\/services\/status$/);
+});
+
+test("on a phone, leaving the custom deep link for another need closes the empty specification", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${shop}/services?need=custom#request`);
+  const main = page.getByRole("main");
+  const service = page.getByLabel("Service", { exact: true });
+  const style = page.getByLabel("Style", { exact: true });
+  await expect(style).toBeVisible();
+  await main.getByRole("link", { name: /Refresh a piece you own/ }).click();
+  await expect(service.locator("option:checked")).toHaveText(
+    "Demo service assessment",
+  );
+  await expect(style).toBeHidden();
+  await expect(page.getByLabel("Full name")).toBeAttached();
+  await main.getByRole("link", { name: /Order a custom wig/ }).click();
+  await expect(style).toBeVisible();
 });

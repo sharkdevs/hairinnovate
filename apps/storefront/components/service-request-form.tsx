@@ -107,9 +107,20 @@ function RequestForm({
       custom(values.type) || preferenceFields.some(([k]) => values[k]?.trim()),
   );
   const customChosen = custom(chosen);
+  const spec = useRef<HTMLDetailsElement>(null),
+    wasCustom = useRef(false);
   useEffect(() => {
-    if (customChosen) setSpecOpen(true);
-  }, [customChosen]);
+    if (customChosen === wasCustom.current) return;
+    wasCustom.current = customChosen;
+    if (customChosen) return setSpecOpen(true);
+    // Leaving a custom service closes an untouched specification; entries and errors keep it open.
+    const typed = [...(spec.current?.querySelectorAll("input") ?? [])].some(
+      (input) => input.value.trim(),
+    );
+    const e = state.errors ?? {};
+    if (!typed && !e.preferences && !preferenceFields.some(([k]) => e[k]))
+      setSpecOpen(false);
+  }, [customChosen, state.errors]);
   const summary = useRef<HTMLDivElement>(null),
     done = useRef<HTMLDivElement>(null),
     first = useRef<HTMLSelectElement>(null);
@@ -279,6 +290,7 @@ function RequestForm({
         />
       </Labelled>
       <details
+        ref={spec}
         open={specOpen}
         onToggle={(e) => setSpecOpen(e.currentTarget.open)}
       >
