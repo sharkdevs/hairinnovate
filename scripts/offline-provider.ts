@@ -9,6 +9,8 @@ import {
 import { assertTestEnvironment } from "./test-environment";
 
 const api = "http://127.0.0.1:4100/api/v1";
+// The retained local pilot database and the separate local merchant preview database, both loopback.
+const operatorDatabases = new Set(["/hair_local", "/hair_merchant"]);
 type Outcome = TestCallback["status"];
 
 function assertLocalOperator(env: NodeJS.ProcessEnv) {
@@ -21,12 +23,12 @@ function assertLocalOperator(env: NodeJS.ProcessEnv) {
     !db ||
     !["postgres:", "postgresql:"].includes(db.protocol) ||
     !["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) ||
-    db.pathname !== "/hair_local" ||
+    !operatorDatabases.has(db.pathname) ||
     db.search ||
     db.hash
   )
     throw new Error(
-      "Operator settlement requires APP_ENV=local, a loopback hair_local database and the standard loopback pilot API.",
+      "Operator settlement requires APP_ENV=local, a loopback hair_local or hair_merchant database and the standard loopback pilot API.",
     );
 }
 
