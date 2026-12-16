@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Empty, Field, localDate } from "@hair/ui";
+import { Empty, localDate } from "@hair/ui";
 import type { GoodsReceipt, RegisterPage } from "@hair/contracts/stockroom";
 import { call, has, type List, type Staff } from "@/lib/api";
 import type { Option } from "./stock-fields";
+import { FilterChip, SearchField } from "./merchandise";
+import { removeFilter } from "./merchandise-filters";
+import "./merchandise.css";
+import "./stockroom.css";
 
 export type StockSearchParams = Promise<
   Record<string, string | string[] | undefined>
@@ -44,7 +48,7 @@ export function stockQuery(
   }
   const q = params.get("q") ?? "";
   const supplier = params.get("supplier") ?? "";
-  const product = params.get("product") ?? q;
+  const product = params.get("product") ?? "";
   const locationId = params.get("locationId") ?? "";
   const lowStock = path === "/inventory" && raw.lowStock === "true";
   if (lowStock) params.set("lowStock", "true");
@@ -60,7 +64,7 @@ export function stockQuery(
       offset: String(offset),
     });
     if (key === "suppliers") query.set("q", supplier);
-    else if (key === "variants") query.set("q", product);
+    else if (key === "variants") query.set("q", product || q);
     else {
       query.set("q", q);
       if (locationId) query.set("locationId", locationId);
@@ -80,7 +84,7 @@ export function stockQuery(
       return `${path}?${next}#${key}`;
     }
     return (
-      <nav className="actions" aria-label={`${label} pages`}>
+      <nav className="merch-pager" aria-label={`${label} pages`}>
         {number > 1 && (
           <Link prefetch={false} href={href(number - 1)}>
             Previous {label}
@@ -98,7 +102,36 @@ export function stockQuery(
       </nav>
     );
   }
-  return { path, q, locationId, supplier, product, lowStock, load, pager };
+  const documentPages: Register[] = [
+    "balances",
+    "movements",
+    "reconciliation",
+    "orders",
+    "receipts",
+  ];
+  const without = (key: string, pages: Register[]) =>
+    removeFilter(path, params, key, pages);
+  const filters = {
+    sku: without(
+      "q",
+      params.has("product") ? documentPages : [...documentPages, "variants"],
+    ),
+    location: without("locationId", documentPages),
+    supplier: without("supplier", ["orders", "receipts", "suppliers"]),
+    product: without("product", ["variants"]),
+    lowStock: without("lowStock", ["balances"]),
+  };
+  return {
+    path,
+    q,
+    locationId,
+    supplier,
+    product,
+    lowStock,
+    load,
+    pager,
+    filters,
+  };
 }
 
 type Query = ReturnType<typeof stockQuery>;
@@ -128,9 +161,10 @@ export function StockFilters({
   options: Awaited<ReturnType<typeof entryOptions>>;
 }) {
   const { locations, variants, suppliers } = options;
+  const location = locations.find((l) => l.id === query.locationId);
+  const { product } = query;
   return (
-    <section className="panel stack" id="variants">
-      <h2>Find stock</h2>
+    <section className="stock-search" id="variants" aria-label="Find stock">
       {/* Remount when the applied filters change: a client-side reset (Clear filters) does not re-apply a select's defaultValue. */}
       <form
         key={JSON.stringify([
@@ -141,76 +175,97 @@ export function StockFilters({
           query.lowStock,
         ])}
         action={query.path}
-        className="stack"
+        className="merch-tools"
+        role="search"
+        aria-label="Filter registers"
       >
-        <div className="two">
-          <Field label="Filter registers by SKU">
+        <SearchField
+          label="Filter registers by SKU"
+          value={query.q}
+          placeholder="Search by SKU"
+        />
+        <select
+          name="locationId"
+          aria-label="Filter registers by location"
+          defaultValue={query.locationId}
+        >
+          <option value="">All branch locations</option>
+          {locations.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+          {query.locationId && !location && (
+            <option value={query.locationId}>
+              Selected location not active here
+            </option>
+          )}
+        </select>
+        {suppliers && (
+          <input
+            type="search"
+            aria-label="Filter receipts and supplier options"
+            placeholder="Supplier"
+            name="supplier"
+            defaultValue={query.supplier}
+            maxLength={120}
+          />
+        )}
+        {variants && (
+          <input
+            type="search"
+            aria-label="Find a product for stock entry"
+            name="product"
+            defaultValue={product}
+            placeholder="Entry product or SKU"
+            maxLength={120}
+          />
+        )}
+        {query.path === "/inventory" && (
+          <label className="check">
             <input
-              type="search"
-              name="q"
-              defaultValue={query.q}
-              maxLength={120}
+              type="checkbox"
+              name="lowStock"
+              value="true"
+              defaultChecked={query.lowStock}
             />
-          </Field>
-          <Field label="Filter registers by location">
-            <select name="locationId" defaultValue={query.locationId}>
-              <option value="">All branch locations</option>
-              {locations.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-              {query.locationId &&
-                !locations.some((l) => l.id === query.locationId) && (
-                  <option value={query.locationId}>
-                    Selected location not active here
-                  </option>
-                )}
-            </select>
-          </Field>
-          {suppliers && (
-            <Field label="Filter receipts and supplier options">
-              <input
-                type="search"
-                name="supplier"
-                defaultValue={query.supplier}
-                maxLength={120}
-              />
-            </Field>
-          )}
-          {variants && (
-            <Field label="Find a product for stock entry">
-              <input
-                type="search"
-                name="product"
-                defaultValue={query.product === query.q ? "" : query.product}
-                placeholder="Product or SKU"
-                maxLength={120}
-              />
-            </Field>
-          )}
-        </div>
-        <div className="actions">
-          {query.path === "/inventory" && (
-            <label className="row">
-              <input
-                type="checkbox"
-                name="lowStock"
-                value="true"
-                defaultChecked={query.lowStock}
-              />
-              Low stock only (balances)
-            </label>
-          )}
-          <button className="button secondary">Apply filters</button>
-          <Link href={query.path}>Clear filters</Link>
-        </div>
+            Low stock only (balances)
+          </label>
+        )}
+        <button className="button secondary">Apply filters</button>
+        <Link href={query.path}>Clear filters</Link>
       </form>
+      <div className="merch-tools">
+        {query.q && (
+          <FilterChip label={`SKU: ${query.q}`} href={query.filters.sku} />
+        )}
+        {query.locationId && (
+          <FilterChip
+            label={`Location: ${location?.name ?? "Not active here"}`}
+            href={query.filters.location}
+          />
+        )}
+        {query.supplier && (
+          <FilterChip
+            label={`Supplier: ${query.supplier}`}
+            href={query.filters.supplier}
+          />
+        )}
+        {product && (
+          <FilterChip
+            label={`Entry: ${product}`}
+            href={query.filters.product}
+          />
+        )}
+        {query.lowStock && (
+          <FilterChip label="Low stock" href={query.filters.lowStock} />
+        )}
+      </div>
       {variants && (
         <>
           <p className="muted">
-            Entry forms use the options on this page. Product search overrides
-            the SKU filter for variant choices only.
+            Forms use this page’s options. Entry product overrides the SKU
+            search for variant choices only.
           </p>
           {!variants.items.length && (
             <p role="status">
@@ -240,36 +295,72 @@ export function ReceiptHistory({
   receipts: RegisterPage<GoodsReceipt>;
 }) {
   return (
-    <section className="panel stack" id="receipts">
+    <section className="merch-section" id="receipts">
       <h2>Receipt history</h2>
       {!receipts.items.length && (
         <Empty title="No matching receipts">
           Review the filters or post a receipt.
         </Empty>
       )}
-      {receipts.items.map((r) => (
-        <article className="record" key={r.id}>
-          <div className="wrap-anywhere">
-            <h3>
-              {r.supplier.name} · {r.deliveryReference}
-            </h3>
-            <p>
-              {r.location.name} · {r.actor.name} · {localDate(r.createdAt)}{" "}
-              Nairobi
-            </p>
-            {r.lines.map((l) => (
-              <p key={l.variantId}>
-                {l.variant.sku} · {l.accepted} accepted · {l.damaged} damaged ·{" "}
-                {l.short} short
-              </p>
-            ))}
-            <p className="muted">
-              Receipt {r.id} ·{" "}
-              {r.purchaseOrderId ? `PO ${r.purchaseOrderId}` : "Direct receipt"}
-            </p>
-          </div>
-        </article>
-      ))}
+      {!!receipts.items.length && (
+        <div
+          className="scroll-table"
+          tabIndex={0}
+          role="region"
+          aria-label="Receipt history"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>Delivery</th>
+                <th>Location</th>
+                <th>SKU & units</th>
+                <th>Received by</th>
+                <th>Time (Nairobi)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {receipts.items.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <b>{r.supplier.name}</b>
+                    <div>{r.deliveryReference}</div>
+                    <details>
+                      <summary>Reference</summary>
+                      Receipt {r.id} ·{" "}
+                      {r.purchaseOrderId
+                        ? `PO ${r.purchaseOrderId}`
+                        : "Direct receipt"}
+                    </details>
+                  </td>
+                  <td>{r.location.name}</td>
+                  <td>
+                    {r.lines.map((l) => (
+                      <div className="stock-line" key={l.variantId}>
+                        <b>{l.variant.sku}</b>
+                        <div>
+                          <span className="stock-positive">
+                            {l.accepted} accepted
+                          </span>{" "}
+                          ·{" "}
+                          <span
+                            className={l.damaged ? "stock-negative" : undefined}
+                          >
+                            {l.damaged} damaged
+                          </span>{" "}
+                          · {l.short} short
+                        </div>
+                      </div>
+                    ))}
+                  </td>
+                  <td>{r.actor.name}</td>
+                  <td>{localDate(r.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {query.pager("receipts", receipts)}
     </section>
   );

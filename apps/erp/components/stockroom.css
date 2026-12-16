@@ -1,0 +1,166 @@
+.stock-search {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.stockroom:not(:has(:target)) .merch-tabs a:first-child,
+.stockroom:has(#balances:target) a[href="#balances"],
+.stockroom:has(#movements:target) a[href="#movements"],
+.stockroom:has(#receipts:target) a[href="#receipts"],
+.stockroom:has(#reconciliation:target) a[href="#reconciliation"],
+.stockroom:has(#orders:target) a[href="#orders"],
+.stockroom:has(#purchasing:target) .merch-tabs a[href="#purchasing"] {
+  color: var(--ink);
+  border-color: currentColor;
+}
+.stock-search :is(.merch-tools, #suppliers):empty {
+  display: none;
+}
+.stock-search .merch-tools > input[type="search"] {
+  width: 12rem;
+  min-width: 0;
+}
+.stock-search .merch-tools > select {
+  max-width: min(100%, 16rem);
+}
+.stock-search .check {
+  font-weight: 500;
+  gap: 0.45rem;
+}
+.stockroom table {
+  min-width: 49rem;
+}
+.stockroom .stock-movements {
+  min-width: 65rem;
+}
+.stockroom thead th {
+  overflow-wrap: normal;
+}
+.stock-balances :is(th, td):nth-child(n + 3),
+.stock-movements :is(th, td):is(:nth-child(3), :nth-child(4)) {
+  text-align: right;
+}
+.stock-balances td:first-child,
+.stock-movements td:first-child {
+  font-weight: 600;
+}
+.stock-balances td:last-child {
+  min-width: 8rem;
+}
+.stock-balances .merch-status {
+  margin-left: 0.5rem;
+}
+.stockroom .stock-available {
+  font-weight: 700;
+}
+.stockroom .stock-negative,
+.stockroom .stock-positive {
+  font-weight: 600;
+  color: #aa372a;
+}
+.stockroom .stock-positive {
+  color: #156942;
+}
+.stockroom td details {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.stockroom td details > summary {
+  font-size: inherit;
+  padding-block: 0.25rem;
+  color: var(--accent);
+}
+.stock-line + .stock-line {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.stock-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.stock-progress progress {
+  width: 5rem;
+  height: 0.625rem;
+  accent-color: var(--accent);
+}
+.stock-actions,
+.stock-suppliers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+.stock-actions > details {
+  max-width: 100%;
+  min-width: 0;
+  align-self: start;
+  border-radius: 0.625rem;
+  background: var(--merch-band);
+  padding-inline: 0.875rem;
+}
+.stock-actions > details[open] {
+  flex-basis: 100%;
+}
+.stock-actions > details[open] > summary {
+  color: var(--accent);
+}
+.stock-actions details details {
+  border-top: 1px solid var(--line);
+}
+.stock-actions details > p {
+  margin-bottom: 0.75rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.stock-actions .form {
+  gap: 0.875rem;
+}
+.stock-actions select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.stock-receiving {
+  border: 0;
+  padding: 0;
+}
+.stock-receiving legend {
+  font-size: 0.9rem;
+  padding: 0 0 0.5rem;
+}
+.stock-suppliers {
+  list-style: none;
+  padding: 0;
+  margin-bottom: 0.875rem;
+}
+.stock-suppliers li {
+  padding: 0.375rem 0.625rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.stock-match {
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
+.stock-match .merch-status[data-state="matched"] {
+  color: #13663f;
+  background: #e5f6ec;
+}
+@media (max-width: 40rem) {
+  .stock-actions > details {
+    flex-basis: 100%;
+  }
+  .stockroom .stock-search .merch-tools > :is(select, input[type="search"]) {
+    max-width: 100%;
+    flex: 1 1 9.75rem;
+    width: auto;
+  }
+  .stockroom .stock-search .merch-tools > select {
+    flex-basis: 100%;
+  }
+}

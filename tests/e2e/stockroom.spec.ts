@@ -80,6 +80,16 @@ test("receiving against an older purchase order retains the source and reconcile
     await page.goto(`${erp}/procurement?q=${sku}`);
     await page.getByRole("link", { name: "Next purchase orders" }).click();
     await expect(page.locator("#orders")).toContainText("Supply 120");
+    const pending = page.locator("#orders").getByRole("row").filter({
+      hasText: "Supply 120",
+    });
+    await expect(pending).toContainText("0 of 5 received");
+    await expect(
+      pending.getByRole("progressbar", { name: `Received units for ${sku}` }),
+    ).toHaveAttribute("max", "5");
+    await expect(
+      page.getByRole("link", { name: `Remove SKU: ${sku}` }),
+    ).toHaveAttribute("href", "/procurement");
     await page.getByText("Record goods receipt", { exact: true }).click();
     const receipt = page.locator("details").filter({
       has: page.locator("summary", { hasText: "Record goods receipt" }),
@@ -160,6 +170,9 @@ test("receiving against an older purchase order retains the source and reconcile
     await expect(locationFilter).toHaveValue(location.id);
     await expect(lowOnly).toBeChecked();
     await expect(balanceHeading).toHaveText("Low stock by location");
+    await expect(
+      page.getByRole("link", { name: "Remove Low stock" }),
+    ).toHaveAttribute("href", `/inventory?q=${sku}&locationId=${location.id}`);
     await page.getByRole("link", { name: "Clear filters" }).click();
     await expect(page).toHaveURL(`${erp}/inventory`);
     await expect(skuFilter).toHaveValue("");
