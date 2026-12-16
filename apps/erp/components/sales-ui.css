@@ -659,6 +659,251 @@
   font-size: 0.8125rem;
 }
 
+/* Order register: every column stays visible at every width. From 80rem a fixed-layout table
+   truncates the long references; below that each row stacks into labelled fields. */
+.sx .sx-orders {
+  min-width: 0;
+  table-layout: fixed;
+}
+.sx .sx-orders th,
+.sx .sx-orders td {
+  padding-inline: 0.625rem;
+}
+.sx .sx-orders thead th {
+  white-space: normal;
+  line-height: 1.25;
+}
+.sx .sx-orders thead th[data-col="pick"] {
+  width: 3rem;
+}
+.sx .sx-orders thead th[data-col="receipt"] {
+  width: 9rem;
+}
+.sx .sx-orders thead th[data-col="channel"] {
+  width: 7rem;
+}
+.sx .sx-orders thead th[data-col="status"] {
+  width: 10.5rem;
+}
+.sx .sx-orders thead th[data-col="payment"] {
+  width: 8rem;
+}
+.sx .sx-orders thead th[data-col="total"],
+.sx .sx-orders thead th[data-col="balance"] {
+  width: 8.25rem;
+}
+.sx .sx-orders thead th[data-col="created"] {
+  width: 6.5rem;
+}
+.sx .sx-orders .sx-ident {
+  display: flex;
+  min-width: 0;
+}
+.sx .sx-orders .sx-order-link,
+.sx .sx-orders .sx-ref {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sx .sx-orders .sx-tile {
+  width: 1.625rem;
+  height: 1.625rem;
+}
+.sx .sx-orders .sx-pill {
+  max-width: 100%;
+  white-space: normal;
+}
+.sx .sx-orders .sx-hold {
+  white-space: normal;
+}
+.sx .sx-pick-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  cursor: pointer;
+}
+.sx .sx-pick-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 79.99rem) {
+  .sx .sx-orders,
+  .sx .sx-orders thead,
+  .sx .sx-orders tbody {
+    display: block;
+  }
+  .sx .sx-orders thead tr {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 0.6rem 0.875rem;
+    border-bottom: 1px solid var(--sx-line);
+    background: var(--sx-head);
+  }
+  .sx .sx-orders thead th:not(.sx-pick) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    box-shadow: none;
+  }
+  .sx .sx-orders thead th.sx-pick {
+    width: auto;
+    padding: 0;
+  }
+  .sx .sx-pick-text {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--sx-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .sx .sx-orders tbody tr {
+    display: grid;
+    grid-template-columns: var(--orders-cols);
+    align-items: start;
+    gap: 0.5rem 0.75rem;
+    padding: 0.8rem 0.875rem;
+    border-top: 1px solid var(--sx-line);
+  }
+  .sx .sx-orders tbody tr:first-child {
+    border-top: 0;
+  }
+  .sx .sx-orders tbody th.sx-pick,
+  .sx .sx-orders tbody td,
+  .sx .sx-orders tbody td.sx-num {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    white-space: normal;
+    text-align: left;
+  }
+  .sx .sx-orders tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.2rem;
+    color: var(--sx-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+  .sx .sx-orders tbody [data-col="pick"] {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+  }
+  .sx .sx-orders tbody [data-col="order"] {
+    grid-row: 1;
+  }
+  .sx .sx-orders tbody [data-col="status"] {
+    grid-row: 2;
+  }
+}
+@media (min-width: 48rem) and (max-width: 79.99rem) {
+  .sx .sx-orders {
+    --orders-cols: 2.5rem minmax(0, 1.2fr) minmax(0, 0.6fr) minmax(0, 1.4fr)
+      auto auto;
+  }
+  .sx .sx-orders tbody [data-col="pick"] {
+    grid-row: 1 / span 2;
+  }
+  .sx .sx-orders tbody [data-col="order"] {
+    grid-column: 2 / 4;
+  }
+  .sx .sx-orders tbody [data-col="status"] {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .sx .sx-orders tbody [data-col="payment"] {
+    grid-column: 5;
+    grid-row: 1;
+  }
+  .sx .sx-orders tbody [data-col="total"] {
+    grid-column: 6;
+    grid-row: 1;
+  }
+  .sx .sx-orders tbody [data-col="receipt"] {
+    grid-column: 2 / 4;
+    grid-row: 2;
+  }
+  .sx .sx-orders tbody [data-col="channel"] {
+    grid-column: 4;
+    grid-row: 2;
+  }
+  .sx .sx-orders tbody [data-col="created"] {
+    grid-column: 5;
+    grid-row: 2;
+  }
+  .sx .sx-orders tbody [data-col="balance"] {
+    grid-column: 6;
+    grid-row: 2;
+  }
+}
+@media (max-width: 47.99rem) {
+  .sx .sx-orders {
+    --orders-cols: 2.25rem minmax(0, 1fr) auto;
+  }
+  .sx .sx-orders tbody [data-col="order"],
+  .sx .sx-orders tbody [data-col="status"] {
+    grid-column: 2 / -1;
+  }
+  .sx .sx-orders tbody [data-col="payment"] {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .sx .sx-orders tbody [data-col="total"] {
+    grid-column: 3;
+    grid-row: 3;
+  }
+  .sx .sx-orders tbody [data-col="created"] {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  .sx .sx-orders tbody [data-col="balance"] {
+    grid-column: 3;
+    grid-row: 4;
+  }
+  .sx .sx-orders tbody [data-col="receipt"] {
+    grid-column: 2;
+    grid-row: 5;
+  }
+  .sx .sx-orders tbody [data-col="channel"] {
+    grid-column: 3;
+    grid-row: 5;
+  }
+}
+/* One shared set of columns keeps the fields aligned from row to row */
+@supports (grid-template-columns: subgrid) {
+  @media (max-width: 79.99rem) {
+    .sx .sx-orders tbody {
+      display: grid;
+      grid-template-columns: var(--orders-cols);
+      column-gap: 0.75rem;
+    }
+    .sx .sx-orders tbody tr {
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+    }
+  }
+}
+
 .sx .sx-foot {
   display: flex;
   flex-wrap: wrap;

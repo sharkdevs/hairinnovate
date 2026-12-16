@@ -163,27 +163,46 @@ function Filters({ view }: { view: RegisterView }) {
   );
 }
 
+// Each cell carries its own label: narrow screens stack a row into labelled fields instead of scrolling sideways.
+const columns = [
+  { key: "order", heading: "Order", label: "Order" },
+  { key: "receipt", heading: "Receipt", label: "Receipt" },
+  { key: "channel", heading: "Channel", label: "Channel" },
+  { key: "status", heading: "Status", label: "Status" },
+  { key: "payment", heading: "Payment", label: "Payment" },
+  { key: "total", heading: "Total", label: "Total" },
+  { key: "balance", heading: "Balance", label: "Balance" },
+  { key: "created", heading: "Created (Nairobi)", label: "Created" },
+] as const;
+const labelOf = Object.fromEntries(columns.map((c) => [c.key, c.label]));
+
 function OrderCells({ row }: { row: RegisterRow }) {
   return (
     <>
-      <td>
+      <td role="cell" data-col="order" data-label={labelOf.order}>
         <span className="sx-ident">
           <span className="sx-tile" data-tone="info">
             <Icon name="receipt" size={16} />
           </span>
-          <Link className="sx-order-link" href={row.href}>
+          <Link
+            className="sx-order-link"
+            href={row.href}
+            title={row.orderNumber}
+          >
             {row.orderNumber}
           </Link>
         </span>
       </td>
-      <td>
+      <td role="cell" data-col="receipt" data-label={labelOf.receipt}>
         {row.receiptNumber ? (
-          <span className="sx-ref">{row.receiptNumber}</span>
+          <span className="sx-ref" title={row.receiptNumber}>
+            {row.receiptNumber}
+          </span>
         ) : (
           <span className="sx-none">—</span>
         )}
       </td>
-      <td>
+      <td role="cell" data-col="channel" data-label={labelOf.channel}>
         <span className="sx-channel">
           <span className="sx-tile" data-tone="neutral">
             <Icon name={channelIcon(row.channel)} size={15} />
@@ -191,7 +210,7 @@ function OrderCells({ row }: { row: RegisterRow }) {
           {row.channel}
         </span>
       </td>
-      <td>
+      <td role="cell" data-col="status" data-label={labelOf.status}>
         <Pill tone={row.statusTone}>{statusLabel(row.status)}</Pill>
         {row.holdEnds && (
           <small className="sx-hold">
@@ -201,20 +220,30 @@ function OrderCells({ row }: { row: RegisterRow }) {
           </small>
         )}
       </td>
-      <td>
+      <td role="cell" data-col="payment" data-label={labelOf.payment}>
         <Pill tone={row.paymentTone}>{statusLabel(row.paymentStatus)}</Pill>
       </td>
-      <td className="sx-num">
+      <td
+        role="cell"
+        className="sx-num"
+        data-col="total"
+        data-label={labelOf.total}
+      >
         <Amount amount={row.total} currency={row.currency} />
       </td>
-      <td className="sx-num">
+      <td
+        role="cell"
+        className="sx-num"
+        data-col="balance"
+        data-label={labelOf.balance}
+      >
         <Amount
           amount={row.balance}
           currency={row.currency}
           tone={owes(row.balance) ? "bad" : "good"}
         />
       </td>
-      <td>
+      <td role="cell" data-col="created" data-label={labelOf.created}>
         <time className="sx-when" dateTime={row.createdAt}>
           <span>{row.date}</span>
           <span className="sx-time">{row.time}</span>
@@ -287,54 +316,63 @@ function Register({ view }: { view: RegisterView }) {
           role="region"
           aria-label="Orders table"
         >
-          <table className="sx-table">
+          <table className="sx-table sx-orders" role="table">
             <caption className="sx-sr">
               Orders {view.from}–{view.to}, newest first. Use the checkboxes to
               select orders.
             </caption>
-            <thead>
-              <tr>
-                <th scope="col" className="sx-pick">
-                  <input
-                    ref={pageBox}
-                    type="checkbox"
-                    aria-label="Select all orders on this page"
-                    checked={state === "all"}
-                    inert={!hydrated}
-                    onChange={() => setPicked(togglePage(selected, ids))}
-                  />
+            <thead role="rowgroup">
+              <tr role="row">
+                <th
+                  scope="col"
+                  role="columnheader"
+                  className="sx-pick"
+                  data-col="pick"
+                >
+                  <label className="sx-pick-all">
+                    <input
+                      ref={pageBox}
+                      type="checkbox"
+                      aria-label="Select all orders on this page"
+                      checked={state === "all"}
+                      inert={!hydrated}
+                      onChange={() => setPicked(togglePage(selected, ids))}
+                    />
+                    <span className="sx-pick-text">
+                      Select all orders on this page
+                    </span>
+                  </label>
                 </th>
-                {[
-                  "Order",
-                  "Receipt",
-                  "Channel",
-                  "Status",
-                  "Payment",
-                  "Total",
-                  "Balance",
-                  "Created (Nairobi)",
-                ].map((label) => (
+                {columns.map(({ key, heading }) => (
                   <th
-                    key={label}
+                    key={key}
                     scope="col"
+                    role="columnheader"
+                    data-col={key}
                     className={
-                      label === "Total" || label === "Balance"
+                      key === "total" || key === "balance"
                         ? "sx-num"
                         : undefined
                     }
                   >
-                    {label}
+                    {heading}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rows.map((row) => (
                 <tr
                   key={row.id}
+                  role="row"
                   data-selected={selected.has(row.id) ? "true" : undefined}
                 >
-                  <th scope="row" className="sx-pick">
+                  <th
+                    scope="row"
+                    role="rowheader"
+                    className="sx-pick"
+                    data-col="pick"
+                  >
                     <input
                       type="checkbox"
                       aria-label={`Select order ${row.orderNumber}`}
