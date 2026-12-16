@@ -381,7 +381,8 @@ async function checkoutDuringSave(page: Page, line: Locator) {
     await expect(page).toHaveURL(cart);
   } finally {
     release();
-    await page.unroute(cart);
+    // A plain unroute lets Playwright continue the held POST itself, racing the handler's continue.
+    await page.unrouteAll({ behavior: "wait" });
   }
   await expect(saving).toBeHidden();
 }
