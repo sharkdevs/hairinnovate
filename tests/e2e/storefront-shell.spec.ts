@@ -239,7 +239,8 @@ test("texture shortcuts and key pages fit every review width without hidden tags
             {
               sku: `SYN-LONG-${key}`,
               attributes: { Texture: longTexture },
-              price: "40.00",
+              // An invented five-digit price: the widest amount a two-up card must hold whole.
+              price: "48750.00",
             },
           ],
         },
@@ -318,6 +319,40 @@ test("texture shortcuts and key pages fit every review width without hidden tags
       const menu = page.getByRole("button", { name: "Menu" });
       if (await menu.isVisible()) await menu.click();
       expect(await overflow(page), `open menu at ${width}px`).toBe(0);
+      // A classic 15px scrollbar: media queries still see the viewport, the page gets 15px less.
+      await page.goto(
+        `${shop}/shop?texture=${encodeURIComponent(longTexture)}`,
+      );
+      const card = page.locator(".product-link", {
+        hasText: `Synthetic long texture ${key}`,
+      });
+      await expect(card.locator(".card-meta .money")).toBeVisible();
+      await page.addStyleTag({ content: "html { padding-inline-end: 15px; }" });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const fit = await card.evaluate((link) => {
+        const own = link.getBoundingClientRect();
+        const price = link.querySelector(".card-meta .money")!;
+        const parts = [".product-plate", ".card-meta .money"].map((s) =>
+          link.querySelector(s)!.getBoundingClientRect(),
+        );
+        return {
+          price: price.textContent,
+          // One rect per text node; distinct tops count the rendered lines.
+          lines: new Set(
+            [...price.getClientRects()].map((r) => Math.round(r.top)),
+          ).size,
+          inside: parts.every(
+            (r) => r.left >= own.left - 0.5 && r.right <= own.right + 0.5,
+          ),
+        };
+      });
+      expect(fit, `five-digit card at ${width}px`).toEqual({
+        price: "KSh 48,750.00",
+        lines: 1,
+        inside: true,
+      });
     }
   } finally {
     await db.product.updateMany({

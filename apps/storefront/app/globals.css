@@ -623,6 +623,8 @@ select[aria-invalid="true"] {
 }
 .product-link {
   display: grid;
+  /* The card keeps its column width; an unbreakable line can't widen the picture past the link. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 0.2rem;
   color: var(--ink);
@@ -2184,6 +2186,10 @@ select[aria-invalid="true"] {
     width: 2.5rem;
     min-width: 2.5rem;
     height: 2.5rem;
+  }
+  /* A whole five-digit price fits a two-up card at 320px, classic scrollbar included. */
+  .card-meta strong {
+    font-size: 0.95rem;
   }
 }
 @media (max-height: 30rem) {
