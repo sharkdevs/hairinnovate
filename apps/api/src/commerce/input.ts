@@ -1,7 +1,13 @@
 import { BadRequestException } from "@nestjs/common";
 import { z } from "zod";
 import { canonicalPhone } from "@hair/shared";
+import {
+  cashTender as tender,
+  counterBasket as saleQuote,
+  counterSale as sale,
+} from "@hair/validation";
 import { moneyPattern } from "./rules";
+export { tender, saleQuote, sale };
 
 export function read<S extends z.ZodTypeAny>(
   schema: S,
@@ -23,7 +29,6 @@ const phone = text(40).transform((value, ctx) => {
   ctx.addIssue({ code: "custom", message: "Invalid contact phone" });
   return z.NEVER;
 });
-const line = z.object({ variantId: uuid, quantity }).strict();
 export const empty = z.object({}).strict();
 export const cartItem = z
   .object({ variantId: uuid, quantity: z.number().int().min(0).max(1000) })
@@ -31,6 +36,7 @@ export const cartItem = z
 export const checkout = z
   .object({
     cartId: uuid,
+    reviewKey: z.string().regex(/^[0-9a-f]{64}$/),
     customer: z.object({ name: text(120), phone }).strict(),
     fulfilment: z.discriminatedUnion("method", [
       z.object({ method: z.literal("PICKUP") }).strict(),
@@ -69,28 +75,6 @@ export const callback = z
     status: z.enum(["SUCCEEDED", "FAILED"]),
   })
   .strict();
-export const tender = z.object({ method: z.literal("CASH"), amount }).strict();
-export const sale = z
-  .object({
-    customerId: uuid.optional(),
-    locationId: uuid.optional(),
-    channel: z.enum(["POS", "TRADE"]).default("POS"),
-    items: z.array(line).min(1).max(50),
-    tender,
-    discount: z
-      .object({ amount, reason: text(240) })
-      .strict()
-      .optional(),
-  })
-  .strict()
-  .refine(
-    (x) => new Set(x.items.map((i) => i.variantId)).size === x.items.length,
-    "Duplicate variant",
-  )
-  .refine(
-    (x) => x.channel !== "TRADE" || !!x.customerId,
-    "Trade customer required",
-  );
 export const advance = z
   .object({
     status: z.enum([
@@ -134,6 +118,7 @@ export const decision = z
   .strict();
 export const list = z
   .object({
+    reference: text(64).optional(),
     offset: z.coerce.number().int().min(0).max(100000).default(0),
     limit: z.coerce.number().int().min(1).max(100).default(30),
     status: z
@@ -158,6 +143,7 @@ export const report = z
   })
   .strict();
 export type SaleInput = z.infer<typeof sale>;
+export type SaleQuoteInput = z.infer<typeof saleQuote>;
 export type CheckoutInput = z.infer<typeof checkout>;
 export type RefundInput = z.infer<typeof refund>;
 export type DecisionInput = z.infer<typeof decision>;

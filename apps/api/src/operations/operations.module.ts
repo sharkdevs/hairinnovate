@@ -342,6 +342,9 @@ class CommunicationsController {
   ) {
     return this.crm.notify(a, b);
   }
+  @Get("notifications") notices(@Actor() a: Staff, @Query() q: unknown) {
+    return this.crm.notices(a, q);
+  }
 }
 
 @Module({

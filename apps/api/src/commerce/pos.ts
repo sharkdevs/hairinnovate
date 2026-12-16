@@ -1,9 +1,10 @@
 import { BadRequestException } from "@nestjs/common";
+import type { CounterQuote } from "@hair/contracts";
 import { scopedCustomer } from "../operations/db-helpers";
-import { postMovement } from "../inventory/ledger";
+import { available, postMovement } from "../inventory/ledger";
 import { priceLines } from "./checkout";
-import type { SaleInput } from "./input";
-import { cents } from "./rules";
+import type { SaleInput, SaleQuoteInput } from "./input";
+import { cents, fingerprint } from "./rules";
 import {
   audit,
   boundedMoney,
@@ -22,6 +23,105 @@ import {
   type Tx,
 } from "./shared";
 
+function saleBranch(actor: Staff, input: SaleQuoteInput) {
+  const branchId = requireStaff(
+    actor,
+    "sales.create",
+    "catalogue.read",
+    "inventory.read",
+  );
+  if (input.channel === "TRADE") requireStaff(actor, "trade.manage");
+  if (input.customerId) requireStaff(actor, "customers.manage");
+  if (input.discount) requireStaff(actor, "discount.apply");
+  return branchId;
+}
+
+async function priceSale(
+  tx: Tx,
+  actor: Staff,
+  branchId: string,
+  input: SaleQuoteInput,
+) {
+  const stock = await location(tx, branchId, input.locationId);
+  if (input.customerId) await scopedCustomer(tx, actor, input.customerId);
+  const trade = input.channel === "TRADE";
+  if (trade && input.discount)
+    throw conflict("Trade orders require full approved pricing and settlement");
+  const { items, subtotal, currency } = await priceLines(
+    tx,
+    input.items,
+    trade ? { customerId: input.customerId!, branchId } : undefined,
+  );
+  const discount = cents(input.discount?.amount ?? "0"),
+    total = cents(subtotal) - discount,
+    paid = cents(input.tender?.amount ?? "0");
+  if (total <= 0n || (input.discount && discount === 0n))
+    throw new BadRequestException(
+      "Discount must be positive and less than the subtotal",
+    );
+  const balances = await tx.inventoryBalance.findMany({
+    where: {
+      locationId: stock.id,
+      variantId: { in: items.map((i) => i.variantId) },
+    },
+    select: {
+      variantId: true,
+      onHand: true,
+      reserved: true,
+      unavailable: true,
+    },
+  });
+  const units = new Map(balances.map((b) => [b.variantId, available(b)]));
+  const lines = items.map(
+    ({ variantId, sku, quantity, unitPrice, lineTotal }) => ({
+      variantId,
+      sku,
+      quantity,
+      unitPrice,
+      lineTotal,
+      available: units.get(variantId) ?? 0,
+    }),
+  );
+  const insufficient = lines.some((i) => i.available < i.quantity);
+  const issue = insufficient
+    ? "Not enough available stock at this location."
+    : paid > total
+      ? "The tender exceeds the basket total."
+      : trade && paid !== total
+        ? "Trade orders require full approved pricing and settlement."
+        : paid === 0n
+          ? "Enter the test cash tender."
+          : null;
+  const quote: CounterQuote = {
+    locationId: stock.id,
+    currency,
+    items: lines,
+    subtotal,
+    discount: boundedMoney(discount),
+    total: boundedMoney(total),
+    tender: boundedMoney(paid),
+    balance: boundedMoney(paid > total ? 0n : total - paid),
+    canSubmit: !issue,
+    issue,
+    pricingKey: fingerprint({
+      locationId: stock.id,
+      customerId: input.customerId,
+      channel: input.channel,
+      currency,
+      items: lines.map(({ variantId, quantity, unitPrice }) => ({
+        variantId,
+        quantity,
+        unitPrice,
+      })),
+      discount: boundedMoney(discount),
+      paid: boundedMoney(paid),
+    }),
+  };
+  return { quote, items, insufficient };
+}
+export async function quoteSale(tx: Tx, actor: Staff, input: SaleQuoteInput) {
+  return (await priceSale(tx, actor, saleBranch(actor, input), input)).quote;
+}
 async function cash(
   tx: Tx,
   actor: Staff,
@@ -56,35 +156,32 @@ export async function sell(
   input: SaleInput,
 ) {
   requireTestMode();
-  const branchId = requireStaff(actor, "sales.create");
-  if (input.discount) requireStaff(actor, "discount.apply");
+  const branchId = saleBranch(actor, input);
   return once(tx, `pos:${branchId}:${actor.id}`, key, input, async () => {
-    const stock = await location(tx, branchId, input.locationId);
-    if (input.customerId) await scopedCustomer(tx, actor, input.customerId);
-    const trade =
-      input.channel === "TRADE"
-        ? { customerId: input.customerId!, branchId }
-        : undefined;
-    const { items, subtotal, currency } = await priceLines(
+    const { items, quote, insufficient } = await priceSale(
       tx,
-      input.items,
-      trade,
+      actor,
+      branchId,
+      input,
     );
-    const discount = cents(input.discount?.amount ?? "0");
-    const total = cents(subtotal) - discount,
-      paid = cents(input.tender.amount);
-    if (
-      total <= 0n ||
-      (input.discount && discount === 0n) ||
-      paid <= 0n ||
-      paid > total
-    ) {
-      throw new BadRequestException("Invalid discount or tender");
-    }
-    if (trade && (paid !== total || input.discount))
+    if (input.expectedPricing && input.expectedPricing !== quote.pricingKey)
       throw conflict(
-        "Trade orders require full approved pricing and settlement",
+        "Basket pricing changed. Review the current quote before recording the sale.",
       );
+    if (quote.issue) {
+      if (insufficient || input.channel === "TRADE")
+        throw conflict(quote.issue);
+      throw new BadRequestException(quote.issue);
+    }
+    const {
+      subtotal,
+      total,
+      tender: paid,
+      discount,
+      balance,
+      currency,
+      locationId,
+    } = quote;
     const complete = paid === total;
     const status = complete ? "COMPLETED" : "CONFIRMED";
     const receiptNumber = reference("RCT");
@@ -92,7 +189,7 @@ export async function sell(
       data: {
         orderNumber: reference("HI"),
         branchId,
-        locationId: stock.id,
+        locationId,
         customerId: input.customerId,
         channel: input.channel,
         actorId: actor.id,
@@ -100,18 +197,18 @@ export async function sell(
         paymentStatus: complete ? "SUCCEEDED" : "PARTIALLY_PAID",
         subtotal,
         currency,
-        total: boundedMoney(total),
-        discountTotal: boundedMoney(discount),
+        total,
+        discountTotal: discount,
         discountReason: input.discount?.reason,
-        paid: boundedMoney(paid),
+        paid,
         items: { create: items },
         history: { create: { toStatus: status, actorId: actor.id } },
         fulfilment: { create: { method: "PICKUP" } },
         receipt: {
           create: {
             receiptNumber,
-            amountPaid: boundedMoney(paid),
-            balance: boundedMoney(total - paid),
+            amountPaid: paid,
+            balance,
             currency,
           },
         },
@@ -120,7 +217,7 @@ export async function sell(
     for (const i of items) {
       await postMovement(tx, {
         variantId: i.variantId,
-        locationId: stock.id,
+        locationId,
         quantityDelta: -i.quantity,
         type: "SALE",
         reason: "Branch sale",
@@ -128,16 +225,10 @@ export async function sell(
         actorId: actor.id,
       });
     }
-    const paymentId = await cash(
-      tx,
-      actor,
-      order.id,
-      boundedMoney(paid),
-      currency,
-    );
+    const paymentId = await cash(tx, actor, order.id, paid, currency);
     if (input.discount)
       await audit(tx, actor.id, "SALE_DISCOUNT_APPLIED", "Order", order.id, {
-        amount: boundedMoney(discount),
+        amount: discount,
         reason: input.discount.reason,
       });
     await event(tx, "OrderCreated", order.id, {

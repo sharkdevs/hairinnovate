@@ -30,6 +30,7 @@ model Branch {
   serviceJobs      ServiceJob[]
   tradeLists       TradePriceList[]
   conversations    Conversation[]
+  notifications    Notification[]
 }
 
 model Location {
@@ -172,8 +173,10 @@ model OutboxEvent {
   payload     Json
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   processedAt DateTime? @db.Timestamptz(3)
+  notice      Notification?
 
   @@index([processedAt, createdAt])
+  @@index([type, processedAt, createdAt])
 }
 
 model IdempotencyKey {

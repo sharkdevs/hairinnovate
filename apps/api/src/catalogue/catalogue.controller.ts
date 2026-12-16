@@ -14,7 +14,7 @@ import {
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { money, slug } from "@hair/validation";
+import { money, slug, variantAttributes as attributes } from "@hair/validation";
 import { availableQuantity, isCatalogueImage } from "@hair/shared";
 import type { StaffPrincipal } from "@hair/contracts";
 import { Db } from "../db";
@@ -22,9 +22,6 @@ import { Actor, Public, Requires } from "../auth/access";
 
 const name = z.string().trim().min(1).max(160);
 const sku = z.string().trim().min(1).max(100);
-const attributes = z
-  .record(z.string().trim().min(1).max(60), z.string().trim().min(1).max(100))
-  .refine((v) => Object.keys(v).length <= 24);
 const variant = z.strictObject({
   sku,
   price: money,
@@ -126,13 +123,17 @@ function project(row: Loaded, admin: boolean) {
     slug: row.slug,
     description: row.description,
     category: row.category,
-    media: row.media,
+    media: admin
+      ? row.media
+      : row.media.filter(({ url }) => isCatalogueImage(url)),
     variants: row.variants.map((v) => ({
       id: v.id,
       sku: v.sku,
       price: v.price.toFixed(2),
       currency: v.currency,
-      attributes: v.attributes,
+      attributes: admin
+        ? v.attributes
+        : (attributes.safeParse(v.attributes).data ?? {}),
       available: v.balances.reduce((n, b) => n + availableQuantity(b), 0),
       ...(admin ? { active: v.active, barcode: v.barcode } : {}),
     })),
