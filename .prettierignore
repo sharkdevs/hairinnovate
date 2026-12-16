@@ -1,0 +1,14 @@
+node_modules
+dist
+.local
+.impeccable/hook.cache.json
+.next
+.turbo
+playwright-report
+test-results
+pnpm-lock.yaml
+*.tsbuildinfo
+**/next-env.d.ts
+human_hair_center_docs
+Human_Hair_Center_Autonomous_Software_Delivery_Contract.md
+infra/recovery

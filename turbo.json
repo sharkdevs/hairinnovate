@@ -1,0 +1,23 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "tasks": {
+    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "typecheck": { "dependsOn": ["^build"], "outputs": [] }
+  },
+  "globalPassThroughEnv": [
+    "DATABASE_URL",
+    "API_BASE_URL",
+    "SEED_PASSWORD",
+    "PAYMENT_*",
+    "STORE_*",
+    "PILOT_*",
+    "APP_ENV",
+    "NEXT_TELEMETRY_DISABLED",
+    "PORT",
+    "PUBLIC_*"
+  ]
+}

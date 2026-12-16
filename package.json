@@ -1,0 +1,49 @@
+{
+  "name": "hair-innovate",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint apps packages tests scripts prisma playwright.config.ts",
+    "typecheck": "turbo run typecheck && tsc -p tsconfig.tests.json",
+    "test:unit": "node --import tsx --test \"tests/unit/*.test.ts\"",
+    "test:integration": "node --env-file-if-exists=.env.test --import tsx scripts/preflight.ts && node --env-file-if-exists=.env.test --import tsx --test --test-concurrency=1 \"tests/integration/*.test.ts\"",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke",
+    "test:a11y": "playwright test --grep @a11y",
+    "db:validate": "prisma validate --schema prisma/schema",
+    "db:generate": "prisma generate --schema prisma/schema",
+    "db:migrate": "prisma migrate deploy --schema prisma/schema",
+    "db:seed": "node --env-file-if-exists=.env --import tsx prisma/seed.ts",
+    "db:local": "node --env-file=.env scripts/postgres.mjs",
+    "env:local": "node scripts/local-env.mjs",
+    "env:test": "node scripts/local-env.mjs --test",
+    "db:test": "node --env-file=.env.test scripts/postgres.mjs",
+    "verify:local": "node --env-file=.env.test scripts/verify-local.mjs",
+    "db:research": "node --env-file=.env --import tsx prisma/import-research.ts",
+    "payment:simulate": "node --env-file=.env --import tsx scripts/simulate-payment.ts",
+    "verify": "node --import tsx scripts/preflight.ts && pnpm format:check && pnpm lint && pnpm db:validate && pnpm db:generate && pnpm typecheck && pnpm test:unit && pnpm db:migrate && pnpm db:seed && pnpm test:integration && pnpm build && pnpm test:e2e"
+  },
+  "devDependencies": {
+    "@hair/shared": "workspace:*",
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.66.0",
+    "@prisma/client": "6.19.3",
+    "@types/node": "24.19.5",
+    "embedded-postgres": "16.16.0-beta.19",
+    "eslint": "9.39.5",
+    "prettier": "3.10.3",
+    "prisma": "6.19.3",
+    "tsx": "4.23.16",
+    "turbo": "2.11.14",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0"
+  }
+}
