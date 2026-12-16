@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { Product } from "@/lib/api";
 import { catalogueCard } from "@/lib/catalogue-selection";
 import { Plate } from "./product-plate";
-import { productTexture } from "./texture-studies";
+import { isHairProduct, productTexture } from "./texture-studies";
 import { RetailMoney } from "./retail-money";
 
 export function demoProduct(product: Product) {
@@ -25,9 +25,12 @@ function options(product: Product, texture?: string) {
 export function ProductStock({
   product,
   texture,
+  counted,
 }: {
   product: Product;
   texture?: string;
+  /** The day of the stock count these numbers come from, when they aren't live. */
+  counted?: string;
 }) {
   const available = options(product, texture).reduce(
     (sum, v) => sum + Math.max(0, v.available),
@@ -35,7 +38,11 @@ export function ProductStock({
   );
   return (
     <span className={available ? "stock" : "stock sold-out"}>
-      {available ? `${available} available` : "Unavailable"}
+      {!available
+        ? "Unavailable"
+        : counted
+          ? `${available} counted ${counted}`
+          : `${available} available`}
     </span>
   );
 }
@@ -69,10 +76,12 @@ export function ProductList({
   items,
   texture,
   search,
+  counted,
 }: {
   items: Product[];
   texture?: string;
   search?: string;
+  counted?: string;
 }) {
   if (!items.length)
     return (
@@ -98,6 +107,7 @@ export function ProductList({
                 name={product.name}
                 media={mediaForTexture(product.media, name)[0]}
                 texture={name}
+                hair={isHairProduct(product)}
               />
             </div>
             <p className="card-category">
@@ -115,7 +125,11 @@ export function ProductList({
               <strong>
                 <ProductPrice product={product} texture={texture} />
               </strong>
-              <ProductStock product={product} texture={texture} />
+              <ProductStock
+                product={product}
+                texture={texture}
+                counted={counted}
+              />
             </div>
             {demoProduct(product) && (
               <small className="sample-note">Synthetic catalogue sample</small>

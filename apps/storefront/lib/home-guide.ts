@@ -1,5 +1,9 @@
 import type { RetailProduct } from "@hair/contracts";
-import { optionHref } from "@hair/shared";
+import {
+  isCatalogueImage,
+  isStudioIllustration,
+  optionHref,
+} from "@hair/shared";
 import { withRevision } from "@hair/shared/option-revision";
 import { inches } from "./hair-length";
 
@@ -122,4 +126,27 @@ export function typicalFall(n: number) {
   if (n <= 22) return "below the chest";
   if (n <= 26) return "around the middle of the back";
   return "towards the waist";
+}
+
+/**
+ * Each texture's first catalogue photo, from an in-stock product when there is one, keyed by
+ * lower-case texture name. Studio samples are not photos of a product and never count.
+ */
+export function textureCovers(items: readonly RetailProduct[]) {
+  const covers = new Map<string, { url: string; stocked: boolean }>();
+  for (const product of items) {
+    const url = product.media.find(
+      (m) => isCatalogueImage(m.url) && !isStudioIllustration(m.url),
+    )?.url;
+    if (!url) continue;
+    for (const v of product.variants) {
+      const texture = v.attributes.Texture?.trim().toLowerCase();
+      if (!texture) continue;
+      const stocked = v.available > 0;
+      const seen = covers.get(texture);
+      if (!seen || (stocked && !seen.stocked))
+        covers.set(texture, { url, stocked });
+    }
+  }
+  return Object.fromEntries([...covers].map(([name, { url }]) => [name, url]));
 }

@@ -2,6 +2,7 @@ import { withRevision } from "@hair/shared/option-revision";
 import { notFound } from "next/navigation";
 import { api, segment, ShopError, type Product } from "@/lib/api";
 import { demoProduct } from "@/components/catalogue";
+import { catalogueSnapshot } from "@/lib/data-mode";
 import { ProductOptions } from "@/components/product-options";
 import { byLength } from "@/lib/hair-length";
 import { initialChoice, type SelectionQuery } from "@/lib/variant-sharing";
@@ -31,6 +32,7 @@ export default async function ProductDetail({
       product={{ ...product, variants }}
       initial={initial}
       sample={demoProduct(product)}
+      counted={catalogueSnapshot()?.short}
     />
   );
 }

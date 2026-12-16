@@ -6,7 +6,6 @@ import {
   type CampaignLandingPage,
 } from "@hair/shared";
 
-export const campaignCookie = "hi_campaign";
 const tagKeys = ["source", "medium", "campaign", "content", "term"] as const;
 export type CampaignTag = (typeof tagKeys)[number];
 export type CampaignTags = Partial<Record<CampaignTag, string>>;

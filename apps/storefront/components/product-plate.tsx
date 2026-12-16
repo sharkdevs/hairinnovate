@@ -8,19 +8,23 @@ import { studyFor } from "./texture-studies";
 const photographed = new Set(["wave", "straight", "curly", "yaki"]);
 
 /**
- * Renders catalogue media. Staff-supplied photos always win; the four synthetic
- * studio sample paths map to their matching illustrative photo, and anything
- * unpictured (or a photo that fails to load) gets a neutral four-bundle photo
- * that never implies one particular texture.
+ * Renders catalogue media. Staff-supplied and imported photos always win; the four synthetic
+ * studio sample paths map to their matching illustrative photo. Anything unpictured (or a
+ * photo that fails to load) gets a neutral four-bundle photo when it is known to be hair,
+ * and a plain "no photo" tile otherwise, so a tool never shows hair.
  */
 export function Plate({
   media,
   name,
+  texture,
+  hair = Boolean(texture),
   eager = false,
 }: {
   media?: Product["media"][number];
   name: string;
   texture?: string;
+  /** Known to be hair: it has a texture or belongs to a hair range. */
+  hair?: boolean;
   eager?: boolean;
 }) {
   const [failed, setFailed] = useState<string>();
@@ -42,6 +46,20 @@ export function Plate({
     },
     [genuine],
   );
+  if (!genuine && !key && !hair)
+    return (
+      <figure
+        className="product-plate is-neutral"
+        role="img"
+        aria-label="No photograph of this item yet"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3.5" y="5" width="17" height="14" rx="2" />
+          <circle cx="9" cy="10" r="1.6" />
+          <path d="m4 17 5-4.5 3.5 3 2.5-2 5 4" />
+        </svg>
+      </figure>
+    );
   const src = genuine ?? `/photos/catalogue/${key ?? "assortment"}.webp`;
   const alt = genuine
     ? media?.alt || name

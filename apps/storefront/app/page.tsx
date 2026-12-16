@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { api, type Category, type Products } from "@/lib/api";
+import { catalogueSnapshot } from "@/lib/data-mode";
 import { Campaign } from "@/components/campaign";
 import { ProductList } from "@/components/catalogue";
 import { LengthGuide } from "@/components/length-guide";
@@ -9,6 +10,7 @@ import { type TextureIndex } from "@/components/texture-studies";
 import {
   lengthGroups,
   shelfLeads,
+  textureCovers,
   typicalFall,
   waveTexture,
 } from "@/lib/home-guide";
@@ -89,7 +91,11 @@ export default async function Home({
     <div className="studio-home">
       <Campaign wave={(textures && waveTexture(textures.items)) ?? null} />
       {textures ? (
-        <TextureShortcuts textures={textures.items} selected={active} />
+        <TextureShortcuts
+          textures={textures.items}
+          covers={all ? textureCovers(all.items) : {}}
+          selected={active}
+        />
       ) : (
         <div className="shell texture-shortcuts">
           <h1>Shop by texture</h1>
@@ -115,7 +121,11 @@ export default async function Home({
           </Link>
         </div>
         {shelf ? (
-          <ProductList items={shelf} texture={active || undefined} />
+          <ProductList
+            items={shelf}
+            texture={active || undefined}
+            counted={catalogueSnapshot()?.day}
+          />
         ) : (
           <div className="empty" role="status">
             <strong>The catalogue couldn’t be loaded</strong>
@@ -180,7 +190,9 @@ export default async function Home({
         </section>
       )}
 
-      {lengths.length > 1 && <LengthGuide lengths={lengths} />}
+      {lengths.length > 1 && (
+        <LengthGuide lengths={lengths} counted={catalogueSnapshot()?.short} />
+      )}
 
       {choices.length > 0 && (
         <section

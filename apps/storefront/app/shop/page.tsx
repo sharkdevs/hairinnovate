@@ -1,6 +1,7 @@
 import { Empty, Field, Heading } from "@hair/ui";
 import Link from "next/link";
 import { api, type Products, type Category } from "@/lib/api";
+import { catalogueSnapshot } from "@/lib/data-mode";
 import { shopFilters, type ShopQuery } from "@/lib/shop-filters";
 import { ProductList } from "@/components/catalogue";
 import {
@@ -31,11 +32,15 @@ export default async function Shop({
     p.set("page", String(newPage));
     return `/shop?${p}`;
   }
+  const snapshot = catalogueSnapshot();
   return (
     <>
       <Heading title="The catalogue">
         Find your shape by category or texture. Each piece opens to its price,
-        options and current availability.
+        options and{" "}
+        {snapshot
+          ? `stock as counted on ${snapshot.label}.`
+          : "current availability."}
       </Heading>
       <form
         className="filters"
@@ -112,6 +117,7 @@ export default async function Shop({
               items={products.items}
               texture={texture || undefined}
               search={q}
+              counted={snapshot?.day}
             />
           </section>
           <nav className="actions mt-6" aria-label="Product pages">

@@ -1,3 +1,8 @@
+import { catalogueSnapshotDate } from "@hair/shared";
+
+// Startup guard: a dated merchant preview needs a real date and a local or test environment.
+catalogueSnapshotDate(process.env);
+
 export default {
   // A local preview can build beside a running server (see docs/RUNBOOK.md); releases use .next.
   distDir: process.env.NEXT_DIST_DIR || ".next",

@@ -8,6 +8,7 @@ import {
   type TextureIndex,
 } from "@/components/texture-studies";
 import { api } from "@/lib/api";
+import { catalogueSnapshot } from "@/lib/data-mode";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -33,6 +34,7 @@ export default async function Layout({
   children: React.ReactNode;
 }) {
   const textures = await api<TextureIndex>("store/textures").catch(() => null);
+  const snapshot = catalogueSnapshot();
   return (
     <html lang="en">
       <body>
@@ -43,6 +45,11 @@ export default async function Layout({
           textures={sortedTextures(textures?.items ?? [])
             .slice(0, headerTextureLimit)
             .map((t) => t.name)}
+          notice={
+            snapshot
+              ? `Preview: ${snapshot.short} stock sheet, not live stock · test payments only`
+              : undefined
+          }
         />
         <main id="main" className="shop-main">
           {children}
@@ -66,11 +73,20 @@ export default async function Layout({
               <Link href="/guide">Shopping guide &amp; FAQs</Link>
               <Link href="/guide#pilot">Pilot data, returns &amp; terms</Link>
             </nav>
-            <p className="footer-note">
-              Pilot preview: products, prices and stock are synthetic and
-              checkout uses test payments only. Photos show illustrative models
-              and styles, not stock items, staff or showrooms.
-            </p>
+            {snapshot ? (
+              <p className="footer-note">
+                Preview: products and prices from Hair Innovate&rsquo;s{" "}
+                {snapshot.label} stock sheet. Stock counts are from that date,
+                not current availability, and checkout uses test payments only.
+                Product pictures include photographs and style illustrations.
+              </p>
+            ) : (
+              <p className="footer-note">
+                Pilot preview: products, prices and stock are synthetic and
+                checkout uses test payments only. Photos show illustrative
+                models and styles, not stock items, staff or showrooms.
+              </p>
+            )}
           </div>
         </footer>
       </body>

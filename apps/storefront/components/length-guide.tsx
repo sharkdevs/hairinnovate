@@ -40,7 +40,14 @@ function fallY(n: number) {
 const hair = (y: number) =>
   `M72 ${y} C68 ${(y + 70) / 2} 70 90 72 66 C76 22 144 22 148 66 C150 90 152 ${(y + 70) / 2} 148 ${y} Q138 ${y + 7} 128 ${y} C130 ${(y + 84) / 2} 138 102 136 78 C132 50 88 50 84 78 C82 102 90 ${(y + 84) / 2} 92 ${y} Q82 ${y + 7} 72 ${y} Z`;
 
-export function LengthGuide({ lengths }: { lengths: LengthChoice[] }) {
+export function LengthGuide({
+  lengths,
+  counted,
+}: {
+  lengths: LengthChoice[];
+  /** The date of a stock count the options come from, when it isn't live stock. */
+  counted?: string;
+}) {
   const [chosen, setChosen] = useState(
     lengths[Math.floor((lengths.length - 1) / 2)]!.inches,
   );
@@ -53,7 +60,10 @@ export function LengthGuide({ lengths }: { lengths: LengthChoice[] }) {
           <h2 id="length-title">Find your length</h2>
           <p>
             Hair lengths are measured stretched straight. Choose one to see
-            where it usually falls and the options in stock at that length.
+            where it usually falls and the options{" "}
+            {counted
+              ? `counted at that length on ${counted}.`
+              : "in stock at that length."}
           </p>
         </div>
         <figure className="length-figure" aria-hidden="true">
@@ -98,7 +108,11 @@ export function LengthGuide({ lengths }: { lengths: LengthChoice[] }) {
           </p>
         </div>
         <div className="length-options">
-          <h3>In stock at {length.label}</h3>
+          <h3>
+            {counted
+              ? `${length.label} options, counted ${counted}`
+              : `In stock at ${length.label}`}
+          </h3>
           <ul>
             {length.options.map((o) => (
               <li key={o.href}>
@@ -107,7 +121,7 @@ export function LengthGuide({ lengths }: { lengths: LengthChoice[] }) {
                   {o.detail && <span>{o.detail}</span>}
                   <span className="length-price">
                     <RetailMoney amount={o.price} currency={o.currency} /> ·{" "}
-                    {o.available} available
+                    {o.available} {counted ? "counted" : "available"}
                   </span>
                 </Link>
               </li>

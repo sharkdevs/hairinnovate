@@ -265,6 +265,74 @@ test("a manager corrects a multi-option product without losing edits or publishi
   }
 });
 
+test("an imported catalogue photo survives an unrelated edit unchanged", async ({
+  page,
+  request,
+}) => {
+  assertTestEnvironment(process.env);
+  const key = randomUUID().slice(0, 10);
+  const slug = `imported-photo-${key}`;
+  // A well-formed path for a fictitious product; the ERP never fetches it.
+  const photo = `/photos/merchant/${randomUUID().replaceAll("-", "").repeat(2)}.webp`;
+  const db = new PrismaClient();
+  try {
+    const { id: categoryId } = await db.category.findUniqueOrThrow({
+      where: { slug: "wigs" },
+    });
+    const { id } = await db.product.create({
+      data: {
+        categoryId,
+        slug,
+        name: `Synthetic imported piece ${key}`,
+        description: "Synthetic copy",
+        published: true,
+        media: {
+          create: [{ url: photo, alt: "Synthetic photo", position: 0 }],
+        },
+        variants: {
+          create: [
+            {
+              sku: `SYN-IMP-${key}`,
+              attributes: { Length: "14 in" },
+              price: "30.00",
+            },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    await signIn(page);
+    await page.goto(`${erp}/catalogue/${id}`);
+    const kept = page.getByLabel("Imported catalogue photo");
+    await expect(kept).toHaveValue(photo);
+    await expect(kept).toHaveAttribute("readonly", "");
+    await expect(kept).toHaveAttribute("type", "text");
+    await expect(page.getByLabel("Image URL")).toHaveCount(0);
+    await page
+      .getByLabel("Description", { exact: true })
+      .fill("Synthetic copy, corrected");
+    await page.getByRole("button", { name: "Save product" }).click();
+    await expect(page).toHaveURL(`${erp}/catalogue`);
+    const saved = await db.product.findUniqueOrThrow({
+      where: { id },
+      include: { media: true },
+    });
+    expect(saved.description).toBe("Synthetic copy, corrected");
+    expect(saved.media).toMatchObject([
+      { url: photo, alt: "Synthetic photo", position: 0 },
+    ]);
+    const response = await request.get(`${api}/store/products/${slug}`);
+    expect(response.status()).toBe(200);
+    expect((await response.json()).media).toMatchObject([{ url: photo }]);
+  } finally {
+    await db.product.updateMany({
+      where: { slug },
+      data: { published: false, archived: true },
+    });
+    await db.$disconnect();
+  }
+});
+
 test("manager reviews private evidence and publishes only the confirmed SKU", async ({
   page,
   request,

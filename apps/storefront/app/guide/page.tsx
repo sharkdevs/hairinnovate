@@ -1,9 +1,11 @@
 import { Heading } from "@hair/ui";
 import Link from "next/link";
+import { catalogueSnapshot } from "@/lib/data-mode";
 
 export const metadata = { title: "Shopping guide & FAQs" };
 
 export default function Guide() {
+  const snapshot = catalogueSnapshot();
   return (
     <>
       <div className="with-photo guide-intro">
@@ -23,11 +25,17 @@ export default function Guide() {
             src="/photos/sections/guide.webp"
             width={1200}
             height={800}
-            alt="Illustrative close-up of four hair swatches, left to right: Wave, Straight, Curly and Yaki"
+            alt={
+              snapshot
+                ? "Style illustration of four hair swatches: wavy, straight, curly and finely textured"
+                : "Illustrative close-up of four hair swatches, left to right: Wave, Straight, Curly and Yaki"
+            }
             loading="lazy"
           />
           <figcaption>
-            Textures, left to right: Wave, Straight, Curly and Yaki.
+            {snapshot
+              ? "Texture styles, illustrated. The shop lists the textures in this stock sheet."
+              : "Textures, left to right: Wave, Straight, Curly and Yaki."}
           </figcaption>
         </figure>
       </div>
@@ -98,10 +106,14 @@ export default function Guide() {
           </p>
           <h3>Is a pilot checkout a real purchase?</h3>
           <p>
-            No. The sample catalogue, stock and prices are for testing. A test
-            checkout does not take money or place a showroom order. Confirm the
-            total and payment instructions directly with Hair Innovate for a
-            real purchase; the WhatsApp number is not a payment instruction.
+            No.{" "}
+            {snapshot
+              ? `Products and prices come from Hair Innovate’s ${snapshot.label} stock sheet, and its stock counts are from that date, not current availability.`
+              : "The sample catalogue, stock and prices are for testing."}{" "}
+            A test checkout does not take money or place a showroom order.
+            Confirm the total and payment instructions directly with Hair
+            Innovate for a real purchase; the WhatsApp number is not a payment
+            instruction.
           </p>
           <Link href="/contact">Contact Hair Innovate</Link>
         </section>

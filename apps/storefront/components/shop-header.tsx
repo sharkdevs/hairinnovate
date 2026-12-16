@@ -21,7 +21,13 @@ export function Wordmark() {
   );
 }
 
-export function ShopHeader({ textures }: { textures: string[] }) {
+export function ShopHeader({
+  textures,
+  notice = "Pilot preview: synthetic catalogue and test payments only",
+}: {
+  textures: string[];
+  notice?: string;
+}) {
   const [open, setOpen] = useState<"menu" | "search" | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -51,7 +57,7 @@ export function ShopHeader({ textures }: { textures: string[] }) {
         <div className="shell">
           <p>
             <span className="pilot-dot" aria-hidden="true" />
-            Pilot preview: synthetic catalogue and test payments only
+            {notice}
           </p>
           <nav aria-label="Help links">
             <Link href="/track">Order updates</Link>

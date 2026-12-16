@@ -39,7 +39,7 @@ const media = z
         .max(2048)
         .refine(
           isCatalogueImage,
-          "Expected an approved HTTPS image or a studio illustration",
+          "Expected an approved HTTPS image, a studio illustration or an imported catalogue photo",
         ),
       alt: name,
     }),

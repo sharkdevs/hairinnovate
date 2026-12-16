@@ -18,6 +18,16 @@ export const manualChannels: Readonly<
   >
 >;
 export function isStudioIllustration(value: unknown): boolean;
+export function catalogueSnapshotDate(
+  env: Record<string, string | undefined>,
+): string | null;
+export function isMerchantPhoto(value: unknown): value is string;
+export const merchantPhotoLimits: Readonly<{ bytes: number; pixels: number }>;
+export function webpSize(
+  bytes: Uint8Array,
+): { width: number; height: number } | null;
+export function isSimpleLossyWebp(bytes: Uint8Array): boolean;
+export function isMerchantPhotoFile(bytes: Uint8Array): boolean;
 export function isCatalogueImage(value: unknown): boolean;
 export function describeOptions(attributes: Record<string, string>): string;
 export function optionHref(

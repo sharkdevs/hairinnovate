@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { cookieName } from "./data-mode";
 import type {
   CartStockLine,
   CheckoutReview,
@@ -62,7 +63,7 @@ export function text(form: FormData, key: string, max = 250) {
   return value.trim();
 }
 export async function capability(name: string) {
-  const raw = (await cookies()).get(`hi_${name}`)?.value;
+  const raw = (await cookies()).get(cookieName(name))?.value;
   if (!raw) return null;
   try {
     const [id, token] = JSON.parse(raw);
@@ -79,7 +80,7 @@ export async function capability(name: string) {
   return null;
 }
 export async function saveCapability(name: string, id: string, token: string) {
-  (await cookies()).set(`hi_${name}`, JSON.stringify([id, token]), {
+  (await cookies()).set(cookieName(name), JSON.stringify([id, token]), {
     path: "/",
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -87,7 +88,14 @@ export async function saveCapability(name: string, id: string, token: string) {
   });
 }
 export async function forget(name: string) {
-  (await cookies()).delete(`hi_${name}`);
+  (await cookies()).delete(cookieName(name));
+}
+/** A saved record that this API no longer has, or no longer accepts the saved token for. */
+export function isGone(error: unknown) {
+  return (
+    error instanceof ShopError &&
+    (error.status === 404 || error.status === 401 || error.status === 403)
+  );
 }
 export const segment = encodeURIComponent;
 

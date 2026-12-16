@@ -1,11 +1,13 @@
 "use server";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { campaignCookie, storedCampaign } from "./attribution";
+import { storedCampaign } from "./attribution";
+import { cookieName } from "./preview-scope";
 import {
   api,
   capability,
   forget,
+  isGone,
   problem,
   saveCapability,
   segment,
@@ -39,7 +41,17 @@ export async function addToCart(_: Result, form: FormData): Promise<Result> {
     return { error: "Enter a whole number from 1 to 1,000 to add." };
   try {
     let c = await capability("bag");
-    if (!c) {
+    let bag: Cart | null = null;
+    if (c) {
+      // A saved cart this catalogue doesn't have is replaced, not reported as an error.
+      bag = await api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
+        "X-Cart-Token": c.token,
+      }).catch((e: unknown) => {
+        if (isGone(e)) return null;
+        throw e;
+      });
+    }
+    if (!c || !bag) {
       const newCart = await api<Cart & { cartToken: string }>(
         "carts",
         "POST",
@@ -47,10 +59,10 @@ export async function addToCart(_: Result, form: FormData): Promise<Result> {
       );
       await saveCapability("bag", newCart.id, newCart.cartToken);
       c = { id: newCart.id, token: newCart.cartToken };
+      bag = newCart;
     }
     const path = `carts/${segment(c.id)}`,
       headers = { "X-Cart-Token": c.token };
-    const bag = await api<Cart>(path, "GET", undefined, headers);
     // A bag with an order never changes; the bag page explains it and offers a new bag.
     if (!bag.submitted) {
       const current =
@@ -221,7 +233,7 @@ async function checkout(
   const { name, phone, method, address } = values;
   try {
     const attribution = storedCampaign(
-      (await cookies()).get(campaignCookie)?.value,
+      (await cookies()).get(cookieName("campaign"))?.value,
     );
     const order = await api<Order & { lookupToken: string }>(
       trade ? "checkout/trade" : "checkout",

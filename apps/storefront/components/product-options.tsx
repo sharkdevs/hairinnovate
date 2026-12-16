@@ -2,11 +2,16 @@
 
 import { useState } from "react";
 import { Empty, Field, Heading } from "@hair/ui";
-import { describeOptions, mediaForTexture } from "@hair/shared";
+import {
+  describeOptions,
+  isStudioIllustration,
+  mediaForTexture,
+} from "@hair/shared";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import Link from "next/link";
 import type { RetailProduct } from "@hair/contracts";
 import { Plate } from "@/components/product-plate";
+import { isHairProduct } from "@/components/texture-studies";
 import { RetailMoney } from "@/components/retail-money";
 import { addToCart } from "@/lib/cart-actions";
 import { bagQuantityLimit } from "@/lib/bag-quantity";
@@ -17,15 +22,28 @@ export function ProductOptions({
   product,
   initial,
   sample,
+  counted,
 }: {
   product: Omit<RetailProduct, "variants"> & { variants: ShareOption[] };
   initial: { id?: string; notice: string };
   sample: boolean;
+  /** The date of the stock count behind these numbers, when they aren't live. */
+  counted?: string;
 }) {
   const [choice, setChoice] = useState(initial);
+  const stock = (n: number) =>
+    n < 1
+      ? "Unavailable"
+      : counted
+        ? `${n} counted ${counted}`
+        : `${n} available`;
   const selected = product.variants.find((v) => v.id === choice.id);
   const texture = selected?.attributes.Texture;
-  const media = selected ? mediaForTexture(product.media, texture) : [];
+  // With no option chosen, the product's own photos still show; texture studies wait for a choice.
+  const media = mediaForTexture(product.media, texture).filter(
+    (m) => selected || !isStudioIllustration(m.url),
+  );
+  const hair = isHairProduct(product);
   return (
     <div className="stack">
       <p>
@@ -35,7 +53,13 @@ export function ProductOptions({
       </p>
       <div className="split product-detail">
         <div>
-          <Plate eager media={media[0]} name={product.name} texture={texture} />
+          <Plate
+            eager
+            media={media[0]}
+            name={product.name}
+            texture={texture}
+            hair={hair}
+          />
           {media.length > 1 && (
             <div className="thumbnails">
               {media.slice(1).map((m, i) => (
@@ -44,6 +68,7 @@ export function ProductOptions({
                   name={product.name}
                   media={m}
                   texture={texture}
+                  hair={hair}
                 />
               ))}
             </div>
@@ -65,6 +90,11 @@ export function ProductOptions({
           </Heading>
           <section className="stack">
             <h2>Product options</h2>
+            {counted && (
+              <p className="detail-sample">
+                Quantities are from the {counted} stock count, not live stock.
+              </p>
+            )}
             {choice.notice && (
               <p role="status" className="notice">
                 {choice.notice}
@@ -97,11 +127,7 @@ export function ProductOptions({
                           {v.sku} ·{" "}
                           <RetailMoney amount={v.price} currency={v.currency} />
                         </small>
-                        <small>
-                          {v.available > 0
-                            ? `${v.available} available`
-                            : "Unavailable"}
-                        </small>
+                        <small>{stock(v.available)}</small>
                       </span>
                     </label>
                   ))}
@@ -118,10 +144,7 @@ export function ProductOptions({
                         amount={selected.price}
                         currency={selected.currency}
                       />{" "}
-                      ·{" "}
-                      {selected.available > 0
-                        ? `${selected.available} available`
-                        : "Unavailable"}
+                      · {stock(selected.available)}
                     </p>
                     <p>
                       {selected.available > 0

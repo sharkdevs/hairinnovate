@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
-import { isStudioIllustration } from "@hair/shared";
+import { isMerchantPhoto, isStudioIllustration } from "@hair/shared";
 import { Field, Money } from "@hair/ui";
 import { Submit } from "@hair/ui/forms";
 import { saveProduct } from "@/lib/catalogue-actions";
@@ -233,46 +233,48 @@ export function ProductEditor({
           Use only images approved for the storefront. The first is the
           catalogue image.
         </p>
-        {media.map(({ key, value }, i) => (
-          <fieldset className="form" key={key}>
-            <legend>Image {i + 1}</legend>
-            <input type="hidden" name="mediaRow" value={key} />
-            {error(`url-${key}`)}
-            <Field
-              label={
-                isStudioIllustration(value?.url)
-                  ? "Bundled studio illustration"
-                  : "Image URL"
-              }
-            >
-              <input
-                {...control(`url-${key}`)}
-                type={isStudioIllustration(value?.url) ? "text" : "url"}
-                readOnly={isStudioIllustration(value?.url)}
-                defaultValue={value?.url}
-                maxLength={2048}
-                required
-              />
-            </Field>
-            {error(`alt-${key}`)}
-            <Field label="Alternative text">
-              <input
-                {...control(`alt-${key}`)}
-                defaultValue={value?.alt}
-                maxLength={160}
-                required
-              />
-            </Field>
-            <button
-              type="button"
-              className="button secondary"
-              disabled={pending}
-              onClick={() => setMedia((v) => v.filter((r) => r.key !== key))}
-            >
-              Remove image {i + 1}
-            </button>
-          </fieldset>
-        ))}
+        {media.map(({ key, value }, i) => {
+          // Bundled and imported preview paths are kept as stored; new images are HTTPS addresses.
+          const kept = isStudioIllustration(value?.url)
+            ? "Bundled studio illustration"
+            : isMerchantPhoto(value?.url)
+              ? "Imported catalogue photo"
+              : null;
+          return (
+            <fieldset className="form" key={key}>
+              <legend>Image {i + 1}</legend>
+              <input type="hidden" name="mediaRow" value={key} />
+              {error(`url-${key}`)}
+              <Field label={kept ?? "Image URL"}>
+                <input
+                  {...control(`url-${key}`)}
+                  type={kept ? "text" : "url"}
+                  readOnly={!!kept}
+                  defaultValue={value?.url}
+                  maxLength={2048}
+                  required
+                />
+              </Field>
+              {error(`alt-${key}`)}
+              <Field label="Alternative text">
+                <input
+                  {...control(`alt-${key}`)}
+                  defaultValue={value?.alt}
+                  maxLength={160}
+                  required
+                />
+              </Field>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={pending}
+                onClick={() => setMedia((v) => v.filter((r) => r.key !== key))}
+              >
+                Remove image {i + 1}
+              </button>
+            </fieldset>
+          );
+        })}
         {media.length < 15 && (
           <div>
             <button

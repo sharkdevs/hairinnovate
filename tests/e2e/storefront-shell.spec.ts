@@ -342,7 +342,7 @@ test("texture shortcuts and key pages fit every review width without hidden tags
   ).toHaveText("Yaki selection");
 });
 
-test("catalogue photos prefer genuine media and fall back to the neutral assortment photo", async ({
+test("catalogue photos prefer genuine media and fall back to the assortment photo, or the plain mark for a non-hair item", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -378,7 +378,16 @@ test("catalogue photos prefer genuine media and fall back to the neutral assortm
         alt: /four hair bundles; not a photograph of this product/,
       },
     },
+    // A styling tool with no photo and no texture must not borrow a picture of hair.
+    {
+      slug: `photo-tool-${key}`,
+      sku: `SYN-PHOTO-3-${key}`,
+      url: undefined,
+      tool: true,
+      expected: { src: null, alt: "No photograph of this item yet" },
+    },
   ];
+  const toolCategory = `synthetic-tools-${key}`;
   const pixel = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
     "base64",
@@ -397,10 +406,13 @@ test("catalogue photos prefer genuine media and fall back to the neutral assortm
         const { id: locationId } = await tx.location.findUniqueOrThrow({
           where: { code: process.env.PILOT_LOCATION_CODE || "NBO-SHOP" },
         });
+        const { id: toolsId } = await tx.category.create({
+          data: { slug: toolCategory, name: `Synthetic tools ${key}` },
+        });
         for (const [i, fixture] of fixtures.entries()) {
           const product = await tx.product.create({
             data: {
-              categoryId,
+              categoryId: "tool" in fixture ? toolsId : categoryId,
               slug: fixture.slug,
               name: `Synthetic photo fixture ${i} ${key}`,
               description: "Isolated browser fixture.",
@@ -422,7 +434,10 @@ test("catalogue photos prefer genuine media and fall back to the neutral assortm
                 create: [
                   {
                     sku: fixture.sku,
-                    attributes: { Length: "12 in" },
+                    attributes:
+                      "tool" in fixture
+                        ? { Plug: "UK three-pin" }
+                        : { Length: "12 in" },
                     price: "40.00",
                   },
                 ],
@@ -443,9 +458,17 @@ test("catalogue photos prefer genuine media and fall back to the neutral assortm
       { timeout: 30000 },
     );
     const expectPhoto = async (
-      photo: Locator,
-      expected: (typeof fixtures)[number]["expected"],
+      plate: Locator,
+      expected: { src: string | null; alt: string | RegExp },
     ) => {
+      const photo = plate.locator("img");
+      if (expected.src === null) {
+        // No stand-in picture at all: a labelled, picture-free tile.
+        await expect(plate).toHaveAttribute("role", "img");
+        await expect(plate).toHaveAttribute("aria-label", expected.alt);
+        await expect(photo).toHaveCount(0);
+        return;
+      }
       await expect(photo).toHaveAttribute("src", expected.src);
       await expect(photo).toHaveAttribute("alt", expected.alt);
       await expect
@@ -459,11 +482,11 @@ test("catalogue photos prefer genuine media and fall back to the neutral assortm
     for (const { slug, sku, expected } of fixtures) {
       await page.goto(`${shop}/shop?q=${sku}`);
       const card = page.getByRole("link").filter({ hasText: sku });
-      await expectPhoto(card.locator("img"), expected);
+      await expectPhoto(card.locator(".product-plate"), expected);
       await card.click();
       await expect(page).toHaveURL(new RegExp(`/shop/${slug}`));
       await expectPhoto(
-        page.getByRole("main").locator(".product-detail .product-plate img"),
+        page.getByRole("main").locator(".product-detail .product-plate"),
         expected,
       );
     }
@@ -471,6 +494,10 @@ test("catalogue photos prefer genuine media and fall back to the neutral assortm
     await db.product.updateMany({
       where: { slug: { in: fixtures.map(({ slug }) => slug) } },
       data: { published: false, archived: true },
+    });
+    await db.category.updateMany({
+      where: { slug: toolCategory },
+      data: { archived: true },
     });
     await db.$disconnect();
   }

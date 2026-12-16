@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { campaignCookie, landingCampaign } from "./lib/attribution";
+import { landingCampaign } from "./lib/attribution";
+import { cookieName } from "./lib/preview-scope";
 
 export function proxy(request: NextRequest) {
   const response = NextResponse.next();
+  const campaignCookie = cookieName("campaign");
   if (
     request.method !== "GET" ||
     request.headers.get("purpose") === "prefetch" ||

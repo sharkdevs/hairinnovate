@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { Heading } from "@hair/ui";
-import { api, capability, segment, type ReviewedCart } from "@/lib/api";
+import { api, capability, isGone, segment, type ReviewedCart } from "@/lib/api";
 import { needsAttention } from "@/lib/bag-review";
 import { startCheckout } from "@/lib/cart-actions";
 import { BagSteps } from "@/components/bag-steps";
@@ -19,7 +19,11 @@ export default async function Checkout() {
     {
       "X-Cart-Token": c.token,
     },
-  );
+  ).catch((e: unknown) => {
+    if (isGone(e)) return null;
+    throw e;
+  });
+  if (!cart) redirect("/cart");
   // An order already exists: only an exact retry, which returns it, is offered.
   if (cart.submitted) return <OrderCheck bag={cart} />;
   // The cart page explains each line that needs a decision; never adjust it here.

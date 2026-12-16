@@ -1,13 +1,18 @@
 import Link from "next/link";
-import { sortedTextures, studyFor, type TextureIndex } from "./texture-studies";
-
-const portraits = new Set(["curly", "straight", "wave", "yaki"]);
+import {
+  sortedTextures,
+  textureCover,
+  type TextureIndex,
+} from "./texture-studies";
 
 export function TextureShortcuts({
   textures,
+  covers = {},
   selected,
 }: {
   textures: TextureIndex["items"];
+  /** A catalogue photo per lower-case texture name, for textures without a studio portrait. */
+  covers?: Record<string, string>;
   selected: string;
 }) {
   return (
@@ -39,7 +44,7 @@ export function TextureShortcuts({
             </Link>
           </li>
           {sortedTextures(textures).map(({ name }) => {
-            const key = studyFor(name).key;
+            const cover = textureCover(name, covers[name.toLowerCase()]);
             return (
               <li key={name}>
                 <Link
@@ -49,13 +54,8 @@ export function TextureShortcuts({
                   aria-current={selected === name ? "page" : undefined}
                 >
                   <span className="texture-photo">
-                    {portraits.has(key) ? (
-                      <img
-                        src={`/photos/textures/${key}.webp`}
-                        alt=""
-                        width={240}
-                        height={240}
-                      />
+                    {cover ? (
+                      <img src={cover} alt="" width={240} height={240} />
                     ) : (
                       <span className="texture-initial" aria-hidden="true">
                         {name.slice(0, 1)}

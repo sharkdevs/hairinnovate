@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { catalogueSnapshotDate } from "@hair/shared";
 import type {
   StaffPrincipal,
   RetailProduct,
@@ -11,7 +12,13 @@ import type {
 const base = (
   process.env.API_BASE_URL ?? "http://127.0.0.1:4100/api/v1"
 ).replace(/\/$/, "");
-export const STAFF_COOKIE = "hi_staff";
+// A dated catalogue preview (CATALOGUE_SNAPSHOT_DATE, as on its shop) keeps its own sign-in,
+// so switching a browser between preview databases leaves the other sign-in intact.
+// The same shared check as the shop; next.config.mjs refuses to start with an invalid date.
+const snapshot = catalogueSnapshotDate(process.env);
+export const STAFF_COOKIE = snapshot
+  ? `hi_${snapshot.replaceAll("-", "")}_staff`
+  : "hi_staff";
 export class StaffError extends Error {
   constructor(
     public status: number,
