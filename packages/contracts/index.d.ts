@@ -14,6 +14,9 @@ export interface StaffPrincipal {
   email: string;
   name: string;
   branchId: string;
+  /** Display only: the branch this account works in and its role codes; access uses permissions. */
+  branchName: string;
+  roles: string[];
   permissions: string[];
 }
 export interface Page<T> {

@@ -47,6 +47,8 @@ export function projectUser(
     email: user.email,
     name: user.name,
     branchId: user.branchId,
+    branchName: user.branch.name,
+    roles: [...new Set(user.roles.map((r) => r.role.code))].sort(),
     permissions: [
       ...new Set(
         user.roles.flatMap((r) =>

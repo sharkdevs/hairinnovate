@@ -61,6 +61,15 @@ test("staff and customer sessions cannot cross boundaries, logout revokes immedi
   );
   const who = await (await request("me", admin)).json();
   assert.ok(!("passwordHash" in who));
+  // Display context is the actor's own branch name and role codes, nothing about other accounts.
+  const branch = await db.branch.findUniqueOrThrow({
+    where: { id: who.branchId },
+  });
+  assert.equal(who.branchName, branch.name);
+  assert.deepEqual(who.roles, ["admin"]);
+  assert.deepEqual((await (await request("me", sales)).json()).roles, [
+    "sales",
+  ]);
 });
 test("disabled staff lose active access, including after reactivation", async () => {
   const email = `check-${randomUUID()}@example.test`;
