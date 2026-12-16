@@ -23,6 +23,22 @@ function salesCohort(branchId: string, from: Date, to: Date) {
     AND o."createdAt">=${from} AND o."createdAt"<${to} AND o.status NOT IN ('PENDING_PAYMENT','CANCELLED')`;
 }
 
+// Keep one row per order before joining split tenders and approved reversals.
+function salesFacts(branchId: string, from: Date, to: Date) {
+  return Prisma.sql`cohort AS (${salesCohort(branchId, from, to)}), tenders AS (
+      SELECT p."orderId",SUM(p.captured) AS paid,SUM(p.refunded) AS reversed,bool_and(p.currency=o.currency) AS currency_ok FROM "Payment" p
+      JOIN cohort o ON o.id=p."orderId" GROUP BY p."orderId"
+    ), reversals AS (
+      SELECT p."orderId",SUM(r.amount) AS refunded,bool_and(r.currency=p.currency) AS currency_ok FROM "Refund" r JOIN "Payment" p ON p.id=r."paymentId"
+      JOIN cohort o ON o.id=p."orderId" WHERE r.status='APPROVED' GROUP BY p."orderId"
+    )`;
+}
+
+const totals = Prisma.sql`SUM(o.total) AS gross,
+      SUM(COALESCE(r.refunded,0)) AS refunded,
+      SUM(o.total-COALESCE(t.paid,0)) AS balance,
+      SUM(COALESCE(t.paid,0)-COALESCE(r.refunded,0)) AS collected`;
+
 /** Order-created cohort, not a payment-date cashbook. Excludes unaccepted/cancelled orders. */
 export async function salesReport(
   tx: Tx,
@@ -43,13 +59,7 @@ export async function salesReport(
   // Match inventory to each original SKU/source. Aggregate tenders, approved reversals and units independently
   // before joining them to orders; joining the raw facts multiplies totals for split tenders and multiple lines.
   const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
-    WITH cohort AS (${salesCohort(branchId, from, to)}), tenders AS (
-      SELECT p."orderId",SUM(p.captured) AS paid,SUM(p.refunded) AS reversed,bool_and(p.currency=o.currency) AS currency_ok FROM "Payment" p
-      JOIN cohort o ON o.id=p."orderId" GROUP BY p."orderId"
-    ), reversals AS (
-      SELECT p."orderId",SUM(r.amount) AS refunded,bool_and(r.currency=p.currency) AS currency_ok FROM "Refund" r JOIN "Payment" p ON p.id=r."paymentId"
-      JOIN cohort o ON o.id=p."orderId" WHERE r.status='APPROVED' GROUP BY p."orderId"
-    ), dispositions AS (
+    WITH ${salesFacts(branchId, from, to)}, dispositions AS (
       SELECT l."orderId",bool_and(CASE WHEN rl.disposition='DISCARD' THEN m.id IS NULL
         ELSE COALESCE(m."quantityDelta"=rl.quantity AND m."variantId"=l."variantId" AND m."locationId"=o."locationId"
           AND ((rl.disposition='RESTOCK' AND m.type='RETURN' AND m."unavailableDelta"=0)
@@ -77,10 +87,8 @@ export async function salesReport(
       ${costs ? Prisma.sql`, CASE WHEN COUNT(cost)=COUNT(*) AND bool_and(sold=quantity) THEN SUM(cost) END AS cost` : Prisma.empty}
       FROM lines GROUP BY "orderId"
     )
-    SELECT o.channel::text AS channel,o.currency,COUNT(*)::int AS "orderCount",SUM(o.total) AS gross,
-      SUM(COALESCE(t.paid,0)) AS paid,SUM(COALESCE(r.refunded,0)) AS refunded,
-      SUM(o.total-COALESCE(t.paid,0)) AS balance,SUM(o.total-COALESCE(r.refunded,0)) AS net,
-      SUM(COALESCE(t.paid,0)-COALESCE(r.refunded,0)) AS collected,
+    SELECT o.channel::text AS channel,o.currency,COUNT(*)::int AS "orderCount",${totals},
+      SUM(COALESCE(t.paid,0)) AS paid,SUM(o.total-COALESCE(r.refunded,0)) AS net,
       COUNT(*) FILTER(WHERE g.matched IS NOT TRUE OR d.matched IS FALSE OR t.currency_ok IS FALSE OR r.currency_ok IS FALSE
         OR g.subtotal<>o.subtotal OR o.total<>o.subtotal+o."deliveryFee"+COALESCE(o."taxTotal",0)-o."discountTotal"
         OR o.paid<>COALESCE(t.paid,0)
@@ -121,6 +129,36 @@ export async function salesReport(
 
 export async function branchOverview(tx: Tx, actor: Staff, query: unknown) {
   const sales = await salesReport(tx, actor, query);
+  const branchId = requireStaff(actor, "reports.read");
+  const from = new Date(sales.from),
+    to = new Date(sales.to);
+  const prior = new Date(+from - (+to - +from));
+  // NULL groups the entire preceding interval, even when the boundary is mid-day.
+  // Only days with orders are returned, at most 367 Nairobi dates per currency.
+  const buckets = await tx.$queryRaw<
+    (Pick<Row, "currency" | "gross" | "collected" | "balance" | "refunded"> & {
+      date: string | null;
+    })[]
+  >(Prisma.sql`
+    WITH ${salesFacts(branchId, prior, to)}
+    SELECT CASE WHEN o."createdAt" >= ${from}
+      THEN to_char(o."createdAt" AT TIME ZONE 'Africa/Nairobi', 'YYYY-MM-DD') END AS date,
+      o.currency, ${totals}
+    FROM cohort o LEFT JOIN tenders t ON t."orderId"=o.id LEFT JOIN reversals r ON r."orderId"=o.id
+    GROUP BY 1, o.currency ORDER BY 1, o.currency`);
+  const daily = [],
+    previous = [];
+  for (const bucket of buckets) {
+    const amounts = {
+      currency: bucket.currency,
+      gross: fixed(bucket.gross),
+      collected: fixed(bucket.collected),
+      refunded: fixed(bucket.refunded),
+      balance: fixed(bucket.balance),
+    };
+    if (bucket.date === null) previous.push(amounts);
+    else daily.push({ date: bucket.date, ...amounts });
+  }
   const attribution = await tx.$queryRaw<
     {
       kind: "LANDING" | "MANUAL";
@@ -130,7 +168,7 @@ export async function branchOverview(tx: Tx, actor: Staff, query: unknown) {
       orderCount: number;
     }[]
   >(Prisma.sql`
-    WITH cohort AS (${salesCohort(requireStaff(actor, "reports.read"), new Date(sales.from), new Date(sales.to))}),
+    WITH cohort AS (${salesCohort(branchId, from, to)}),
     touches AS (
       SELECT o.id, o.currency, 'LANDING' AS kind, o.source, o.campaign FROM cohort o WHERE o."cartId" IS NOT NULL
       UNION ALL
@@ -146,5 +184,10 @@ export async function branchOverview(tx: Tx, actor: Staff, query: unknown) {
     )
     SELECT kind, currency, source, campaign, "orderCount" FROM ranked
     WHERE rank<=10 ORDER BY currency, kind, rank`);
-  return { ...sales, attribution };
+  return {
+    ...sales,
+    attribution,
+    daily,
+    previous: { from: prior.toISOString(), to: sales.from, rows: previous },
+  };
 }

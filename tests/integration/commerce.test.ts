@@ -1456,6 +1456,18 @@ test("branch overview counts a paid order once across two manual touches and kee
     result.rows.map((r) => [r.currency, r.orderCount, r.gross, r.collected]),
     [["KES", 1, "90.25", "90.25"]],
   );
+  assert.deepEqual(result.daily, [
+    {
+      date: new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Africa/Nairobi",
+      }).format(order.createdAt),
+      currency: "KES",
+      gross: "90.25",
+      collected: "90.25",
+      refunded: "0.00",
+      balance: "0.00",
+    },
+  ]);
   assert.deepEqual(
     result.attribution
       .filter((r) => r.campaign === tag)
@@ -1471,14 +1483,102 @@ test("branch overview counts a paid order once across two manual touches and kee
   const outside = await db.location.findUniqueOrThrow({
     where: { id: outsideLocation },
   });
-  assert.equal(
-    (await service.overview({ ...staff(), branchId: outside.branchId }, range))
-      .attribution.length,
-    0,
+  const other = await service.overview(
+    { ...staff(), branchId: outside.branchId },
+    range,
   );
+  assert.deepEqual(other.attribution, []);
+  assert.deepEqual(other.daily, []);
+  assert.deepEqual(other.previous.rows, []);
   await assert.rejects(
     service.overview({ ...staff(), permissions: ["orders.read"] }, range),
   );
+});
+
+test("overview splits Nairobi days and the preceding interval without multiplying split tenders or assigning currencies", async () => {
+  const sale = {
+    branchId,
+    locationId,
+    channel: "POS" as const,
+    status: "CONFIRMED" as const,
+    currency: "KES",
+    subtotal: "10.25",
+    total: "10.25",
+  };
+  for (const [createdAt, currency] of [
+    ["2024-02-25T20:59:59.999Z", "KES"], // Outside both periods.
+    ["2024-02-25T21:00:00.000Z", "KES"],
+    ["2024-02-27T20:59:59.999Z", "KES"],
+    ["2024-02-27T21:00:00.000Z", "USD"],
+    ["2024-02-29T20:59:59.999Z", "KES"],
+    ["2024-02-29T21:00:00.000Z", "KES"],
+  ] as const) {
+    await db.order.create({
+      data: { ...sale, orderNumber: randomUUID(), currency, createdAt },
+    });
+  }
+  await db.order.create({
+    data: {
+      ...sale,
+      orderNumber: randomUUID(),
+      createdAt: "2024-02-28T20:59:59.999Z",
+      payments: {
+        create: ["6.00", "4.25"].map((amount) => ({
+          method: "CASH",
+          currency: "KES",
+          amount,
+          captured: amount,
+          status: "SUCCEEDED" as const,
+          refunds:
+            amount === "6.00"
+              ? {
+                  create: (["APPROVED", "APPROVED", "REQUESTED"] as const).map(
+                    (status) => ({
+                      amount: "1.05",
+                      currency: "KES",
+                      reason: "Synthetic return",
+                      requestedBy: cashierId,
+                      status,
+                    }),
+                  ),
+                }
+              : undefined,
+        })),
+      },
+    },
+  });
+  const range = {
+    from: "2024-02-27T21:00:00.000Z",
+    to: "2024-02-29T21:00:00.000Z",
+  };
+  const result = await service.overview(
+    { ...staff(), permissions: ["reports.read"] },
+    range,
+  );
+  const unpaid = {
+    currency: "KES",
+    gross: "10.25",
+    collected: "0.00",
+    refunded: "0.00",
+    balance: "10.25",
+  };
+  assert.deepEqual(result.daily, [
+    {
+      ...unpaid,
+      date: "2024-02-28",
+      collected: "8.15",
+      refunded: "2.10",
+      balance: "0.00",
+    },
+    { ...unpaid, date: "2024-02-28", currency: "USD" },
+    { ...unpaid, date: "2024-02-29" },
+  ]);
+  assert.deepEqual(result.previous, {
+    from: "2024-02-25T21:00:00.000Z",
+    to: range.from,
+    rows: [{ ...unpaid, gross: "20.50", balance: "20.50" }],
+  });
+  await assert.rejects(service.overview(staff(), { ...range, to: range.from }));
 });
 
 test("staff order register combines status with exact references, pages within the branch and details persisted charges", async () => {
