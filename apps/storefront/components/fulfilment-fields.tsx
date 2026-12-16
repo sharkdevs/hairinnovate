@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
 import type { CheckoutReview } from "@hair/contracts";
 
 export type Method = "PICKUP" | "DELIVERY";
@@ -27,6 +28,7 @@ export function FulfilmentFields({
   price: (amount: string) => React.ReactNode;
 }) {
   const delivery = method === "DELIVERY" && !!review.DELIVERY;
+  const [draft, setDraft] = useState(address ?? "");
   return (
     <>
       {/* Both keys come from the reviewed page; the server uses the one for the submitted method. */}
@@ -50,13 +52,14 @@ export function FulfilmentFields({
           </p>
         )}
         <div className="method-options">
+          {/* A form action resets radios to their defaults, including after validation errors. */}
           <label className="method-card">
             <input
               type="radio"
               name="method"
               value="PICKUP"
               id="checkout-method"
-              checked={!delivery}
+              defaultChecked={!delivery}
               onChange={() => onMethod("PICKUP")}
             />
             <span className="method-text">
@@ -73,7 +76,7 @@ export function FulfilmentFields({
                 type="radio"
                 name="method"
                 value="DELIVERY"
-                checked={delivery}
+                defaultChecked={delivery}
                 onChange={() => onMethod("DELIVERY")}
               />
               <span className="method-text">
@@ -116,7 +119,8 @@ export function FulfilmentFields({
             maxLength={360}
             rows={3}
             required
-            defaultValue={address}
+            value={draft}
+            onChange={(event) => setDraft(event.currentTarget.value)}
             aria-invalid={errors.address ? true : undefined}
             aria-describedby={
               errors.address

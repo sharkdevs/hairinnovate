@@ -113,23 +113,25 @@ export function CheckoutForm({
     if (state.error) summary.current?.focus();
   }, [state]);
   if (state.submitted) return recovery;
+  const delivery = method === "DELIVERY" && review.DELIVERY;
   const errors = state.errors ?? {},
     values = state.values,
-    listed = order.filter((k) => errors[k]);
+    listed = order.filter((k) => errors[k] && (k !== "address" || delivery));
+  const error = errors.address && !listed.length ? undefined : state.error;
   const price = (amount: string) =>
     trade ? (
       <Money amount={amount} currency={currency} />
     ) : (
       <RetailMoney amount={amount} currency={currency} />
     );
-  const alert = state.error && (
+  const alert = error && (
     <div
       role="alert"
       className="notice error error-summary"
       tabIndex={-1}
       ref={summary}
     >
-      <p>{state.error}</p>
+      <p>{error}</p>
       {listed.length > 0 && (
         <ul>
           {listed.map((k) => (
@@ -247,7 +249,6 @@ export function CheckoutForm({
         </p>
       </form>
     );
-  const delivery = method === "DELIVERY" && review.DELIVERY;
   const selected = delivery || review.PICKUP;
   let step = 0;
   return (

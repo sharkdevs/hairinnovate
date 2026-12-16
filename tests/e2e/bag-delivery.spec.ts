@@ -263,9 +263,12 @@ test("@smoke the API's synthetic delivery fee carries through review, signed pay
   const form = page.locator("form").filter({
     has: page.getByRole("button", { name: "Place test order" }),
   });
+  const delivery = form.getByRole("radio", { name: /Delivery/ });
+  const pickup = form.getByRole("radio", { name: /Pickup/ });
+  const field = form.getByLabel("Delivery address");
   await expect(row(page, "Pickup fee", form)).toHaveText("KSh 0.00");
   const subtotal = cents(await row(page, "Items subtotal", form).innerText());
-  await page.getByRole("radio", { name: /Delivery/ }).check();
+  await delivery.check();
   expect(cents(await row(page, "Delivery fee", form).innerText())).toBe(
     feeCents,
   );
@@ -279,12 +282,35 @@ test("@smoke the API's synthetic delivery fee carries through review, signed pay
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "Enter a delivery address, or choose pickup.",
   );
-  const field = page.getByLabel("Delivery address");
   await expect(field).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("radio", { name: /Delivery/ })).toBeChecked();
+  await expect(delivery).toBeChecked();
   await expect(page.getByLabel("Phone number")).toHaveValue(phone);
   await evidence(page, "checkout-delivery-address");
+  const addressLink = form.getByRole("alert").getByRole("link", {
+    name: /Enter a delivery address/,
+  });
+  await addressLink.click();
+  await expect(field).toBeFocused();
+  await pickup.check();
+  await expect(addressLink).toHaveCount(0);
+  await delivery.check();
   await field.fill(address);
+  await pickup.check();
+  await expect(field).toBeHidden();
+  expect(
+    await form.evaluate((el: HTMLFormElement) =>
+      new FormData(el).has("address"),
+    ),
+  ).toBe(false);
+  await expect(row(page, "Pickup fee", form)).toHaveText("KSh 0.00");
+  expect(cents(await row(page, "Order total", form).innerText())).toBe(
+    subtotal,
+  );
+  await delivery.check();
+  await expect(field).toHaveValue(address);
+  expect(cents(await row(page, "Order total", form).innerText())).toBe(
+    subtotal + feeCents,
+  );
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Place test order" }).click();
   await expect(
