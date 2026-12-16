@@ -98,7 +98,7 @@ export function OrderCheck({
 }) {
   return (
     <>
-      <Heading eyebrow="Already sent to checkout" title="Check your order">
+      <Heading title="Check your order">
         This bag already has an order. Only the original details can match it.
         Checking never places another order. If prices or options have changed,
         use Track your order or contact the team.

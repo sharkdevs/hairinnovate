@@ -33,7 +33,7 @@ export default async function Shop({
   }
   return (
     <>
-      <Heading eyebrow="Hair Innovate / Shop" title="The catalogue">
+      <Heading title="The catalogue">
         Find your shape by category or texture. Each piece opens to its price,
         options and current availability.
       </Heading>

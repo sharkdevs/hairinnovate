@@ -15,10 +15,7 @@ export default async function Account() {
     }));
   return (
     <>
-      <Heading
-        eyebrow="Human Hair Centre / Customers"
-        title={user ? "Your account" : "Test account sign-in"}
-      >
+      <Heading title={user ? "Your account" : "Test account sign-in"}>
         {user ? (
           `Welcome, ${user.name}.`
         ) : (

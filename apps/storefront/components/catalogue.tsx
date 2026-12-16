@@ -4,7 +4,6 @@ import Link from "next/link";
 import type { Product } from "@/lib/api";
 import { catalogueCard } from "@/lib/catalogue-selection";
 import { Plate } from "./product-plate";
-import { Icon } from "./studio-icons";
 import { productTexture } from "./texture-studies";
 import { RetailMoney } from "./retail-money";
 
@@ -100,9 +99,6 @@ export function ProductList({
                 media={mediaForTexture(product.media, name)[0]}
                 texture={name}
               />
-              <span className="product-open">
-                <Icon name="arrow" />
-              </span>
             </div>
             <p className="card-category">
               {product.category.name}

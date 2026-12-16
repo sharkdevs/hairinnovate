@@ -1,13 +1,10 @@
 import Link from "next/link";
 import { api, type Products } from "@/lib/api";
+import { Campaign } from "@/components/campaign";
 import { ProductList } from "@/components/catalogue";
 import { Icon } from "@/components/studio-icons";
-import { TextureEdit, TextureRail } from "@/components/texture-edit";
-import {
-  productTexture,
-  studyFor,
-  type TextureIndex,
-} from "@/components/texture-studies";
+import { TextureShortcuts } from "@/components/texture-shortcuts";
+import { type TextureIndex } from "@/components/texture-studies";
 
 export default async function Home({
   searchParams,
@@ -27,32 +24,23 @@ export default async function Home({
     textures?.items.find(
       ({ name }) => name.toLowerCase() === selected.toLowerCase(),
     )?.name ?? selected;
-  const feature =
-    products?.items.find(
-      (p) =>
-        productTexture(p, active || "Wave")?.toLowerCase() ===
-        (active || "Wave").toLowerCase(),
-    ) ?? products?.items[0];
-  const study = studyFor(
-    active || (feature && productTexture(feature, "Wave")),
-  );
   return (
     <div className="studio-home">
+      <Campaign />
       {textures ? (
-        <TextureRail textures={textures.items} selected={active} />
+        <TextureShortcuts textures={textures.items} selected={active} />
       ) : (
-        <p className="catalogue-warning" role="status">
-          Texture filters are temporarily unavailable.{" "}
-          <Link href="/shop">Browse the catalogue</Link>
-        </p>
+        <div className="shell texture-shortcuts">
+          <h1>Shop by texture</h1>
+          <p className="catalogue-warning" role="status">
+            Texture filters are temporarily unavailable.{" "}
+            <Link href="/shop">Browse the catalogue</Link>
+          </p>
+        </div>
       )}
-      <TextureEdit product={feature} study={study} selected={active} />
-      <section className="edit-shelf" aria-label="Shop the edit">
+      <section className="edit-shelf shell" aria-label="Shop the edit">
         <div className="section-head">
-          <div>
-            <p className="eyebrow">On the rail</p>
-            <h2>{active ? `${active} selection` : "The studio shelf"}</h2>
-          </div>
+          <h2>{active ? `${active} selection` : "Shop the edit"}</h2>
           <Link
             className="shop-all"
             href={
@@ -62,7 +50,7 @@ export default async function Home({
             }
           >
             {active ? "View selection" : "Shop all"}
-            <Icon name="arrow" />
+            <Icon name="forward" />
           </Link>
         </div>
         {products ? (

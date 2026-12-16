@@ -3,14 +3,13 @@ export const metadata = { title: "Contact & showrooms" };
 export default function Contact() {
   return (
     <>
-      <Heading eyebrow="Human Hair Centre / Visit" title="Contact & showrooms">
+      <Heading title="Contact & showrooms">
         Our Nairobi and Mombasa showrooms handle real enquiries. For help with a
         test order or trade account, ask your pilot or training contact, not a
         showroom.
       </Heading>
       <div className="split">
         <section className="panel stack">
-          <p className="eyebrow">Find us</p>
           <h2>Our showrooms</h2>
           <div className="record">
             <h3>Nairobi</h3>
@@ -31,9 +30,17 @@ export default function Contact() {
           <p className="muted">
             Call ahead for opening hours and to check a particular piece.
           </p>
+          <figure className="page-photo photo-wide">
+            <img
+              src="/photos/sections/contact.webp"
+              width={1400}
+              height={787}
+              alt="Illustrative photo: two women comparing a hair bundle; not a showroom, customer or member of staff"
+              loading="lazy"
+            />
+          </figure>
         </section>
         <aside className="panel stack">
-          <p className="eyebrow">Get in touch</p>
           <h2>Talk to the team</h2>
           <p className="notice" role="note" id="live-contacts">
             <strong>These are real business contacts.</strong> Never send test

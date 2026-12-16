@@ -50,7 +50,7 @@ export default async function JobUpdates() {
     }
   return (
     <>
-      <Heading eyebrow="Service desk / Private receipt" title="Service updates">
+      <Heading title="Service updates">
         Open your job card to see progress and review any quote.
       </Heading>
       {error && (

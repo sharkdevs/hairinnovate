@@ -9,6 +9,8 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/montserrat": "^5.3.1",
+    "@fontsource-variable/open-sans": "^5.3.1",
     "@hair/contracts": "workspace:*",
     "@hair/shared": "workspace:*",
     "@hair/ui": "workspace:*",

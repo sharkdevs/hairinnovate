@@ -18,7 +18,7 @@ export default async function Services() {
   const { items, branches } = await api<Types>("service-types");
   return (
     <>
-      <Heading eyebrow="Human Hair Centre / Services" title="The service desk">
+      <Heading title="The service desk">
         Tell us about your piece or share a custom specification for the team to
         assess.
       </Heading>
@@ -53,8 +53,16 @@ export default async function Services() {
           )}
         </section>
         <aside className="stack">
+          <figure className="page-photo photo-wide">
+            <img
+              src="/photos/sections/services.webp"
+              width={1200}
+              height={800}
+              alt="Illustrative photo: a stylist shaping a wig on a block; not a member of staff or a real job"
+              loading="lazy"
+            />
+          </figure>
           <div className="panel stack">
-            <p className="eyebrow">Existing job</p>
             <h2>Have an intake receipt?</h2>
             <p>
               Use the job number and private code from your receipt to check

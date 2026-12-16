@@ -34,7 +34,7 @@ export default async function Checkout() {
       heading={
         <>
           <BagSteps checkout />
-          <Heading eyebrow="Review & details" title="Checkout">
+          <Heading title="Checkout">
             Review your selection, then add contact and fulfilment details. This
             is a test checkout; no real payment is collected.
           </Heading>

@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Icon } from "@/components/studio-icons";
+import "@fontsource-variable/open-sans/wght.css";
+import "@fontsource-variable/montserrat/wght.css";
+import { ShopHeader, Wordmark } from "@/components/shop-header";
+import {
+  sortedTextures,
+  type TextureIndex,
+} from "@/components/texture-studies";
+import { api } from "@/lib/api";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,81 +20,34 @@ export const metadata: Metadata = {
   },
 };
 export const dynamic = "force-dynamic";
-function Wordmark() {
-  return (
-    <span className="wordmark">
-      <img
-        src="/illustrations/atelier-mark.svg"
-        width="36"
-        height="43"
-        alt=""
-      />
-      <span>
-        <strong>
-          Hair Innovate<span aria-hidden="true">.</span>
-        </strong>
-        <small>Human Hair Centre</small>
-      </span>
-    </span>
-  );
-}
-export default function Layout({ children }: { children: React.ReactNode }) {
+
+export default async function Layout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const textures = await api<TextureIndex>("store/textures").catch(() => null);
   return (
     <html lang="en">
       <body>
         <a className="skip" href="#main">
           Skip to content
         </a>
-        <header className="shop-header">
-          <div className="studio-running">
-            <div className="shell">
-              <span>Hair &amp; texture studio</span>
-              <span>
-                Nairobi <i aria-hidden="true">/</i> Mombasa
-              </span>
-            </div>
-          </div>
-          <div className="mast shell">
-            <Link className="home-link" href="/">
-              <Wordmark />
-            </Link>
-            <form
-              className="mast-search"
-              action="/shop"
-              role="search"
-              aria-label="Catalogue search"
-            >
-              <label className="sr-only" htmlFor="mast-query">
-                Search catalogue
-              </label>
-              <input
-                id="mast-query"
-                type="search"
-                name="q"
-                maxLength={100}
-                placeholder="Search the collection"
-              />
-              <button type="submit" aria-label="Find products">
-                <Icon name="search" />
-              </button>
-            </form>
-            <nav aria-label="Main navigation">
-              <Link href="/shop">Shop</Link>
-              <Link href="/services">Services</Link>
-              <Link href="/contact">Showrooms</Link>
-            </nav>
-            <Link className="bag" href="/cart">
-              <Icon name="bag" />
-              Shopping bag
-            </Link>
-          </div>
-        </header>
-        <main id="main" className="shop-main shell">
+        <ShopHeader
+          textures={sortedTextures(textures?.items ?? []).map((t) => t.name)}
+        />
+        <main id="main" className="shop-main">
           {children}
         </main>
         <footer className="shop-footer">
           <div className="shell">
-            <Wordmark />
+            <div className="footer-brand">
+              <Wordmark />
+              <p>
+                Showrooms in Nairobi and Mombasa.{" "}
+                <Link href="/contact">Find us</Link>
+              </p>
+            </div>
             <nav aria-label="Customer links">
               <Link href="/account">Customer account</Link>
               <Link href="/shop">Catalogue</Link>
@@ -98,6 +58,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <Link href="/guide">Shopping guide &amp; FAQs</Link>
               <Link href="/guide#pilot">Pilot data, returns &amp; terms</Link>
             </nav>
+            <p className="footer-note">
+              Pilot preview: products, prices and stock are synthetic and
+              checkout uses test payments only. Photos show illustrative models
+              and styles, not stock items, staff or showrooms.
+            </p>
           </div>
         </footer>
       </body>

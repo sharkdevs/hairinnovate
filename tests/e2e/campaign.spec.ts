@@ -75,11 +75,10 @@ test("@smoke a tagged landing carries content, term, landing label and referral 
     referer: "https://other.synthetic-referrer.example/",
   });
   await unchanged("the same tags on another landing");
-  await page
-    .getByRole("banner")
-    .getByRole("link", { name: "Shop", exact: true })
-    .first()
-    .click();
+  const banner = page.getByRole("banner");
+  const menu = banner.getByRole("button", { name: "Menu" });
+  if (await menu.isVisible()) await menu.click();
+  await banner.getByRole("link", { name: "Shop", exact: true }).first().click();
   await expect(page).toHaveURL(`${shop}/shop`);
   await unchanged("client navigation");
 

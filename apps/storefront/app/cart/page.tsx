@@ -25,7 +25,7 @@ export default async function Bag() {
     return (
       <>
         <BagSteps />
-        <Heading eyebrow="Your selection" title="Shopping bag">
+        <Heading title="Shopping bag">
           This bag was already sent to checkout.
         </Heading>
         <SubmittedBag bag={bag} />
@@ -34,7 +34,7 @@ export default async function Bag() {
   return (
     <>
       <BagSteps />
-      <Heading eyebrow="Your selection" title="Shopping bag">
+      <Heading title="Shopping bag">
         Review your options and quantities before checkout.
       </Heading>
       {!bag || (!bag.items.length && !bag.unavailableItems?.length) ? (

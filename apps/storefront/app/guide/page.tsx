@@ -6,15 +6,31 @@ export const metadata = { title: "Shopping guide & FAQs" };
 export default function Guide() {
   return (
     <>
-      <Heading eyebrow="Customer information" title="Shopping guide & FAQs">
-        Choosing a piece, checking delivery or trying the pilot checkout? Start
-        here.
-      </Heading>
-      <nav className="actions mb-5" aria-label="In this guide">
-        <Link href="#fulfilment">Pickup &amp; delivery</Link>
-        <Link href="#faqs">Frequently asked questions</Link>
-        <Link href="#pilot">Pilot data, returns &amp; terms</Link>
-      </nav>
+      <div className="with-photo guide-intro">
+        <div>
+          <Heading title="Shopping guide & FAQs">
+            Choosing a piece, checking delivery or trying the pilot checkout?
+            Start here.
+          </Heading>
+          <nav className="actions mb-5" aria-label="In this guide">
+            <Link href="#fulfilment">Pickup &amp; delivery</Link>
+            <Link href="#faqs">Frequently asked questions</Link>
+            <Link href="#pilot">Pilot data, returns &amp; terms</Link>
+          </nav>
+        </div>
+        <figure className="page-photo photo-guide">
+          <img
+            src="/photos/sections/guide.webp"
+            width={1200}
+            height={800}
+            alt="Illustrative close-up of four hair swatches, left to right: Wave, Straight, Curly and Yaki"
+            loading="lazy"
+          />
+          <figcaption>
+            Textures, left to right: Wave, Straight, Curly and Yaki.
+          </figcaption>
+        </figure>
+      </div>
       <div className="collection max-w-3xl">
         <section id="fulfilment" className="panel stack">
           <h2>Pickup &amp; delivery</h2>

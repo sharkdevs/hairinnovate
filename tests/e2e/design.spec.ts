@@ -51,13 +51,12 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
       main.getByText(`SKU: ${option!.sku}`, { exact: true }),
     ).toBeVisible();
     await expect(
-      main.getByRole("img", { name: /texture illustration/i }),
-    ).toHaveAttribute("src", "/illustrations/curly.svg");
+      main.getByRole("img", { name: /illustrative photo.*Curly/i }),
+    ).toHaveAttribute("src", "/photos/catalogue/curly.webp");
     await checkMedia(page);
   }
   await page.goto(shop);
   const chooser = page.getByRole("navigation", { name: "Shop by texture" });
-  const feature = page.getByRole("region", { name: "Featured style" });
   const shelf = page.getByRole("region", { name: "Shop the edit" });
   async function checkShelf(texture?: string) {
     const listing = await request.get(`${api}/store/products`, {
@@ -69,33 +68,30 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
     const cards = shelf.locator(".product-link");
     const href = (item: RetailProduct) =>
       `/shop/${item.slug}${texture ? `?texture=${texture}` : ""}`;
+    await expect(shelf.getByRole("heading", { level: 2 })).toHaveText(
+      texture ? `${texture} selection` : "Shop the edit",
+    );
     await expect(cards).toHaveCount(items.length);
     for (const [i, item] of items.entries()) {
       await expect(cards.nth(i)).toHaveAttribute("href", href(item));
       await expect(cards.nth(i).getByRole("heading")).toHaveText(item.name);
     }
-    if (texture) {
-      const featured = feature.locator(".inset-product");
-      await expect(featured).toHaveAttribute("href", href(items[0]!));
-      await expect(featured).toContainText(items[0]!.name);
-      await expect(featured).toContainText("KSh");
-    }
   }
   await checkShelf();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await chooser.getByRole("link", { name: "Straight", exact: true }).click();
-  await expect(feature.getByRole("heading", { level: 1 })).toHaveText(
-    "A clean line.",
-  );
+  await expect(
+    chooser.getByRole("link", { name: "Straight", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await checkShelf("Straight");
   await chooser.getByRole("link", { name: "Curly", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(
     chooser.getByRole("link", { name: "Curly", exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(feature.getByRole("heading", { level: 1 })).toHaveText(
-    "Full circle.",
-  );
+  await expect(
+    chooser.getByRole("link", { name: "Straight", exact: true }),
+  ).not.toHaveAttribute("aria-current");
   await checkShelf("Curly");
   await checkMedia(page);
   await shelf.getByRole("link", { name: "View selection" }).click();
@@ -328,8 +324,8 @@ test("exact SKU search and sharing preserve the option through the bag and never
         viewer.getByRole("radio", { name: new RegExp(variant.sku) }),
       ).toBeChecked();
       await expect(
-        viewer.getByRole("img", { name: /texture illustration.*Curly/i }),
-      ).toHaveAttribute("src", "/illustrations/curly.svg");
+        viewer.getByRole("img", { name: /illustrative photo.*Curly/i }),
+      ).toHaveAttribute("src", "/photos/catalogue/curly.webp");
       const summary = viewer.locator(".record").filter({
         has: viewer.getByRole("heading", { name: "Selected option" }),
       });

@@ -62,10 +62,7 @@ export default async function Track() {
       : undefined;
   return (
     <>
-      <Heading
-        eyebrow="Shop / Orders"
-        title={order ? "Order details" : "Track your order"}
-      >
+      <Heading title={order ? "Order details" : "Track your order"}>
         {order
           ? "Your latest order and payment status."
           : "Use the reference and private access code from your order confirmation."}

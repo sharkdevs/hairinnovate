@@ -125,7 +125,7 @@ export default async function Trade() {
   const units = new Map(bag?.stock?.map((s) => [s.variantId, s.available]));
   const issues = bag?.tradeIssues ?? [];
   const heading = (
-    <Heading eyebrow="Customer account / Wholesale" title="Trade checkout">
+    <Heading title="Trade checkout">
       Review account-specific prices and minimums before placing a test order.
     </Heading>
   );
