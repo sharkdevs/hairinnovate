@@ -8,6 +8,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Reject private inputs and local secrets
+        shell: bash
         run: |
-          if git ls-files | grep -Pi '(^|/)(human_hair_center_docs/|Human_Hair_Center_Autonomous_Software_Delivery_Contract\.md$|\.local/|\.env($|\.(?!example$))|[^/]+\.(zip|pem)$)' ; then exit 1; fi
+          # Inspect even force-added files. Count bytes without logging any paths.
+          blocked=$(git -c core.ignoreCase=true ls-files --cached --ignored --exclude-from=.gitignore -z | wc -c)
+          if (( blocked )); then
+            echo "::error::Tracked files violate the public source boundary. Check ignored paths locally."
+            exit 1
+          fi
+      - name: Require delivery documents
+        run: |
           for file in DELIVERY_PLAN REQUIREMENTS_TRACEABILITY DECISIONS IMPLEMENTATION_STATUS KNOWN_GAPS; do test -s "docs/$file.md"; done
