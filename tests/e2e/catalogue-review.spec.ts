@@ -276,9 +276,10 @@ test("an imported catalogue photo survives an unrelated edit unchanged", async (
   const photo = `/photos/merchant/${randomUUID().replaceAll("-", "").repeat(2)}.webp`;
   const db = new PrismaClient();
   try {
-    const { id: categoryId } = await db.category.findUniqueOrThrow({
-      where: { slug: "wigs" },
-    });
+    const { id: categoryId, name: categoryName } =
+      await db.category.findUniqueOrThrow({
+        where: { slug: "wigs" },
+      });
     const { id } = await db.product.create({
       data: {
         categoryId,
@@ -302,15 +303,34 @@ test("an imported catalogue photo survives an unrelated edit unchanged", async (
       select: { id: true },
     });
     await signIn(page);
-    await page.goto(`${erp}/catalogue/${id}`);
+    // Hold the editor's scripts so the server's HTML is showing. Hydration rewrites a textarea's
+    // stored text, so an edit made before it would be lost or land before the old text.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const origin = new URL(erp).origin;
+    await page.route(
+      (url) =>
+        url.origin === origin &&
+        url.pathname.startsWith("/_next/static/") &&
+        url.pathname.endsWith(".js"),
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+    );
+    await page.goto(`${erp}/catalogue/${id}`, { waitUntil: "commit" });
+    const description = page.getByLabel("Description", { exact: true });
+    await expect(description).toHaveValue("Synthetic copy");
+    await expect(description).not.toBeEditable();
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await expect(description).toBeEditable();
     const kept = page.getByLabel("Imported catalogue photo");
     await expect(kept).toHaveValue(photo);
     await expect(kept).toHaveAttribute("readonly", "");
     await expect(kept).toHaveAttribute("type", "text");
     await expect(page.getByLabel("Image URL")).toHaveCount(0);
-    await page
-      .getByLabel("Description", { exact: true })
-      .fill("Synthetic copy, corrected");
+    await description.fill("Synthetic copy, corrected");
     await page.getByRole("button", { name: "Save product" }).click();
     await expect(page).toHaveURL(`${erp}/catalogue`);
     const saved = await db.product.findUniqueOrThrow({
@@ -324,6 +344,10 @@ test("an imported catalogue photo survives an unrelated edit unchanged", async (
     const response = await request.get(`${api}/store/products/${slug}`);
     expect(response.status()).toBe(200);
     expect((await response.json()).media).toMatchObject([{ url: photo }]);
+    await page.goto(`${erp}/catalogue?q=${key}`);
+    await expect(
+      page.getByRole("article").filter({ hasText: key }).locator("p"),
+    ).toHaveText(`${categoryName} · 1 option`);
   } finally {
     await db.product.updateMany({
       where: { slug },

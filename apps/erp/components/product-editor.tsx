@@ -1,5 +1,12 @@
 "use client";
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import {
+  useActionState,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { isMerchantPhoto, isStudioIllustration } from "@hair/shared";
 import { Field, Money } from "@hair/ui";
 import { Submit } from "@hair/ui/forms";
@@ -7,6 +14,19 @@ import { saveProduct } from "@/lib/catalogue-actions";
 import type { Category, Product, Variant } from "@/lib/api";
 
 type Row<T> = { key: number; value?: T };
+const unchanging = () => () => {};
+/**
+ * False while the server's HTML is showing, true once React has hydrated the form. Hydration
+ * rewrites a textarea's stored text, which discards an edit made before it and collapses any
+ * selection, so those textareas stay read-only until then.
+ */
+function useHydrated() {
+  return useSyncExternalStore(
+    unchanging,
+    () => true,
+    () => false,
+  );
+}
 export function ProductEditor({
   product,
   categories,
@@ -22,6 +42,7 @@ export function ProductEditor({
   );
   const notice = useRef<HTMLParagraphElement>(null);
   const errorId = useId();
+  const hydrated = useHydrated();
   useEffect(() => {
     if (issue) notice.current?.focus();
   }, [issue]);
@@ -92,6 +113,7 @@ export function ProductEditor({
             {...control("description")}
             defaultValue={product?.description}
             maxLength={4000}
+            readOnly={!hydrated}
           />
         </Field>
         <Field label="Product category">
@@ -195,6 +217,7 @@ export function ProductEditor({
               <textarea
                 {...control(`attributes-${key}`)}
                 maxLength={2000}
+                readOnly={!hydrated}
                 defaultValue={Object.entries(value?.attributes ?? {})
                   .map(([k, v]) => `${k}: ${v}`)
                   .join("\n")}

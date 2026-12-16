@@ -60,7 +60,8 @@ export default async function Catalogue({
                   <Link href={`/catalogue/${seg(p.id)}`}>{p.name}</Link>
                 </h3>
                 <p className="muted">
-                  {p.category.name} · {p.variants.length} options
+                  {p.category.name} · {p.variants.length}{" "}
+                  {p.variants.length === 1 ? "option" : "options"}
                 </p>
               </div>
               <span className="pill">
