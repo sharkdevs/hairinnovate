@@ -307,7 +307,7 @@ kbd {
   position: relative;
   display: flex;
   flex: 1;
-  gap: 0.25rem;
+  gap: 0.125rem;
   min-width: 0;
   padding: 0.125rem;
   overflow-x: auto;
@@ -335,10 +335,10 @@ kbd {
 .nav-row a {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4375rem;
   flex: none;
   height: 2.375rem;
-  padding-inline: 0.75rem;
+  padding-inline: 0.5rem;
   border-radius: 0.625rem;
   color: #3d3e4a;
   font-size: 0.8125rem;
@@ -798,7 +798,8 @@ input[type="radio"] {
   min-height: 2.25rem;
   font-size: 0.875rem;
 }
-fieldset {
+/* Screens that style their own fieldsets (dividers, bands) keep the theme's square box. */
+fieldset:not([class]) {
   padding: 0.875rem 1rem 1rem;
   border: 1px solid var(--line);
   border-radius: 0.875rem;
@@ -1057,6 +1058,11 @@ tbody tr:last-child > th {
   .find-trigger,
   .sign-out {
     width: 2.75rem;
+  }
+}
+@media (max-width: 22.49rem) {
+  .desk-branch svg {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
