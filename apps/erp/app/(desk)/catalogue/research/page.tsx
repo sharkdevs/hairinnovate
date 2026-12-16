@@ -1,5 +1,11 @@
 import Link from "next/link";
-import { Empty, Field, Heading } from "@hair/ui";
+import { Empty } from "@hair/ui";
+import {
+  FilterChip,
+  ProductStatus,
+  SearchField,
+} from "@/components/merchandise";
+import { removeFilter } from "@/components/merchandise-filters";
 import { call, has, requirePerm, seg } from "@/lib/api";
 
 type Lead = {
@@ -48,49 +54,67 @@ export default async function Research({
     pageSize: number;
   }>(`admin/research-leads?${query(page)}`);
   return (
-    <>
-      <Heading eyebrow="Catalogue / Private" title="Research review">
+    <div className="merch">
+      <div className="merch-tools">
+        <Link href="/catalogue">Back to catalogue</Link>
+      </div>
+      <header className="merch-title">
+        <h1>Research review</h1>
+        <span className="merch-status">Private</span>
+      </header>
+      <p className="muted">
         These observations are not approved prices, stock or service terms.
         Confirm details with the merchant before using them.
-      </Heading>
-      <div className="stack">
-        <Link href="/catalogue">Back to catalogue</Link>
-        {/* Remount when the applied filters change: a client-side reset (Show all leads) does not re-apply a select's defaultValue. */}
-        <form
-          key={JSON.stringify([q, kind])}
-          className="row"
-          action="/catalogue/research"
-        >
-          <Field label="Search research">
-            <input
-              name="q"
-              type="search"
-              defaultValue={q}
-              maxLength={120}
-              placeholder="Name or source key"
-            />
-          </Field>
-          {services && (
-            <Field label="Lead type">
-              <select name="kind" defaultValue={kind}>
-                <option value="">All leads</option>
-                <option value="PRODUCT">Products</option>
-                <option value="SERVICE">Services</option>
-              </select>
-            </Field>
-          )}
-          <button className="button secondary">Search</button>
-        </form>
-        {!items.length ? (
-          <Empty title="No research found">
-            <Link href="/catalogue/research">Show all leads</Link>
-          </Empty>
-        ) : (
-          <p role="status">
-            {total} {total === 1 ? "lead" : "leads"} · Page {page} of{" "}
-            {Math.ceil(total / pageSize)}
-          </p>
+      </p>
+      {/* Remount when the applied filters change: a client-side reset (Show all leads) does not re-apply a select's defaultValue. */}
+      <form
+        key={JSON.stringify([q, kind])}
+        className="merch-tools"
+        role="search"
+        aria-label="Research leads"
+        action="/catalogue/research"
+      >
+        <SearchField
+          label="Search research"
+          value={q}
+          placeholder="Name or source key"
+        />
+        {services && (
+          <select name="kind" aria-label="Lead type" defaultValue={kind}>
+            <option value="">All leads</option>
+            <option value="PRODUCT">Products</option>
+            <option value="SERVICE">Services</option>
+          </select>
         )}
+        <button className="button secondary">Search</button>
+      </form>
+      {(q || kind) && (
+        <div className="merch-tools">
+          {q && (
+            <FilterChip
+              label={`Search: ${q}`}
+              href={removeFilter("/catalogue/research", query(page), "q")}
+            />
+          )}
+          {kind && (
+            <FilterChip
+              label={kind === "PRODUCT" ? "Products" : "Services"}
+              href={removeFilter("/catalogue/research", query(page), "kind")}
+            />
+          )}
+        </div>
+      )}
+      {!items.length ? (
+        <Empty title="No research found">
+          <Link href="/catalogue/research">Show all leads</Link>
+        </Empty>
+      ) : (
+        <p role="status" className="muted">
+          {total} {total === 1 ? "lead" : "leads"} · Page {page} of{" "}
+          {Math.ceil(total / pageSize)}
+        </p>
+      )}
+      <div>
         {items.map(
           ({
             id,
@@ -101,22 +125,18 @@ export default async function Research({
             attributes,
             product,
           }) => (
-            <article className="panel stack" key={id}>
-              <div className="row between">
+            <article className="merch-lead" key={id}>
+              <div>
                 <h2>{name ?? "Unnamed lead"}</h2>
-                <span className="pill">
-                  {kind === "SERVICE"
-                    ? "Service"
-                    : !product
-                      ? "Unlinked product"
-                      : product.archived
-                        ? "Archived"
-                        : product.published
-                          ? "Published"
-                          : "Draft"}
-                </span>
+                {kind === "SERVICE" || !product ? (
+                  <span className="merch-status">
+                    {kind === "SERVICE" ? "Service" : "Unlinked product"}
+                  </span>
+                ) : (
+                  <ProductStatus product={product} />
+                )}
               </div>
-              <dl className="summary">
+              <dl>
                 <div>
                   <dt>Source</dt>
                   <dd>{source ?? "Source unavailable"}</dd>
@@ -151,19 +171,17 @@ export default async function Research({
             </article>
           ),
         )}
-        <nav className="actions" aria-label="Research pages">
-          {page > 1 && (
-            <Link href={`/catalogue/research?${query(page - 1)}`}>
-              Previous page
-            </Link>
-          )}
-          {page * pageSize < total && (
-            <Link href={`/catalogue/research?${query(page + 1)}`}>
-              Next page
-            </Link>
-          )}
-        </nav>
       </div>
-    </>
+      <nav className="merch-pager" aria-label="Research pages">
+        {page > 1 && (
+          <Link href={`/catalogue/research?${query(page - 1)}`}>
+            Previous page
+          </Link>
+        )}
+        {page < 10000 && page * pageSize < total && (
+          <Link href={`/catalogue/research?${query(page + 1)}`}>Next page</Link>
+        )}
+      </nav>
+    </div>
   );
 }

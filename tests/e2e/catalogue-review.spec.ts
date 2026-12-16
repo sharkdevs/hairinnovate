@@ -256,6 +256,23 @@ test("a manager corrects a multi-option product without losing edits or publishi
     expect((await response.json()).variants).toMatchObject([
       { sku: `READY-${key}`, price: "48.25", attributes: { Length: "18 in" } },
     ]);
+    const search = page.getByLabel("Search catalogue");
+    await search.fill(`LATER-${key}`);
+    await page.getByLabel("Category", { exact: true }).selectOption("wigs");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    const row = page.getByRole("article").filter({ hasText: name });
+    await expect(row).toContainText(`LATER-${key}`);
+    await expect(row).toContainText("Inactive");
+    await expect(row).toContainText("KES 0.00");
+    await expect(row).not.toContainText("KES 48.25");
+    await page.getByRole("link", { name: "Remove Category: Wigs" }).click();
+    await expect(search).toHaveValue(`LATER-${key}`);
+    await expect(page.getByLabel("Category", { exact: true })).toHaveValue("");
+    await search.fill(name);
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(row).toContainText(`READY-${key}`);
+    await expect(row).toContainText("KES 48.25");
+    await expect(row).not.toContainText("Inactive");
   } finally {
     await db.product.updateMany({
       where: { slug },

@@ -84,7 +84,7 @@ export function ProductEditor({
       action={submit}
       // React resets uncontrolled fields even when a resolved action reports an error.
       onReset={(event) => event.preventDefault()}
-      className="form"
+      className="form merch-editor"
     >
       {error()}
       {!hydrated && (
@@ -92,7 +92,12 @@ export function ProductEditor({
           Loading the editor… Description and attributes open in a moment.
         </p>
       )}
-      <section className="panel form">
+      <nav aria-label="Product editor" className="merch-tabs">
+        <a href="#details">Details</a>
+        <a href="#options">Options ({variants.length})</a>
+        <a href="#images">Images ({media.length})</a>
+      </nav>
+      <section id="details" className="merch-section">
         <h2>Product details</h2>
         <div className="two">
           <Field label="Product name">
@@ -123,43 +128,51 @@ export function ProductEditor({
             inert={!hydrated}
           />
         </Field>
-        <Field label="Product category">
-          <select
-            name="categoryId"
-            defaultValue={product?.category.id ?? ""}
-            required
-          >
-            <option value="" disabled>
-              Choose a category
-            </option>
-            {categories
-              .filter((c) => !c.archived || c.id === product?.category.id)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-          </select>
-        </Field>
-        <label className="check">
-          <input
-            type="checkbox"
-            name="published"
-            defaultChecked={product?.published ?? false}
-          />
-          Published in the storefront
-        </label>
+        <div className="two">
+          <Field label="Product category">
+            <select
+              name="categoryId"
+              defaultValue={product?.category.id ?? ""}
+              required
+            >
+              <option value="" disabled>
+                Choose a category
+              </option>
+              {categories
+                .filter((c) => !c.archived || c.id === product?.category.id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <div>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="published"
+                defaultChecked={product?.published ?? false}
+              />
+              Published in the storefront
+            </label>
+            <p className="muted">
+              To publish, keep at least one option active and set a positive KES
+              price for every active option.
+            </p>
+          </div>
+        </div>
       </section>
-      <section className="panel stack">
+      <section id="options" className="merch-section">
         <h2>Variants and prices</h2>
         {variants.map(({ key, value }, i) => (
-          <fieldset key={key} className="form">
+          <fieldset key={key} className="form merch-option">
             <legend>Option {i + 1}</legend>
             <input type="hidden" name="variantRow" value={key} />
             {value && (
               <input type="hidden" name={`id-${key}`} value={value.id} />
             )}
-            <div className="three">
+            <div className="merch-option-fields">
               <div className="field">
                 {error(`sku-${key}`)}
                 <Field label="SKU">
@@ -203,34 +216,43 @@ export function ProductEditor({
                   </p>
                 )
               )}
+              <Field label="Barcode (optional)">
+                <input
+                  name={`barcode-${key}`}
+                  defaultValue={value?.barcode ?? ""}
+                  maxLength={100}
+                />
+              </Field>
             </div>
-            <Field label="Barcode (optional)">
-              <input
-                name={`barcode-${key}`}
-                defaultValue={value?.barcode ?? ""}
-                maxLength={100}
-              />
-            </Field>
-            <label className="check">
-              <input
-                type="checkbox"
-                name={`active-${key}`}
-                defaultChecked={value?.active !== false}
-              />
-              Active option
-            </label>
-            {error(`attributes-${key}`)}
-            <Field label="Attributes (one Name: value per line)">
-              <textarea
-                {...control(`attributes-${key}`)}
-                maxLength={2000}
-                readOnly={!hydrated}
-                inert={!hydrated}
-                defaultValue={Object.entries(value?.attributes ?? {})
-                  .map(([k, v]) => `${k}: ${v}`)
-                  .join("\n")}
-              />
-            </Field>
+            <div className="merch-attributes">
+              <div>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    name={`active-${key}`}
+                    defaultChecked={value?.active !== false}
+                  />
+                  Active option
+                </label>
+                {value && (
+                  <span className="muted">{value.available} available</span>
+                )}
+              </div>
+              <div>
+                {error(`attributes-${key}`)}
+                <Field label="Attributes (one Name: value per line)">
+                  <textarea
+                    {...control(`attributes-${key}`)}
+                    maxLength={2000}
+                    readOnly={!hydrated}
+                    inert={!hydrated}
+                    defaultValue={Object.entries(value?.attributes ?? {})
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join("\n")}
+                  />
+                </Field>
+              </div>
+            </div>
             {!value && variants.length > 1 && (
               <button
                 className="button secondary"
@@ -258,7 +280,7 @@ export function ProductEditor({
           </div>
         )}
       </section>
-      <section className="panel stack">
+      <section id="images" className="merch-section">
         <h2>Product images</h2>
         <p className="muted">
           Use only images approved for the storefront. The first is the
@@ -272,29 +294,35 @@ export function ProductEditor({
               ? "Imported catalogue photo"
               : null;
           return (
-            <fieldset className="form" key={key}>
+            <fieldset className="form merch-option" key={key}>
               <legend>Image {i + 1}</legend>
               <input type="hidden" name="mediaRow" value={key} />
-              {error(`url-${key}`)}
-              <Field label={kept ?? "Image URL"}>
-                <input
-                  {...control(`url-${key}`)}
-                  type={kept ? "text" : "url"}
-                  readOnly={!!kept}
-                  defaultValue={value?.url}
-                  maxLength={2048}
-                  required
-                />
-              </Field>
-              {error(`alt-${key}`)}
-              <Field label="Alternative text">
-                <input
-                  {...control(`alt-${key}`)}
-                  defaultValue={value?.alt}
-                  maxLength={160}
-                  required
-                />
-              </Field>
+              <div className="two">
+                <div>
+                  {error(`url-${key}`)}
+                  <Field label={kept ?? "Image URL"}>
+                    <input
+                      {...control(`url-${key}`)}
+                      type={kept ? "text" : "url"}
+                      readOnly={!!kept}
+                      defaultValue={value?.url}
+                      maxLength={2048}
+                      required
+                    />
+                  </Field>
+                </div>
+                <div>
+                  {error(`alt-${key}`)}
+                  <Field label="Alternative text">
+                    <input
+                      {...control(`alt-${key}`)}
+                      defaultValue={value?.alt}
+                      maxLength={160}
+                      required
+                    />
+                  </Field>
+                </div>
+              </div>
               <button
                 type="button"
                 className="button secondary"

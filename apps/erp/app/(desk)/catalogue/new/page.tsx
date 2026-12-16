@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Empty, Heading } from "@hair/ui";
+import { Empty } from "@hair/ui";
 import { call, requirePerm, type List, type Category } from "@/lib/api";
 import { ProductEditor } from "@/components/product-editor";
 export default async function NewProduct() {
@@ -7,10 +7,13 @@ export default async function NewProduct() {
   await requirePerm("prices.edit");
   const categories = await call<List<Category>>("admin/categories");
   return (
-    <>
-      <Heading eyebrow="Catalogue / Create" title="New product">
-        Add the product details, sellable options and publication settings.
-      </Heading>
+    <div className="merch">
+      <div className="merch-tools">
+        <Link href="/catalogue">Back to catalogue</Link>
+      </div>
+      <header className="merch-title">
+        <h1>New product</h1>
+      </header>
       {categories.items.length ? (
         <ProductEditor categories={categories.items} prices />
       ) : (
@@ -19,6 +22,6 @@ export default async function NewProduct() {
           adding a product.
         </Empty>
       )}
-    </>
+    </div>
   );
 }
