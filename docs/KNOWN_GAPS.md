@@ -9,6 +9,9 @@
 | Production privacy/security | Responsible lead: MFA enrolment, retention, privacy notice, access/export policy, secrets and incident contact   | Restrict internal routes, synthetic non-production data                    |
 | Release                     | Sponsor: staging/production infrastructure, RPO/RTO, offsite backups, restore drill, policy sign-off and UAT     | Run local/CI checks only; never equate them to production readiness        |
 | Local pilot data store      | Owner: whether to move `hair_local` (WIN1252) to a UTF-8 cluster, and where protected backups may be kept        | Synthetic Latin-script text only; user-only local backups, never published |
+| Dated catalogue preview     | Owner: whether the 2026-11-18 catalogue, prices, photos and counts may be treated as current or opening stock    | Review only on `hair_merchant`; dated not-live notice; fingerprint checks  |
+
+**Dated catalogue preview limits.** Following the [handover](PILOT_HANDOVER.md#catalogue-preview-review-only), shoppers stop before **Add to cart** and staff do not save. The preview does not technically block cart, checkout or ERP writes, so compare the [fingerprint](RUNBOOK.md) after each review and restore the after-import dump if it changed. Counts show the stock-count date and the location is a neutral stock sheet, not a branch. Texture portraits are studio illustrations, not product photos; a finely textured portrait may stand in for a texture the catalogue names differently. Browser verification needs the preview ports, so while the preview is up it runs on hosted CI only.
 
 ## Connected local pilot: release notes
 
@@ -28,7 +31,7 @@ None of these is implied by a green run or the local preview:
 
 - [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` and again on `617d5d9` (see the [status log](IMPLEMENTATION_STATUS.md)); repeat it for any later code candidate
 - [ ] Business review of the preview journeys by the owner and a branch lead (UAT sign-off per scenario)
-- [ ] Approved catalogue, prices, images and opening stock counts (current records are synthetic)
+- [ ] Approved catalogue, prices, images and opening stock counts (training records are synthetic; the local dated preview shows the 2026-11-18 catalogue for review only, which is not approval)
 - [ ] Delivery zones and fees, pickup and return terms (none configured; tests pin a synthetic fee)
 - [ ] Payment provider, reconciliation and refund policy (only the isolated test adapter exists)
 - [ ] Trade terms and any credit policy (credit stays disabled)

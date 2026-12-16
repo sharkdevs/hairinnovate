@@ -109,7 +109,10 @@ checks application switching, not compatibility with a new schema change.
    grants. Only `api.env` takes `STAFF_MFA_KEYS` (single-quoted JSON map of
    enrolled user UUIDs to individual base32 secrets) and the approved
    `PILOT_LOCATION_CODE`. No test callback, fee, seed, provider or browser
-   secrets. Verify the target independently before migrating.
+   secrets. Never set `CATALOGUE_SNAPSHOT_DATE` or `MERCHANT_MEDIA_DIR`: the
+   dated catalogue preview is local review only, and both Next apps refuse to
+   start with a snapshot date outside `APP_ENV=local|test`. Verify the target
+   independently before migrating.
 4. Terminate HTTPS at an approved host proxy; point separate storefront and
    access-restricted ERP origins at `127.0.0.1:3100` and `127.0.0.1:3101`.
    For manual inbox links, export `STOREFRONT_URL` as this environment's

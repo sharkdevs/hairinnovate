@@ -1,6 +1,6 @@
 # Hair Innovate
 
-A custom customer storefront and branch ERP for The Human Hair Centre. Both use a single NestJS API and PostgreSQL stock ledger. This checkout is a local pilot with **synthetic stock, accounts and settlement**; it is not connected to a merchant, customer messaging account or production environment.
+A custom customer storefront and branch ERP for The Human Hair Centre. Both use a single NestJS API and PostgreSQL stock ledger. This checkout is a local pilot with **synthetic stock, accounts and settlement** for training. A separate, review-only dated catalogue preview can show the merchant's reviewed catalogue for one stock-count date from its own database; see the [runbook](docs/RUNBOOK.md). Neither is connected to a merchant, customer messaging account or production environment.
 
 ## Run locally
 

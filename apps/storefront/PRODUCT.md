@@ -24,10 +24,11 @@ One storefront backed by the same stock and order records the branches use, so p
 
 ## Operating Context
 
-- Pilot phase. Every product, price and stock count is synthetic. Checkout uses an isolated test payment adapter only, and no real money, dispatch or message is involved.
+- Pilot phase, in one of two local modes. **Training** (`hair_local`): every product, price and stock count is synthetic. **Dated catalogue preview** (`hair_merchant`, review only): the merchant's reviewed catalogue, prices, photos and counts as of one stock-count date, never live stock. In both, checkout uses an isolated test payment adapter only, and no real money, dispatch or message is involved.
 - Prices are in Kenyan shillings, shown as `KSh`.
 - Real showrooms: Nairobi (Jubilee Building, first floor, Moktar Daddah Street, opposite Family Bank Towers) and Mombasa (SBS Mall, basement, Marikiti). The contact page links to the real phone number, WhatsApp and social profiles, with a warning never to send test orders or personal data there.
 - The catalogue, textures (currently Wave, Straight, Curly, Yaki) and media come from the API. Staff edit them in the ERP. Pages must cope with products that have no image.
+- In the dated preview, a notice dates every page, product counts read "counted <date>", and nothing claims live stock, current availability or a texture the catalogue does not carry. Its product photos are the merchant's own; the footer instead says product pictures include photographs and style illustrations. A non-hair item without a photo shows a neutral frame, never a hair image.
 
 ## Capabilities and Constraints
 
