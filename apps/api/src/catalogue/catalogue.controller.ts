@@ -11,7 +11,7 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
-import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import { ApiTags } from "@nestjs/swagger";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { money, slug, variantAttributes as attributes } from "@hair/validation";
@@ -19,6 +19,15 @@ import { availableQuantity, isCatalogueImage } from "@hair/shared";
 import type { StaffPrincipal } from "@hair/contracts";
 import { Db } from "../db";
 import { Actor, Public, Requires } from "../auth/access";
+import {
+  Endpoint,
+  itemsOf,
+  listOf,
+  moneySchema,
+  objectOf,
+  uuidParam,
+  uuidSchema,
+} from "../openapi";
 import { researchLeads } from "./research";
 
 const name = z.string().trim().min(1).max(160);
@@ -226,8 +235,81 @@ const audit = (
   tx.auditEvent.create({
     data: { actorId: actor.id, action, entityType, entityId, details },
   });
+const optionAttributes = {
+  type: "object",
+  additionalProperties: { type: "string" },
+  example: { Texture: "Straight", Length: "18 inch" },
+} as const;
+const categoryRow = objectOf({
+  id: uuidSchema,
+  slug: { type: "string", example: "wigs" },
+  name: { type: "string", example: "Wigs" },
+  archived: { type: "boolean" },
+});
+const productCategory = objectOf({
+  id: uuidSchema,
+  slug: { type: "string", example: "wigs" },
+  name: { type: "string", example: "Wigs" },
+});
+const mediaItem = objectOf({
+  url: {
+    type: "string",
+    description:
+      "An approved HTTPS image, studio illustration or imported catalogue photo.",
+  },
+  alt: { type: "string" },
+});
+const shopOption = {
+  id: uuidSchema,
+  sku: { type: "string", example: "WIG-001-18" },
+  price: { ...moneySchema, description: "Selling price with two decimals." },
+  currency: { type: "string", example: "KES" },
+  attributes: optionAttributes,
+  available: {
+    type: "integer",
+    description:
+      "Units that can be sold now at the shop location (on hand less reserved and unavailable).",
+  },
+} as const;
+const shopProductProperties = {
+  id: uuidSchema,
+  name: { type: "string" },
+  slug: { type: "string", example: "sample-lace-wig" },
+  description: { type: "string" },
+  category: productCategory,
+  media: listOf(mediaItem),
+} as const;
+const shopProduct = objectOf({
+  ...shopProductProperties,
+  variants: listOf(objectOf(shopOption)),
+});
+const adminProduct = objectOf({
+  ...shopProductProperties,
+  variants: listOf(
+    objectOf({
+      ...shopOption,
+      active: { type: "boolean" },
+      barcode: { type: "string", nullable: true },
+    }),
+  ),
+  published: { type: "boolean" },
+  archived: { type: "boolean" },
+  categoryId: uuidSchema,
+});
+const filterNotes = {
+  q: "Search text matched against product name, description and SKU.",
+  category: "Category slug.",
+  texture: "Only options whose Texture attribute equals this value.",
+  page: "1-based page number.",
+  pageSize: "Products per page.",
+};
+const productPage = (item: typeof shopProduct) =>
+  objectOf({
+    items: listOf(item),
+    total: { type: "integer", minimum: 0 },
+    page: { type: "integer", minimum: 1 },
+  });
 @ApiTags("Catalogue")
-@ApiBearerAuth()
 @Controller()
 export class CatalogueController {
   constructor(@Inject(Db) private db: Db) {}
@@ -277,10 +359,29 @@ export class CatalogueController {
     ]);
     return { items: rows.map((r) => project(r, !!staff)), total, page };
   }
-  @Public() @Get("store/products") shop(@Query() q: unknown) {
+  @Endpoint("Browse the storefront catalogue", {
+    description:
+      "Published, non-archived products with at least one active option priced above zero in KES. Research drafts are never listed. Prices and availability are customer-safe; cost and internal fields are never returned.",
+    query: filters,
+    queryNotes: filterNotes,
+    response: productPage(shopProduct),
+    errors: [400],
+  })
+  @Public()
+  @Get("store/products")
+  shop(@Query() q: unknown) {
     return this.list(q);
   }
-  @Public() @Get("store/textures") async textures() {
+  @Endpoint("List storefront textures", {
+    description:
+      "Distinct Texture values across sellable options of published products, for the storefront texture filter.",
+    response: itemsOf(
+      objectOf({ name: { type: "string", example: "Straight" } }),
+    ),
+  })
+  @Public()
+  @Get("store/textures")
+  async textures() {
     const items = await this.db.$queryRaw<{ name: string }[]>`
       SELECT DISTINCT v.attributes->>'Texture' AS name FROM "ProductVariant" v
       JOIN "Product" p ON p.id = v."productId"
@@ -296,9 +397,19 @@ export class CatalogueController {
       ORDER BY name`;
     return { items };
   }
-  @Public() @Get("store/products/:slug") async detail(
-    @Param("slug") raw: string,
-  ) {
+  @Endpoint("Show a storefront product", {
+    description:
+      "One published product by its URL slug, with its sellable options. Unpublished, archived and draft products behave as if they do not exist.",
+    params: { slug: "The product's URL slug." },
+    response: shopProduct,
+    errors: [
+      [400, "The slug is malformed."],
+      [404, "No visible product has this slug."],
+    ],
+  })
+  @Public()
+  @Get("store/products/:slug")
+  async detail(@Param("slug") raw: string) {
     return project(
       await this.db.product.findFirstOrThrow({
         where: { ...visible, slug: slug.parse(raw) },
@@ -307,7 +418,14 @@ export class CatalogueController {
       false,
     );
   }
-  @Public() @Get("store/categories") async categories() {
+  @Endpoint("List storefront categories", {
+    description:
+      "Non-archived categories that contain at least one visible product.",
+    response: itemsOf(productCategory),
+  })
+  @Public()
+  @Get("store/categories")
+  async categories() {
     return {
       items: await this.db.category.findMany({
         where: { archived: false, products: { some: visible } },
@@ -317,7 +435,14 @@ export class CatalogueController {
       }),
     };
   }
-  @Requires("catalogue.read") @Get("admin/categories") async allCategories() {
+  @Endpoint("List all categories", {
+    description:
+      "Every category including archived ones, by name (at most 100).",
+    response: itemsOf(categoryRow),
+  })
+  @Requires("catalogue.read")
+  @Get("admin/categories")
+  async allCategories() {
     return {
       items: await this.db.category.findMany({
         orderBy: { name: "asc" },
@@ -325,10 +450,19 @@ export class CatalogueController {
       }),
     };
   }
-  @Requires("catalogue.manage") @Post("admin/categories") newCategory(
-    @Body() body: unknown,
-    @Actor() staff: StaffPrincipal,
-  ) {
+  @Endpoint("Create a category", {
+    description: "Adds a category. The change is audited.",
+    body: category,
+    response: categoryRow,
+    ok: "The created category.",
+    errors: [
+      [400, "The name or slug is invalid."],
+      [409, "The slug is already used by another category."],
+    ],
+  })
+  @Requires("catalogue.manage")
+  @Post("admin/categories")
+  newCategory(@Body() body: unknown, @Actor() staff: StaffPrincipal) {
     const data = category.parse(body);
     return this.db.$transaction(async (tx) => {
       const row = await tx.category.create({ data });
@@ -336,7 +470,22 @@ export class CatalogueController {
       return row;
     });
   }
-  @Requires("catalogue.manage") @Patch("admin/categories/:id") updateCategory(
+  @Endpoint("Update or archive a category", {
+    description:
+      "Changes any of name, slug and archived. Archiving hides the category from the storefront. The change is audited.",
+    params: { id: uuidParam("Category id.") },
+    body: category.partial(),
+    response: categoryRow,
+    ok: "The updated category.",
+    errors: [
+      [400, "The id or body is invalid."],
+      [404, "No category has this id."],
+      [409, "The slug is already used by another category."],
+    ],
+  })
+  @Requires("catalogue.manage")
+  @Patch("admin/categories/:id")
+  updateCategory(
     @Param("id") param: string,
     @Body() body: unknown,
     @Actor() staff: StaffPrincipal,
@@ -349,6 +498,54 @@ export class CatalogueController {
       return row;
     });
   }
+  @Endpoint("Review imported research leads", {
+    description:
+      "Unverified catalogue research drafts imported for staff review, newest first, with the product each lead created. Service leads are only listed to staff who also hold `services.manage`.",
+    query: reviewFilters,
+    queryNotes: {
+      q: "Text matched against the source key, the observed name and the product name.",
+      page: filterNotes.page,
+      pageSize: filterNotes.pageSize,
+      kind: "Restrict to PRODUCT or SERVICE leads. SERVICE needs `services.manage`.",
+    },
+    response: objectOf({
+      items: listOf(
+        objectOf({
+          id: uuidSchema,
+          kind: { type: "string", enum: ["PRODUCT", "SERVICE"] },
+          product: {
+            ...objectOf({
+              id: uuidSchema,
+              name: { type: "string" },
+              published: { type: "boolean" },
+              archived: { type: "boolean" },
+            }),
+            nullable: true,
+          },
+          source: {
+            type: "string",
+            nullable: true,
+            description:
+              "The public source's origin and path only; credentials and query strings are removed.",
+          },
+          name: { type: "string", nullable: true },
+          priceConfidence: { type: "string", nullable: true },
+          attributes: {
+            type: "object",
+            additionalProperties: true,
+            description: "Up to 50 observed attributes.",
+          },
+        }),
+      ),
+      total: { type: "integer", minimum: 0 },
+      page: { type: "integer", minimum: 1 },
+      pageSize: { type: "integer", minimum: 1 },
+    }),
+    errors: [
+      400,
+      [403, "SERVICE leads were requested without `services.manage`."],
+    ],
+  })
   @Requires("catalogue.manage")
   @Get("admin/research-leads")
   review(@Query() query: unknown, @Actor() staff: StaffPrincipal) {
@@ -358,16 +555,30 @@ export class CatalogueController {
       reviewFilters.parse(query),
     );
   }
-  @Requires("catalogue.read") @Get("admin/products") adminList(
-    @Query() q: unknown,
-    @Actor() staff: StaffPrincipal,
-  ) {
+  @Endpoint("Search catalogue products (staff view)", {
+    description:
+      "All products including unpublished and archived ones, with every option, barcode and publication flags. Availability is counted at the caller's branch.",
+    query: filters,
+    queryNotes: filterNotes,
+    response: productPage(adminProduct),
+    errors: [400],
+  })
+  @Requires("catalogue.read")
+  @Get("admin/products")
+  adminList(@Query() q: unknown, @Actor() staff: StaffPrincipal) {
     return this.list(q, staff);
   }
-  @Requires("catalogue.read") @Get("admin/products/:id") async adminDetail(
-    @Param("id") raw: string,
-    @Actor() staff: StaffPrincipal,
-  ) {
+  @Endpoint("Show a product (staff view)", {
+    params: { id: uuidParam("Product id.") },
+    response: adminProduct,
+    errors: [
+      [400, "The id is malformed."],
+      [404, "No product has this id."],
+    ],
+  })
+  @Requires("catalogue.read")
+  @Get("admin/products/:id")
+  async adminDetail(@Param("id") raw: string, @Actor() staff: StaffPrincipal) {
     return project(
       await this.db.product.findUniqueOrThrow({
         where: { id: z.uuid().parse(raw) },
@@ -376,6 +587,18 @@ export class CatalogueController {
       true,
     );
   }
+  @Endpoint("Create a product", {
+    description:
+      "Creates a product with at least one option. Requires both `catalogue.manage` and `prices.edit` because options carry prices. A published product must have an active option priced above zero in KES and must not carry the research-draft description; publishing queues a `ProductPublished` event. The change is audited.",
+    body: create,
+    response: adminProduct,
+    ok: "The created product.",
+    errors: [
+      [400, "Invalid body, or the publication rules are not met."],
+      [404, "The category does not exist or is archived."],
+      [409, "The slug, an option SKU or a barcode is already in use."],
+    ],
+  })
   @Requires("catalogue.manage", "prices.edit")
   @Post("admin/products")
   newProduct(@Body() body: unknown, @Actor() staff: StaffPrincipal) {
@@ -406,6 +629,20 @@ export class CatalogueController {
       return project(row, true);
     });
   }
+  @Endpoint("Update a product", {
+    description:
+      "Partial update of product fields, media and options. When `variants` is sent, entries with an `id` update that option and entries without one add a new option (which needs a price). Changing a price or currency, or adding an option, also requires `prices.edit`; price changes are audited. Publication rules are re-checked, and the first publication queues a `ProductPublished` event.",
+    params: { id: uuidParam("Product id.") },
+    body: patch,
+    response: adminProduct,
+    ok: "The updated product.",
+    errors: [
+      [400, "Invalid id or body, or the publication rules are not met."],
+      [403, "The change touches prices or adds options without `prices.edit`."],
+      [404, "The product, option or category does not exist."],
+      [409, "The slug, an option SKU or a barcode is already in use."],
+    ],
+  })
   @Requires("catalogue.manage")
   @Patch("admin/products/:id")
   update(
@@ -492,10 +729,20 @@ export class CatalogueController {
       return project(row, true);
     });
   }
-  @Requires("catalogue.manage") @Delete("admin/products/:id") archive(
-    @Param("id") raw: string,
-    @Actor() staff: StaffPrincipal,
-  ) {
+  @Endpoint("Archive a product", {
+    description:
+      "Archives and unpublishes the product so it leaves the storefront; nothing is deleted. The change is audited.",
+    params: { id: uuidParam("Product id.") },
+    response: objectOf({ id: uuidSchema }),
+    ok: "The archived product's id.",
+    errors: [
+      [400, "The id is malformed."],
+      [404, "No product has this id."],
+    ],
+  })
+  @Requires("catalogue.manage")
+  @Delete("admin/products/:id")
+  archive(@Param("id") raw: string, @Actor() staff: StaffPrincipal) {
     const id = z.uuid().parse(raw);
     return this.db.$transaction(async (tx) => {
       await tx.product.update({
