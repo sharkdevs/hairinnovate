@@ -29,7 +29,7 @@ The pilot database is at migration 009 (see the [status log](IMPLEMENTATION_STAT
 
 None of these is implied by a green run or the local preview:
 
-- [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` and `617d5d9` (54 journeys per project), and on `22e5d768` and `eb971d0` (62 per project) after `513afe7` failed 5 of 120 browser cases (see the [status log](IMPLEMENTATION_STATUS.md)). These runs use synthetic fixtures only, never the dated catalogue. Repeat it for any later code candidate
+- [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` and `617d5d9` (54 journeys per project), and on `22e5d768`, `eb971d0` and `6df48fe` (62 per project) after `513afe7` failed 5 of 120 browser cases and `8976a44` 1 of 124 (see the [status log](IMPLEMENTATION_STATUS.md)). These runs use synthetic fixtures only, never the dated catalogue. Repeat it for any later code candidate, including the final editing fix `2db0ef1`
 - [ ] Business review of the preview journeys by the owner and a branch lead (UAT sign-off per scenario)
 - [ ] Approved catalogue, prices, images and opening stock counts (training records are synthetic; the local dated preview shows the 2026-11-18 catalogue for review only, which is not approval)
 - [ ] Delivery zones and fees, pickup and return terms (none configured; tests pin a synthetic fee)
