@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { randomInt, randomUUID } from "node:crypto";
 import { hashPassword } from "../../apps/api/src/auth/password";
@@ -362,6 +362,30 @@ test("an approved trade minimum of 1,000 offers its correction, and one above th
   }
 });
 
+async function checkoutDuringSave(page: Page, line: Locator) {
+  const cart = `${shop}/cart`;
+  const saving = page.getByText("Saving your change first…");
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(cart, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  try {
+    await Promise.all([
+      page.waitForRequest((r) => r.url() === cart && r.method() === "POST"),
+      line.getByRole("button", { name: "Update quantity" }).click(),
+    ]);
+    await page.getByRole("link", { name: "Continue to checkout" }).click();
+    await expect(saving).toBeVisible();
+    await expect(page).toHaveURL(cart);
+  } finally {
+    release();
+    await page.unroute(cart);
+  }
+  await expect(saving).toBeHidden();
+}
+
 test("old tabs cannot change a replacement bag or pay or close a different order", async ({
   page,
 }) => {
@@ -374,7 +398,6 @@ test("old tabs cannot change a replacement bag or pay or close a different order
   try {
     const buyer = await signInBuyer(page, f);
     const place = async (tab: Page) => {
-      await tab.getByRole("link", { name: "Continue to checkout" }).click();
       await tab.getByLabel("Full name").fill("Synthetic multi-tab buyer");
       await tab.getByLabel("Phone number").fill(buyer.phone);
       await tab.getByRole("checkbox").check();
@@ -398,7 +421,50 @@ test("old tabs cannot change a replacement bag or pay or close a different order
     });
     await expect(correct).toBeVisible();
     await expect(remove).toBeVisible();
+
+    await page
+      .getByRole("button", { name: `Remove ${second.sku}`, exact: true })
+      .click();
+    await expect(page.getByLabel(`Quantity for ${second.sku}`)).toHaveCount(0);
+    const remaining = page.getByRole("article").filter({ hasText: first.sku });
+    await expect(remaining).toContainText("Line total: KSh 30.00");
+    await expect(
+      page
+        .getByRole("complementary", { name: "Order summary" })
+        .getByRole("definition"),
+    ).toHaveText("KSh 30.00");
+    expect(await storedQuantities(f)).toEqual([
+      { variantId: first.variantId, quantity: 1 },
+    ]);
+
+    await remaining.getByRole("spinbutton").fill("4");
+    await checkoutDuringSave(page, remaining);
+    await expect(page).toHaveURL(`${shop}/checkout`);
+    const review = page.getByRole("complementary", { name: "Your selection" });
+    await expect(review.getByRole("listitem")).toContainText(
+      `Qty 4 · SKU: ${first.sku}`,
+    );
+    await expect(review.getByRole("definition")).toHaveText([
+      "KSh 120.00",
+      "KSh 0.00",
+      "KSh 120.00",
+    ]);
     const orderA = await place(page);
+    const saved = await withDb((db) =>
+      db.order.findUniqueOrThrow({
+        where: { orderNumber: orderA },
+        select: {
+          subtotal: true,
+          total: true,
+          items: { select: { variantId: true, quantity: true } },
+        },
+      }),
+    );
+    expect(saved.items).toEqual([{ variantId: first.variantId, quantity: 4 }]);
+    expect([saved.subtotal.toFixed(2), saved.total.toFixed(2)]).toEqual([
+      "120.00",
+      "120.00",
+    ]);
     await addToBag(current, first, 2);
     await expect(current.getByLabel(`Quantity for ${first.sku}`)).toHaveValue(
       "2",
@@ -428,7 +494,7 @@ test("old tabs cannot change a replacement bag or pay or close a different order
       .locator("article")
       .filter({ has: oldBag.getByLabel(`Quantity for ${first.sku}`) });
     await line.getByRole("spinbutton").fill("5");
-    await line.getByRole("button", { name: "Update quantity" }).click();
+    await checkoutDuringSave(oldBag, line);
     await expect(line.getByRole("alert")).toContainText(stale);
     expect(await openLines()).toEqual(original);
     for (const button of [correct, remove]) {
@@ -441,6 +507,8 @@ test("old tabs cannot change a replacement bag or pay or close a different order
     await expect(oldTrade.getByText(/nothing has been ordered/i)).toHaveCount(
       0,
     );
+    await expect(oldBag).toHaveURL(`${shop}/cart`);
+    await expect(line.getByRole("alert")).toBeVisible();
 
     // An edit in the new bag still works and checkout opens a different order.
     await current.getByLabel(`Quantity for ${second.sku}`).fill("0");
@@ -453,6 +521,7 @@ test("old tabs cannot change a replacement bag or pay or close a different order
       0,
     );
     expect(await openLines()).toEqual([original[0]]);
+    await current.getByRole("link", { name: "Continue to checkout" }).click();
     const orderB = await place(current);
     expect(orderB).not.toBe(orderA);
 
