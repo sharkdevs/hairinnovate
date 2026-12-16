@@ -167,9 +167,10 @@ export async function BranchPerformance({ dates }: { dates: Dates }) {
             aria-label="Order sources and campaigns"
             tabIndex={0}
           >
-            <table>
-              <thead>
-                <tr>
+            {/* Keep the native roles when narrow rows switch to a grid. */}
+            <table className={styles.sources} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
                   <th>Contact type</th>
                   <th>Source</th>
                   <th>Campaign</th>
@@ -177,9 +178,10 @@ export async function BranchPerformance({ dates }: { dates: Dates }) {
                   <th>Distinct orders</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {report.attribution.map((r) => (
                   <tr
+                    role="row"
                     key={JSON.stringify([
                       r.kind,
                       r.currency,
@@ -187,13 +189,32 @@ export async function BranchPerformance({ dates }: { dates: Dates }) {
                       r.campaign,
                     ])}
                   >
-                    <th scope="row">
+                    <th scope="row" role="rowheader">
                       {r.kind === "LANDING" ? "Shop landing" : "Manual enquiry"}
                     </th>
-                    <td>{r.source ?? "Untagged"}</td>
-                    <td>{r.campaign ?? "Not recorded"}</td>
-                    <td>{r.currency}</td>
-                    <td>{r.orderCount}</td>
+                    <td role="cell" className={styles.sourceField}>
+                      <span className={styles.mobileLabel} aria-hidden="true">
+                        Source
+                      </span>
+                      <span title={r.source ?? undefined}>
+                        {r.source ?? "Untagged"}
+                      </span>
+                    </td>
+                    <td role="cell" className={styles.sourceField}>
+                      <span className={styles.mobileLabel} aria-hidden="true">
+                        Campaign
+                      </span>
+                      <span title={r.campaign ?? undefined}>
+                        {r.campaign ?? "Not recorded"}
+                      </span>
+                    </td>
+                    <td role="cell">{r.currency}</td>
+                    <td role="cell">
+                      <span className={styles.mobileLabel} aria-hidden="true">
+                        Orders:{" "}
+                      </span>
+                      {r.orderCount}
+                    </td>
                   </tr>
                 ))}
               </tbody>

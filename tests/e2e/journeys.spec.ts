@@ -117,6 +117,33 @@ test("@smoke tagged shopping journey persists the order, attribution and private
     await unrelated.close();
   }
   await signIn(page);
+  if (test.info().project.name === "mobile") {
+    const sources = page.getByRole("region", {
+      name: "Order sources and campaigns",
+    });
+    await expect(
+      sources.getByRole("rowheader", { name: "Shop landing" }).first(),
+    ).toBeVisible();
+    const layout = await sources.evaluate((region) => {
+      const rows = Array.from(region.querySelectorAll("tbody tr"));
+      return {
+        fits: region.scrollWidth <= region.clientWidth,
+        intact: rows.every((row) =>
+          Array.from(row.querySelectorAll("td"))
+            .slice(0, 2)
+            .every((cell) => {
+              const range = document.createRange();
+              range.selectNodeContents(cell.lastChild!);
+              return (
+                new Set([...range.getClientRects()].map((r) => r.top)).size ===
+                1
+              );
+            }),
+        ),
+      };
+    });
+    expect(layout).toEqual({ fits: true, intact: true });
+  }
   await page.getByRole("link", { name: "Orders", exact: true }).click();
   await page.getByRole("link", { name: reference }).click();
   await expect(page.getByText(tag, { exact: true })).toBeVisible();
