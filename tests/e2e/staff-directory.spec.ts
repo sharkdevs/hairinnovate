@@ -66,8 +66,17 @@ test("branch admin creates staff from the role list and traces the account in au
     await search.getByRole("button", { name: "Search" }).click();
     await page.getByRole("link", { name: "Next team members" }).click();
     await expect(page.getByText("Showing 21–21 of 21")).toBeVisible();
-    await page.getByText(`${name} · Active`, { exact: true }).click();
+    const member = page.getByText(`${name} · Active`, { exact: true });
+    await expect(member).toBeVisible();
     await expect(page.getByText("Roles: sales", { exact: true })).toBeVisible();
+    await expect(page.getByText(email, { exact: true })).toBeVisible();
+    await member.click();
+    await expect(
+      page.getByRole("checkbox", { name: /I confirm/ }),
+    ).toHaveAttribute("required");
+    await expect(
+      page.getByRole("button", { name: "Disable sign-in" }),
+    ).toBeVisible();
     await page.goto(`${erp}/audit`);
     await search.getByRole("searchbox").fill(id);
     await search.getByRole("button", { name: "Search" }).click();
@@ -79,6 +88,10 @@ test("branch admin creates staff from the role list and traces the account in au
     ).toBeVisible();
     await expect(event.getByRole("cell", { name: "Demo admin" })).toBeVisible();
     await expect(event.getByRole("cell").first()).not.toBeEmpty();
+    await search.getByRole("searchbox").fill("unsaved query");
+    await search.getByRole("link", { name: "Clear search" }).click();
+    await expect(page).toHaveURL(`${erp}/audit`);
+    await expect(search.getByRole("searchbox")).toHaveValue("");
   } finally {
     await db.$disconnect();
   }

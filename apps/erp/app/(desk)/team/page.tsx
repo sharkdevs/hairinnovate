@@ -6,6 +6,7 @@ import {
   AdminSearch,
   adminListState,
 } from "@/components/administration-list";
+import styles from "@/components/administration-list.module.css";
 import { call, requirePerm } from "@/lib/api";
 import { queueQuery, type Paged, type Params } from "@/lib/queue";
 import { createStaff, staffAccess } from "@/lib/staff-actions";
@@ -22,47 +23,87 @@ export default async function Team({
   return (
     <>
       <Heading eyebrow="Administration / Identity" title="Branch staff">
-        Manage staff sign-in access. Disabling an account revokes its active
-        sessions.
+        Create accounts for your branch or select a team member to manage
+        sign-in access.
       </Heading>
-      <div className="split">
+      <div className={styles.team}>
         <section className="panel stack">
-          <h2>Team members</h2>
+          <div className={styles.listHeading}>
+            <h2>Team members</h2>
+            {r.assignableRoles.length > 0 && (
+              <a href="#create-staff">Add staff</a>
+            )}
+          </div>
           <AdminSearch
             path="/team"
             label="Search by name, email or role"
             q={state.q}
           />
-          {!r.items.length && (
+          {!r.items.length ? (
             <Empty title="No team members found">
               Try another name, email or role.
             </Empty>
+          ) : (
+            <div className={styles.members}>
+              <div className={styles.columns} aria-hidden="true">
+                <span>Staff member</span>
+                <span>Roles</span>
+              </div>
+              {r.items.map((person) => (
+                <details key={person.id}>
+                  <summary>
+                    <span className={styles.identity}>
+                      <span>
+                        {person.name}{" "}
+                        <span
+                          className={
+                            person.active ? styles.active : styles.disabled
+                          }
+                        >
+                          · {person.active ? "Active" : "Disabled"}
+                        </span>
+                      </span>
+                      <span className={styles.email}>{person.email}</span>
+                    </span>
+                    <span className={styles.roles}>
+                      <span>Roles: </span>
+                      {person.roles.join(", ") || "None assigned"}
+                    </span>
+                  </summary>
+                  {person.id === u.id ? (
+                    <p className={styles.self}>
+                      You cannot change your own sign-in access.
+                    </p>
+                  ) : (
+                    <ActionForm
+                      action={staffAccess.bind(null, person.id, !person.active)}
+                    >
+                      {person.active && (
+                        <p>
+                          Disabling sign-in ends all active sessions for this
+                          account.
+                        </p>
+                      )}
+                      <label className="check">
+                        <input type="checkbox" name="confirm" required />I
+                        confirm the change to {person.name}’s access.
+                      </label>
+                      <Submit secondary>
+                        {person.active ? "Disable sign-in" : "Enable sign-in"}
+                      </Submit>
+                    </ActionForm>
+                  )}
+                </details>
+              ))}
+            </div>
           )}
-          {r.items.map((person) => (
-            <details key={person.id}>
-              <summary>
-                {person.name} · {person.active ? "Active" : "Disabled"}
-              </summary>
-              <p>{person.email}</p>
-              <p>Roles: {person.roles.join(", ") || "None assigned"}</p>
-              {person.id !== u.id && (
-                <ActionForm
-                  action={staffAccess.bind(null, person.id, !person.active)}
-                >
-                  <label className="check">
-                    <input type="checkbox" name="confirm" required />I confirm
-                    the change to {person.name}’s access.
-                  </label>
-                  <Submit secondary>
-                    {person.active ? "Disable sign-in" : "Enable sign-in"}
-                  </Submit>
-                </ActionForm>
-              )}
-            </details>
-          ))}
           <AdminPager path="/team" q={state.q} page={r} noun="team members" />
         </section>
-        <section className="panel stack">
+        <section
+          className={`panel stack ${styles.create}`}
+          id="create-staff"
+          tabIndex={-1}
+        >
           <h2>Create a staff account</h2>
           {!r.assignableRoles.length ? (
             <Empty title="No assignable roles">
@@ -70,6 +111,10 @@ export default async function Team({
             </Empty>
           ) : (
             <ActionForm action={createStaff}>
+              <p className="muted">
+                Choose the role this person needs. Share their initial password
+                privately so they can sign in with their staff email.
+              </p>
               <Field label="Staff name">
                 <input name="name" required maxLength={120} />
               </Field>
@@ -99,11 +144,15 @@ export default async function Team({
                   type="password"
                   autoComplete="new-password"
                   name="password"
+                  aria-describedby="password-hint"
                   minLength={14}
                   maxLength={256}
                   required
                 />
               </Field>
+              <p id="password-hint" className="muted">
+                Use 14 to 256 characters.
+              </p>
               <Submit>Create account</Submit>
             </ActionForm>
           )}
