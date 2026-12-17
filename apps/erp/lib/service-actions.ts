@@ -4,6 +4,11 @@ import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, seg, StaffError, text } from "./api";
 import { cents, parseQuote } from "./quote-lines";
+import {
+  handoverSignInChanged,
+  sameSignIn,
+  settlementSignInChanged,
+} from "./sign-in-guard";
 import { readSpecification } from "./specification";
 
 function due(f: FormData, k: string) {
@@ -120,9 +125,13 @@ export async function updateJob(
   _: Result,
   f: FormData,
 ): Promise<Result> {
-  await requirePerm(work ? "services.work" : "services.manage");
+  const u = await requirePerm(work ? "services.work" : "services.manage");
   if (work && !["status", "materials", "quality-checks"].includes(op))
     return { error: "That operation is not part of the technician workspace." };
+  if (op === "settlements" && !sameSignIn(f, u))
+    return { error: settlementSignInChanged };
+  if (op === "handovers" && !sameSignIn(f, u))
+    return { error: handoverSignInChanged };
   const g = (k: string) => text(f, k, 1500);
   let data;
   switch (op) {

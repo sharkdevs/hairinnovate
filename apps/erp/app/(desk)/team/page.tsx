@@ -88,6 +88,11 @@ export default async function Team({
                           !person.active,
                         )}
                       >
+                        <input
+                          type="hidden"
+                          name={SIGN_IN_FIELD}
+                          value={mark}
+                        />
                         {person.active && (
                           <p>
                             Disabling sign-in ends all active sessions for this
@@ -127,6 +132,7 @@ export default async function Team({
             </Empty>
           ) : (
             <ActionForm action={createStaff}>
+              <input type="hidden" name={SIGN_IN_FIELD} value={mark} />
               <p className="muted">
                 Choose the role this person needs. Share their initial password
                 privately so they can sign in with their staff email.

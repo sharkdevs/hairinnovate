@@ -225,18 +225,40 @@ test("branch admin corrects a colleague's single role; a stale or other administ
       user: { active: true, accessVersion: 1 },
     });
 
-    // On a shared browser another administrator signs in; the form the first one opened sends nothing.
+    // On a shared browser another administrator signs in; the forms the first one opened send nothing.
     await page.goto(list);
     await target.locator("summary").click();
-    await target.getByLabel("New role").selectOption("support");
-    await target.getByLabel(/^Confirm changing/).check();
+    const correction = target.locator("form").filter({
+      has: page.getByRole("button", { name: "Change role" }),
+    });
+    const access = target.locator("form").filter({
+      has: page.getByRole("button", { name: "Disable sign-in" }),
+    });
+    const create = page.locator("#create-staff form");
+    const unsent = `unsent-${tag}@example.test`;
+    await correction.getByLabel("New role").selectOption("support");
+    await correction.getByLabel(/^Confirm changing/).check();
+    await access.getByLabel(/^I confirm the change to/).check();
+    await create.getByLabel("Staff name").fill(`${name} unsent`);
+    await create.getByLabel("Staff email").fill(unsent);
+    await create.getByLabel("Staff role").selectOption("sales");
+    await create
+      .getByLabel("Initial password")
+      .fill(randomBytes(18).toString("base64url"));
     const other = await page.context().newPage();
     await signIn(other, `z-role-${tag}@example.test`, secret);
-    await target.getByRole("button", { name: "Change role" }).click();
-    await expect(target.getByRole("alert")).toContainText(
-      "opened under a different staff sign-in",
-    );
+    for (const [form, button] of [
+      [correction, "Change role"],
+      [access, "Disable sign-in"],
+      [create, "Create account"],
+    ] as const) {
+      await form.getByRole("button", { name: button }).click();
+      await expect(form.getByRole("alert")).toContainText(
+        "opened under a different staff sign-in",
+      );
+    }
     expect(await recorded()).toEqual(applied);
+    expect(await db.user.count({ where: { email: unsent } })).toBe(0);
     await other.goto(list);
     const own = row(other, "Z");
     await own.locator("summary").click();

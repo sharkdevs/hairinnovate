@@ -6,6 +6,7 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, requirePerm, seg, StaffError, type List } from "@/lib/api";
 import type { Job } from "@/lib/jobs";
 import { updateJob } from "@/lib/service-actions";
+import { openedBy, SIGN_IN_FIELD } from "@/lib/sign-in-guard";
 import { Lozenge, StageTrack, tone } from "./care";
 import { QuoteFields, type QuoteStart } from "./quote-lines";
 import { SelectField, stockOptions, type Option } from "./stock-fields";
@@ -69,6 +70,10 @@ export async function JobDetail({
   ];
   const action = (op: Parameters<typeof updateJob>[2]) =>
     updateJob.bind(null, id, work, op, randomUUID());
+  // Settlement and handover are recorded under the signed-in staff member, so they carry who opened them.
+  const opener = (
+    <input type="hidden" name={SIGN_IN_FIELD} value={openedBy(u)} />
+  );
   // A revision starts from the latest one; the specification is offered for custom work or any job that has one.
   const latest = j.quotes?.[0];
   const current = latest?.specification ?? j.specification ?? null;
@@ -462,6 +467,7 @@ export async function JobDetail({
                 <details className="care-action">
                   <summary>Record test settlement</summary>
                   <ActionForm action={action("settlements")}>
+                    {opener}
                     <Field label="Amount (KES)">
                       <input
                         type="number"
@@ -486,6 +492,7 @@ export async function JobDetail({
                 <details className="care-action">
                   <summary>Verify and hand over</summary>
                   <ActionForm action={action("handovers")}>
+                    {opener}
                     <Field label="Verified collector name">
                       <input name="collector" maxLength={120} required />
                     </Field>

@@ -6,6 +6,7 @@ import { has, requirePerm } from "@/lib/api";
 import { postStock } from "@/lib/stock-actions";
 import { ReceiptForm } from "@/components/receipt-form";
 import { SelectField } from "@/components/stock-fields";
+import { openedBy } from "@/lib/sign-in-guard";
 import {
   entryOptions,
   ReceiptHistory,
@@ -182,6 +183,7 @@ export default async function Procurement({
               locations={locations}
               orders={orders.items}
               costs={has(u, "cost.read")}
+              mark={openedBy(u)}
             />
           )}
         </div>

@@ -4,6 +4,7 @@ import type { PurchaseOrder, ReceiptOrder } from "@hair/contracts/stockroom";
 import { Field, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { postStock } from "@/lib/stock-actions";
+import { SIGN_IN_FIELD } from "@/lib/sign-in-guard";
 import { SelectField, type Option } from "./stock-fields";
 export function ReceiptForm({
   source,
@@ -13,6 +14,7 @@ export function ReceiptForm({
   orders,
   pager,
   costs,
+  mark,
 }: {
   source: "procurement" | "inventory";
   suppliers: Option[];
@@ -21,6 +23,8 @@ export function ReceiptForm({
   orders: (PurchaseOrder | ReceiptOrder)[];
   pager?: ReactNode;
   costs: boolean;
+  /** `openedBy` of the staff member viewing the page; the action posts nothing for another sign-in. */
+  mark: string;
 }) {
   // A PO may be older than the current supplier, location or SKU choice pages.
   const receiptSuppliers = new Map(suppliers.map((s) => [s.id, s]));
@@ -67,6 +71,7 @@ export function ReceiptForm({
         action={postStock.bind(null, "receipt", randomUUID())}
       >
         <input type="hidden" name="source" value={source} />
+        <input type="hidden" name={SIGN_IN_FIELD} value={mark} />
         <SelectField
           label="Purchase order (optional)"
           name="orderId"

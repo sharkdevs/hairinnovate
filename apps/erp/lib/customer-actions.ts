@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, seg, text } from "./api";
 import type { Paged } from "./queue";
+import { consentSignInChanged, sameSignIn } from "./sign-in-guard";
 
 export type CustomerMatches =
   | {
@@ -52,7 +53,9 @@ export async function updateCustomer(
   _: Result,
   f: FormData,
 ): Promise<Result> {
-  await requirePerm("customers.manage");
+  const u = await requirePerm("customers.manage");
+  if (kind === "consent" && !sameSignIn(f, u))
+    return { error: consentSignInChanged };
   const g = (k: string) => text(f, k, 500);
   const data =
     kind === "address"

@@ -3,6 +3,7 @@ import { Field, Heading, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm, seg } from "@/lib/api";
 import { updateCustomer } from "@/lib/customer-actions";
+import { openedBy, SIGN_IN_FIELD } from "@/lib/sign-in-guard";
 import { queueQuery, readQueue, type Paged, type Params } from "@/lib/queue";
 import { Pager, QueueControls } from "@/components/queue-controls";
 import { Lozenge } from "@/components/care";
@@ -180,6 +181,7 @@ export default async function CustomerPage({
             <details className="care-disclosure">
               <summary>Record consent decision</summary>
               <ActionForm action={updateCustomer.bind(null, id, "consent")}>
+                <input type="hidden" name={SIGN_IN_FIELD} value={openedBy(u)} />
                 <Field label="Channel">
                   <select name="channel">
                     {["WHATSAPP", "SMS", "EMAIL", "PHOTO"].map((k) => (

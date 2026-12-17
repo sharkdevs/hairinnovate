@@ -13,6 +13,7 @@ import { has, requirePerm } from "@/lib/api";
 import { postStock } from "@/lib/stock-actions";
 import { SelectField } from "@/components/stock-fields";
 import { ReceiptForm } from "@/components/receipt-form";
+import { openedBy } from "@/lib/sign-in-guard";
 import {
   entryOptions,
   ReceiptHistory,
@@ -151,6 +152,7 @@ export default async function Inventory({
                 locations={locations}
                 variants={variants}
                 costs={has(user, "cost.read")}
+                mark={openedBy(user)}
               />
             )}
             {has(user, "inventory.adjust") && balances.length > 0 && (

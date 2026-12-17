@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, text } from "./api";
+import { receiptSignInChanged, sameSignIn } from "./sign-in-guard";
 export type StockOperation =
   | "adjust"
   | "transfer"
@@ -27,7 +28,9 @@ export async function postStock(
   f: FormData,
 ): Promise<Result> {
   const [permission, path] = operations[op];
-  await requirePerm(permission);
+  const u = await requirePerm(permission);
+  if (op === "receipt" && !sameSignIn(f, u))
+    return { error: receiptSignInChanged };
   const get = (k: string) => text(f, k, 500),
     n = (k: string) => (/^-?\d+$/.test(get(k)) ? Number(get(k)) : null);
   const variantId = get("variantId"),

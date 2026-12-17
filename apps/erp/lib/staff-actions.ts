@@ -3,9 +3,15 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
 import { call, issue, requirePerm, seg, StaffError, text } from "./api";
-import { roleSignInChanged, sameSignIn } from "./sign-in-guard";
+import {
+  accessSignInChanged,
+  accountSignInChanged,
+  roleSignInChanged,
+  sameSignIn,
+} from "./sign-in-guard";
 export async function createStaff(_: Result, f: FormData): Promise<Result> {
-  await requirePerm("users.manage");
+  const u = await requirePerm("users.manage");
+  if (!sameSignIn(f, u)) return { error: accountSignInChanged };
   const password = f.get("password");
   if (
     typeof password !== "string" ||
@@ -34,6 +40,7 @@ export async function staffAccess(
   f: FormData,
 ): Promise<Result> {
   const u = await requirePerm("users.manage");
+  if (!sameSignIn(f, u)) return { error: accessSignInChanged };
   if (u.id === id || !f.has("confirm"))
     return { error: "Confirm the change for another staff member." };
   try {
