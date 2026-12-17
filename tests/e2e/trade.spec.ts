@@ -146,6 +146,10 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
   await page.goto(`${erp}/trade`);
   await page.getByText("Base prices", { exact: true }).click();
   await page.getByLabel("List name").fill(list);
+  // The chooser names only the first products by name; search reaches this one on any database.
+  await page.getByLabel("Search SKUs by name or code").fill("SYN-WIG-01");
+  await page.getByRole("button", { name: "Find SKUs" }).click();
+  await expect(page.getByText(/Found \d+ SKUs?/)).toBeVisible();
   await page
     .getByLabel("Variant", { exact: true })
     .selectOption({ label: "Sample Studio Wig · SYN-WIG-01" });
@@ -486,6 +490,9 @@ test("a saved list and account stay selectable behind a full page of similar nam
   await page.goto(`${erp}/trade`);
   await page.getByText("Base prices", { exact: true }).click();
   await page.getByLabel("List name").fill(target);
+  await page.getByLabel("Search SKUs by name or code").fill("SYN-WIG-01");
+  await page.getByRole("button", { name: "Find SKUs" }).click();
+  await expect(page.getByText(/Found \d+ SKUs?/)).toBeVisible();
   await page
     .getByLabel("Variant", { exact: true })
     .selectOption({ label: "Sample Studio Wig · SYN-WIG-01" });
