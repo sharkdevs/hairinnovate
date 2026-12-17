@@ -268,6 +268,72 @@ const settlement = objectOf({
   actorId: uuidSchema,
   createdAt: timestampSchema,
 });
+const fixedAmount = (description: string): Schema => ({
+  ...moneySchema,
+  description,
+});
+const collectionReceipt = objectOf(
+  {
+    jobNumber,
+    itemDescription: { ...str, description: "The item as recorded at intake." },
+    currency: currencyCode,
+    quote: objectOf(
+      {
+        revision: { type: "integer", minimum: 1 },
+        scope: str,
+        specification: nullable(specification),
+        approvedAt: {
+          ...timestampSchema,
+          description: "When the customer approved this revision.",
+        },
+        lines: {
+          ...listOf(
+            objectOf({
+              description: str,
+              quantity: { type: "integer", minimum: 1 },
+              unitPrice: fixedAmount("Price per unit, two decimals."),
+              lineTotal: fixedAmount("unitPrice × quantity, two decimals."),
+            }),
+          ),
+          description:
+            "Every line of the revision, in a fixed order (by description) so each reprint matches.",
+        },
+        total: fixedAmount("Approved total, two decimals."),
+      },
+      [],
+      "The approved quote revision the work was done against.",
+    ),
+    payments: {
+      ...listOf(
+        objectOf({
+          amount: fixedAmount("Settled amount, two decimals."),
+          paidAt: timestampSchema,
+        }),
+      ),
+      description:
+        "Recorded test settlements, oldest first, up to 100. Empty when the approved total was `0.00`.",
+    },
+    paymentCount: {
+      ...count,
+      description:
+        "Every recorded settlement, including any beyond `payments`.",
+    },
+    paid: fixedAmount(
+      "Sum of every settlement (not only those listed); equals the approved total.",
+    ),
+    balance: fixedAmount("Always `0.00`: only settled jobs have a receipt."),
+    collectedBy: {
+      ...str,
+      description: "The collector the item was released to.",
+    },
+    collectedAt: {
+      ...timestampSchema,
+      description: "When the handover was recorded.",
+    },
+  },
+  [],
+  "Collection receipt of a completed, fully settled job.",
+);
 const jobDetail = objectOf(
   {
     ...jobFields,
@@ -760,6 +826,26 @@ class JobController {
   @Get("service-jobs/:id")
   detail(@Actor() a: Staff, @Param("id") k: string) {
     return this.jobs.detail(a, k);
+  }
+  @Endpoint("Show a job's collection receipt", {
+    description:
+      "The printable record of a completed collection: the approved quote revision with its lines, the recorded test settlements (oldest first, up to 100) and when, and to whom, the item was handed over. It is available only once the job is `COMPLETED` through a verified handover and its approved total is fully settled (a `0.00` total needs no settlement). Every field is an issued fact that no longer changes, so a reprint is identical; the current service type name, which staff can rename, is deliberately left out. It creates no sale, payment or approval. The private receipt code, verification method, collector acknowledgement, payment references, contact details and internal ids are never included.",
+    params: jobParam,
+    response: collectionReceipt,
+    ok: "The collection receipt.",
+    errors: [
+      400,
+      jobMissing,
+      [
+        409,
+        "The job is not completed through a handover, or its approved total is not fully settled.",
+      ],
+    ],
+  })
+  @Header("Cache-Control", "private, no-store")
+  @Get("service-jobs/:id/collection-receipt")
+  collectionReceipt(@Actor() a: Staff, @Param("id") k: string) {
+    return this.jobs.collectionReceipt(a, k);
   }
   @Endpoint("Change a job's stage", {
     description:

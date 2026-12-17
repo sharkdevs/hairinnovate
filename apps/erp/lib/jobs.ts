@@ -78,4 +78,5 @@ export type Job = {
     amount: string;
     currency: string;
   }[];
+  handover?: { createdAt: string } | null;
 };

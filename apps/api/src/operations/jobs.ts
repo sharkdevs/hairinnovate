@@ -6,6 +6,7 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { Prisma, type ServiceJob, type ServiceJobStatus } from "@prisma/client";
+import type { ServiceCollectionReceipt } from "@hair/contracts/service-collection";
 import {
   createHash,
   randomBytes,
@@ -566,6 +567,117 @@ export class JobService {
     });
     if (!result) throw missing();
     return result;
+  }
+
+  // A reprint of the recorded collection: the approved revision, the immutable test settlements and
+  // the handover. Only a completed job with a verified handover and a fully settled approved total has
+  // one (a zero total needs no settlement); nothing here is a new sale, payment or approval, and no
+  // access code or verification detail is projected. Every field comes from a record that no longer
+  // changes once the job is completed, so each reprint is identical.
+  async collectionReceipt(
+    actor: Staff,
+    jobId: string,
+  ): Promise<ServiceCollectionReceipt> {
+    const where = { id: id(jobId), branchId: branch(actor) };
+    return this.db.$transaction(
+      async (tx) => {
+        const job = await tx.serviceJob.findFirst({
+          where,
+          select: {
+            id: true,
+            jobNumber: true,
+            status: true,
+            itemDescription: true,
+            currency: true,
+            approvedTotal: true,
+            amountPaid: true,
+            quotes: {
+              orderBy: { revision: "desc" },
+              take: 1,
+              select: {
+                revision: true,
+                scope: true,
+                specification: true,
+                total: true,
+                currency: true,
+                // Lines keep no entry order, so a fixed order keeps reprints identical.
+                lines: {
+                  orderBy: [
+                    { description: "asc" },
+                    { quantity: "asc" },
+                    { unitPrice: "asc" },
+                    { id: "asc" },
+                  ],
+                  select: {
+                    description: true,
+                    quantity: true,
+                    unitPrice: true,
+                  },
+                },
+                approval: { select: { decision: true, createdAt: true } },
+              },
+            },
+            handover: { select: { collectorName: true, createdAt: true } },
+          },
+        });
+        if (!job) throw missing();
+        const [quote] = job.quotes;
+        // Totals come from every settlement row; only the listing below is capped.
+        const settled = await tx.jobSettlement.aggregate({
+          where: { jobId: job.id },
+          _sum: { amount: true },
+          _count: true,
+        });
+        const paid = settled._sum.amount ?? new Prisma.Decimal(0);
+        if (
+          job.status !== "COMPLETED" ||
+          !job.handover ||
+          !job.approvedTotal ||
+          quote?.approval?.decision !== "APPROVED" ||
+          quote.currency !== job.currency ||
+          !quote.total.eq(job.approvedTotal) ||
+          !job.amountPaid.eq(job.approvedTotal) ||
+          !paid.eq(job.approvedTotal)
+        )
+          throw conflict(
+            "Collection receipt needs full settlement and a completed handover",
+          );
+        const payments = await tx.jobSettlement.findMany({
+          where: { jobId: job.id },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          take: 100,
+          select: { amount: true, createdAt: true },
+        });
+        return {
+          jobNumber: job.jobNumber,
+          itemDescription: job.itemDescription,
+          currency: job.currency,
+          quote: {
+            revision: quote.revision,
+            scope: quote.scope,
+            specification: quote.specification as Record<string, string> | null,
+            approvedAt: quote.approval.createdAt.toISOString(),
+            lines: quote.lines.map((line) => ({
+              description: line.description,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice.toFixed(2),
+              lineTotal: line.unitPrice.times(line.quantity).toFixed(2),
+            })),
+            total: quote.total.toFixed(2),
+          },
+          payments: payments.map((p) => ({
+            amount: p.amount.toFixed(2),
+            paidAt: p.createdAt.toISOString(),
+          })),
+          paymentCount: settled._count,
+          paid: paid.toFixed(2),
+          balance: quote.total.minus(paid).toFixed(2),
+          collectedBy: job.handover.collectorName,
+          collectedAt: job.handover.createdAt.toISOString(),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
   }
 
   async privateJob(reference: string, token?: string) {

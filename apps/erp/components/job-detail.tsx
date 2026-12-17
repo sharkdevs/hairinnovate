@@ -1,14 +1,29 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { randomUUID } from "node:crypto";
 import { ActionForm, Submit } from "@hair/ui/forms";
-import { call, requirePerm, seg, type List } from "@/lib/api";
+import { call, requirePerm, seg, StaffError, type List } from "@/lib/api";
 import type { Job } from "@/lib/jobs";
 import { updateJob } from "@/lib/service-actions";
 import { Lozenge, StageTrack, tone } from "./care";
 import { QuoteFields, type QuoteStart } from "./quote-lines";
 import { SelectField, stockOptions, type Option } from "./stock-fields";
 import { changedSpecification, specificationRows } from "@/lib/specification";
+
+// A job outside the branch, or one not assigned to this technician, is simply not found; other
+// failures stay errors so a real outage is not passed off as a missing record.
+async function readJob(id: string, work: boolean) {
+  try {
+    return await call<Job>(
+      `${work ? "admin/work/jobs" : "admin/service-jobs"}/${seg(id)}`,
+    );
+  } catch (error) {
+    if (error instanceof StaffError && [400, 404].includes(error.status))
+      notFound();
+    throw error;
+  }
+}
 
 export async function JobDetail({
   id,
@@ -18,9 +33,7 @@ export async function JobDetail({
   work?: boolean;
 }) {
   const u = await requirePerm(work ? "services.work" : "services.manage"),
-    j = await call<Job>(
-      `${work ? "admin/work/jobs" : "admin/service-jobs"}/${seg(id)}`,
-    );
+    j = await readJob(id, work);
   const [staff, stock] = await Promise.all([
     !work
       ? call<List<Option>>("admin/service-assignees?limit=100")
@@ -139,6 +152,26 @@ export async function JobDetail({
         data-solo={closed || undefined}
       >
         <div className="care-main">
+          {!work && j.status === "COMPLETED" && j.handover && (
+            <section
+              className="care-section"
+              aria-labelledby="job-collection-title"
+            >
+              <div className="care-section-head">
+                <h2 id="job-collection-title">Collected</h2>
+                <Link
+                  className="care-link"
+                  href={`/services/jobs/${seg(id)}/receipt`}
+                >
+                  View collection receipt
+                </Link>
+              </div>
+              <p>
+                Handed over to the verified collector{" "}
+                {localDate(j.handover.createdAt)} (Nairobi).
+              </p>
+            </section>
+          )}
           <section className="care-section" aria-labelledby="job-details-title">
             <h2 id="job-details-title">Job details</h2>
             <dl className="care-dl">
