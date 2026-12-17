@@ -6,6 +6,7 @@ import {
   capability,
   forget,
   saveCapability,
+  signInStamp,
   ShopError,
   text,
 } from "./api";
@@ -36,8 +37,13 @@ export async function customerLogin(_: Result, f: FormData): Promise<Result> {
   }
   redirect("/account");
 }
-export async function customerLogout() {
+export async function customerLogout(signIn: string | null): Promise<Result> {
   const c = await capability("buyer");
+  if (signInStamp(c) !== signIn)
+    return {
+      error:
+        "Your sign-in has changed. Refresh the page to see the current account before signing out.",
+    };
   if (c)
     try {
       await api("store/auth/logout", "POST", undefined, {
@@ -48,4 +54,62 @@ export async function customerLogout() {
     }
   await forget("buyer");
   redirect("/account");
+}
+
+export async function orderAgain(
+  signIn: string,
+  cartId: string | null,
+  orderNumber: string,
+  key: string,
+): Promise<Result> {
+  const [buyer, bag] = await Promise.all([
+    capability("buyer"),
+    capability("bag"),
+  ]);
+  if (!buyer || signInStamp(buyer) !== signIn)
+    return {
+      error:
+        "Your sign-in has changed. Refresh your account. Nothing was sent.",
+    };
+  if ((bag?.id ?? null) !== cartId)
+    return {
+      error:
+        "Your cart has changed. Nothing was added. Open your cart to review it first.",
+    };
+  try {
+    const result = await api<{ id: string; cartToken?: string }>(
+      "store/orders/reorder",
+      "POST",
+      { orderNumber, cartId: bag?.id },
+      {
+        Authorization: `Bearer ${buyer.token}`,
+        "Idempotency-Key": key,
+        ...(bag ? { "X-Cart-Token": bag.token } : {}),
+      },
+    );
+    if (!bag) {
+      if (!result.cartToken) throw new ShopError(503);
+      await saveCapability("bag", result.id, result.cartToken);
+    }
+  } catch (e) {
+    if (e instanceof ShopError && e.status === 401)
+      return {
+        error: "Your sign-in expired. Sign in again to open your orders.",
+      };
+    if (e instanceof ShopError && e.status === 409)
+      return {
+        error:
+          "The cart is closed or can’t fit this selection, or an option or stock level changed. Nothing was added. Review your cart or choose another option in the shop.",
+      };
+    if (e instanceof ShopError && e.status === 404)
+      return {
+        error:
+          "That order or cart isn’t available. Review your current cart and account.",
+      };
+    return {
+      error:
+        "We couldn’t confirm the cart update. Check your cart, or retry this selection. No order was placed.",
+    };
+  }
+  redirect("/cart");
 }

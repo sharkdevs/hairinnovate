@@ -12,6 +12,7 @@ type Entry = Awaited<ReturnType<typeof openCheck>>;
 export function CheckEntry({
   openAction,
   checkAction,
+  account,
   trade,
 }: {
   openAction: (_: unknown, form: FormData) => Promise<Entry>;
@@ -21,6 +22,7 @@ export function CheckEntry({
     form: FormData,
   ) => Promise<CheckoutState>;
   trade?: boolean;
+  account?: { name: string; phone: string };
 }) {
   const [entry, open] = useActionState<Entry | null, FormData>(
     openAction,
@@ -46,6 +48,7 @@ export function CheckEntry({
           currency={entry.currency}
           subtotal={entry.subtotal}
           trade={entry.trade}
+          account={account}
           check
         />
       </div>

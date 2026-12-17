@@ -1,8 +1,14 @@
 import { Heading } from "@hair/ui";
+import { redirect } from "next/navigation";
 import { ActionForm, Submit } from "@hair/ui/forms";
-import type { Cart, ReviewedCart } from "@/lib/api";
+import { type CheckoutBinding, type Cart, type ReviewedCart } from "@/lib/api";
 import type { CheckoutState } from "@/lib/bag-review";
-import { checkOrder, openCheck, startNewBag } from "@/lib/cart-actions";
+import {
+  checkOrder,
+  openCheck,
+  startCheckout,
+  startNewBag,
+} from "@/lib/cart-actions";
 import { CheckEntry } from "./check-entry";
 import { CheckoutForm } from "./checkout-form";
 import { SelectionLine } from "./selection-line";
@@ -14,45 +20,64 @@ const Lines = ({ bag }: { bag: Cart }) =>
     </SelectionLine>
   ));
 
-// Capture only the original bag ID in Next's encrypted server action closure.
-// Authorization always comes from the current request, never the rendered page.
-function checkActionFor(id: string) {
+// Bind the review, never the credentials. Authorization comes from the current request.
+export function checkoutActionFor(binding: CheckoutBinding, trade: boolean) {
+  return async function place(state: CheckoutState, form: FormData) {
+    "use server";
+    return startCheckout(binding, trade, state, form);
+  };
+}
+function checkActionFor(binding: CheckoutBinding) {
   return async function check(
     trade: boolean,
     state: CheckoutState,
     form: FormData,
   ) {
     "use server";
-    return checkOrder(id, trade, state, form);
+    return checkOrder(binding, trade, state, form);
   };
 }
 
 export function Recovery({
-  bag: { id },
+  binding,
+  account,
   trade,
 }: {
-  bag: Cart;
+  binding: CheckoutBinding;
+  account?: { name: string; phone: string };
   trade?: boolean;
 }) {
   async function openAction(_: unknown, form: FormData) {
     "use server";
-    return openCheck(id, trade ?? form.get("trade") === "1");
+    return openCheck(binding, trade ?? form.get("trade") === "1");
   }
   return (
     <CheckEntry
       openAction={openAction}
-      checkAction={checkActionFor(id)}
+      checkAction={checkActionFor(binding)}
+      account={account}
       trade={trade}
     />
   );
 }
 
 /** A bag that already has an order: read-only, with safe ways to check it or keep shopping. */
-export function SubmittedBag({ bag }: { bag: Cart }) {
-  const { id } = bag;
+export function SubmittedBag({
+  bag,
+  binding,
+}: {
+  bag: Cart;
+  binding: CheckoutBinding;
+}) {
   async function newBagAction() {
     "use server";
-    return startNewBag(id);
+    return startNewBag(binding);
+  }
+  async function signedInCheck() {
+    "use server";
+    const result = await openCheck(binding, false);
+    if ("error" in result) return result;
+    redirect("/checkout");
   }
   return (
     <div className="split order-layout">
@@ -71,7 +96,12 @@ export function SubmittedBag({ bag }: { bag: Cart }) {
           your confirmation. If you didn’t receive them, a check with the same
           details can help you find the order without placing another one.
         </p>
-        <Recovery bag={bag} />
+        {binding.signIn && (
+          <ActionForm action={signedInCheck}>
+            <Submit>Check a signed-in order</Submit>
+          </ActionForm>
+        )}
+        <Recovery binding={binding} />
         <Lines bag={bag} />
       </section>
       <aside className="panel stack">
@@ -91,9 +121,13 @@ export function SubmittedBag({ bag }: { bag: Cart }) {
 /** Checkout for a submitted bag: only an exact retry, which returns the existing order and never places another. */
 export function OrderCheck({
   bag,
+  binding,
+  account,
   trade = false,
 }: {
   bag: ReviewedCart;
+  binding: CheckoutBinding;
+  account?: { name: string; phone: string };
   trade?: boolean;
 }) {
   return (
@@ -112,7 +146,8 @@ export function OrderCheck({
           </a>
         </section>
         <CheckoutForm
-          action={checkActionFor(bag.id).bind(null, trade)}
+          action={checkActionFor(binding).bind(null, trade)}
+          account={account}
           review={bag.review}
           currency={bag.currency}
           subtotal={bag.subtotal}

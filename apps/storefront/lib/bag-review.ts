@@ -74,7 +74,7 @@ const field = (read: (key: string) => unknown, key: string) => {
 /** Server-side validation with one specific, correctable message per field. */
 export function readCheckout(
   read: (key: string) => unknown,
-  trade: boolean,
+  accountContact: boolean,
   check = false,
 ) {
   const values: CheckoutValues = {
@@ -84,7 +84,7 @@ export function readCheckout(
     address: field(read, "address"),
   };
   const errors: CheckoutState["errors"] = {};
-  if (!trade) {
+  if (!accountContact) {
     if (!values.name) errors.name = "Enter your full name.";
     else if (values.name.length > 120)
       errors.name = "Use 120 characters or fewer for your name.";

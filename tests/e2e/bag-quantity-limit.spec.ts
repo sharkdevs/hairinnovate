@@ -4,6 +4,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { hashPassword } from "../../apps/api/src/auth/password";
 import { postMovement } from "../../apps/api/src/inventory/ledger";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { interruptCheckout } from "./checkout-interruption";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
 
@@ -362,6 +363,102 @@ test("an approved trade minimum of 1,000 offers its correction, and one above th
   }
 });
 
+test("signed-in retail checkout recovers a lost reply and rebuilds the selection at current prices only for that buyer", async ({
+  page,
+}) => {
+  test.setTimeout(150000);
+  const f = await bulkStock();
+  const [line] = f.lines;
+  const other = await page.context().newPage();
+  try {
+    const buyer = await signInBuyer(page, f);
+    await addToBag(page, line, 2);
+    await page.getByRole("link", { name: "Continue to checkout" }).click();
+    await expect(page.getByText(buyer.phone, { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Phone number")).toHaveCount(0);
+    const { cartId } = await withDb((db) =>
+      db.cartItem.findFirstOrThrow({
+        where: { variantId: line.variantId },
+        select: { cartId: true },
+      }),
+    );
+    await page.getByRole("checkbox").check();
+    await interruptCheckout(page, cartId, "Place test order");
+    await page.goto(`${shop}/cart`);
+    await page.getByRole("button", { name: "Check a signed-in order" }).click();
+    await expect(page.getByLabel("Full name")).toHaveCount(0);
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Show my order" }).click();
+    const number = await page
+      .getByRole("heading", { name: /^HI-/ })
+      .innerText();
+    const orders = () =>
+      withDb((db) =>
+        db.order.findMany({
+          where: { items: { some: { variantId: line.variantId } } },
+          select: {
+            orderNumber: true,
+            channel: true,
+            contactPhone: true,
+            cartId: true,
+            reservations: { select: { quantity: true } },
+          },
+        }),
+      );
+    expect(await orders()).toEqual([
+      {
+        orderNumber: number,
+        channel: "ONLINE",
+        contactPhone: buyer.phone,
+        cartId,
+        reservations: [{ quantity: 2 }],
+      },
+    ]);
+    await withDb((db) =>
+      db.productVariant.update({
+        where: { id: line.variantId },
+        data: { price: "31.25" },
+      }),
+    );
+    await page.goto(`${shop}/account`);
+    await other.goto(`${shop}/account`);
+    const history = page.getByRole("article").filter({ hasText: number });
+    await expect(history).toContainText("KSh 60.00");
+    await expect(history).toContainText(`Qty 2 · SKU: ${line.sku}`);
+    await history.getByRole("button", { name: /Order again/ }).click();
+    await expect(page.getByLabel(`Quantity for ${line.sku}`)).toHaveValue("2");
+    await expect(
+      page.getByRole("article").filter({ hasText: line.sku }),
+    ).toContainText("Line total: KSh 62.50");
+    await other.getByRole("button", { name: /Order again/ }).click();
+    await expect(other.getByRole("main").getByRole("alert")).toContainText(
+      /cart has changed/i,
+    );
+    await page.getByRole("link", { name: "Continue to checkout" }).click();
+    await expect(page.getByText(buyer.phone, { exact: true })).toBeVisible();
+    await other
+      .getByRole("button", { name: "Sign out of customer account" })
+      .click();
+    await expect(
+      other.getByRole("heading", { name: "Test account sign-in" }),
+    ).toBeVisible();
+    await signInBuyer(other, f);
+    await expect(other.getByRole("main")).not.toContainText(number);
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Place test order" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      /sign-in has changed/i,
+    );
+    expect(await orders()).toHaveLength(1);
+    expect(await storedQuantities(f)).toEqual(
+      Array(2).fill({ variantId: line.variantId, quantity: 2 }),
+    );
+  } finally {
+    await other.close();
+    await retire(f);
+  }
+});
+
 async function checkoutDuringSave(page: Page, line: Locator) {
   const cart = `${shop}/cart`;
   const saving = page.getByText("Saving your change first…");
@@ -399,8 +496,8 @@ test("old tabs cannot change a replacement bag or pay or close a different order
   try {
     const buyer = await signInBuyer(page, f);
     const place = async (tab: Page) => {
-      await tab.getByLabel("Full name").fill("Synthetic multi-tab buyer");
-      await tab.getByLabel("Phone number").fill(buyer.phone);
+      await expect(tab.getByLabel("Full name")).toHaveCount(0);
+      await expect(tab.getByText(buyer.phone, { exact: true })).toBeVisible();
       await tab.getByRole("checkbox").check();
       await tab.getByRole("button", { name: "Place test order" }).click();
       return tab.getByRole("heading", { name: /^HI-/ }).innerText();

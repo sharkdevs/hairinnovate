@@ -83,6 +83,7 @@ export function CheckoutForm({
   currency,
   subtotal,
   trade = false,
+  account,
   check = false,
   heading,
   summaryTitle = "Your selection",
@@ -94,6 +95,7 @@ export function CheckoutForm({
   currency: string;
   subtotal: string;
   trade?: boolean;
+  account?: { name: string; phone: string };
   /** The cart already has an order: the same submission only retrieves it. */
   check?: boolean;
   heading?: React.ReactNode;
@@ -164,32 +166,48 @@ export function CheckoutForm({
             Track your order
           </a>
           <a href="/contact">Contact the team</a>
+          <a href="/account">Customer account</a>
           <a href="/cart">Back to cart</a>
         </div>
       </div>
     );
-  const contact = !trade && (
-    <>
-      <TextField
-        id="name"
-        label="Full name"
-        autoComplete="name"
-        maxLength={120}
-        defaultValue={values?.name}
-        error={errors.name}
-      />
-      <TextField
-        id="phone"
-        label="Phone number"
-        hint="Kenyan mobile, for example 0712 345 678 or +254 712 345 678."
-        type="tel"
-        inputMode="tel"
-        autoComplete="tel"
-        maxLength={32}
-        defaultValue={values?.phone}
-        error={errors.phone}
-      />
-    </>
+  const contact = account ? (
+    <div className="stack">
+      <div>
+        <strong className="break-words">{account.name}</strong>
+        <p>{account.phone}</p>
+      </div>
+      <p className="muted">
+        {check
+          ? "Use the same account you ordered with."
+          : "Signed in for retail checkout."}{" "}
+        <a href="/account">Review account</a>
+      </p>
+    </div>
+  ) : (
+    !trade && (
+      <>
+        <TextField
+          id="name"
+          label="Full name"
+          autoComplete="name"
+          maxLength={120}
+          defaultValue={values?.name}
+          error={errors.name}
+        />
+        <TextField
+          id="phone"
+          label="Phone number"
+          hint="Kenyan mobile, for example 0712 345 678 or +254 712 345 678."
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          maxLength={32}
+          defaultValue={values?.phone}
+          error={errors.phone}
+        />
+      </>
+    )
   );
   const fulfilment = (labelledBy?: string) => (
     <FulfilmentFields

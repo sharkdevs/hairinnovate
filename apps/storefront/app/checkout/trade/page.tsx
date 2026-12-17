@@ -7,31 +7,40 @@ import {
   api,
   capability,
   segment,
+  signInStamp,
   ShopError,
+  type CheckoutBinding,
   type ReviewedCart,
 } from "@/lib/api";
 import { stockIssues, stockMessage } from "@/lib/bag-review";
 import { bagQuantityLimit, minimumCorrection, units } from "@/lib/bag-quantity";
-import { tradeCheckout, updateBag } from "@/lib/cart-actions";
+import { updateBag } from "@/lib/cart-actions";
 import { CheckoutForm } from "@/components/checkout-form";
 import { SelectionLine, SummaryLine } from "@/components/selection-line";
-import { OrderCheck, Recovery } from "@/components/submitted-bag";
+import {
+  checkoutActionFor,
+  OrderCheck,
+  Recovery,
+} from "@/components/submitted-bag";
 
 function Correction({
-  bagId,
+  binding,
   variantId,
   sku,
   quantity,
   label,
 }: {
-  bagId: string;
+  binding: CheckoutBinding;
   variantId: string;
   sku: string;
   quantity: number;
   label: string;
 }) {
   return (
-    <ActionForm action={updateBag.bind(null, bagId, variantId)} className="row">
+    <ActionForm
+      action={updateBag.bind(null, binding, variantId)}
+      className="row"
+    >
       <input type="hidden" name="quantity" value={quantity} />
       <input type="hidden" name="returnTo" value="trade" />
       <Submit secondary>
@@ -43,12 +52,12 @@ function Correction({
 }
 
 function IssueLine({
-  bagId,
+  binding,
   issue,
   available,
   currency,
 }: {
-  bagId: string;
+  binding: CheckoutBinding;
   issue: TradeLineIssue;
   available: number;
   currency: string;
@@ -61,7 +70,7 @@ function IssueLine({
           {issue.sku} has no approved trade price on your account. Remove it to
           continue with a trade order, or use retail checkout.
         </p>
-        <Correction {...issue} bagId={bagId} quantity={0} label="Remove" />
+        <Correction {...issue} binding={binding} quantity={0} label="Remove" />
       </article>
     );
   const fix = minimumCorrection(issue.minimum, available);
@@ -82,13 +91,18 @@ function IssueLine({
       {fix === "change" ? (
         <Correction
           {...issue}
-          bagId={bagId}
+          binding={binding}
           quantity={issue.minimum}
           label={`Change to ${issue.minimum}`}
         />
       ) : (
         <div className="actions">
-          <Correction {...issue} bagId={bagId} quantity={0} label="Remove" />
+          <Correction
+            {...issue}
+            binding={binding}
+            quantity={0}
+            label="Remove"
+          />
           {fix === "over-limit" && (
             <Link href="/contact">
               Contact the team
@@ -119,7 +133,8 @@ export default async function Trade() {
     } catch (e) {
       if (!(e instanceof ShopError) || e.status >= 500) throw e;
     }
-  if (bag?.submitted) return <OrderCheck bag={bag} trade />;
+  const binding = { original: b.id, signIn: signInStamp(c) };
+  if (bag?.submitted) return <OrderCheck bag={bag} binding={binding} trade />;
   if (bag?.unavailableItems?.length) redirect("/cart");
   const short = bag ? stockIssues(bag) : [];
   const units = new Map(bag?.stock?.map((s) => [s.variantId, s.available]));
@@ -132,13 +147,13 @@ export default async function Trade() {
   if (bag?.items.length && !issues.length && !short.length)
     return (
       <CheckoutForm
-        action={tradeCheckout}
+        action={checkoutActionFor(binding, true)}
         review={bag.review}
         currency={bag.currency}
         subtotal={bag.subtotal}
         trade
         heading={heading}
-        recovery={<Recovery bag={bag} trade />}
+        recovery={<Recovery binding={binding} trade />}
         summaryTitle="Trade quote"
         lines={
           <ul className="summary-lines">
@@ -175,7 +190,7 @@ export default async function Trade() {
             {issues.map((issue) => (
               <IssueLine
                 key={issue.variantId}
-                bagId={bag.id}
+                binding={binding}
                 issue={issue}
                 available={units.get(issue.variantId) ?? 0}
                 currency={bag.currency}

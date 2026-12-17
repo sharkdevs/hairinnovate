@@ -7,6 +7,7 @@ import {
   capability,
   isGone,
   segment,
+  signInStamp,
   type Cart,
   type Category,
 } from "@/lib/api";
@@ -70,6 +71,10 @@ async function EmptyCart() {
 
 export default async function CartPage() {
   const c = await capability("bag");
+  const binding = {
+    original: c?.id ?? "",
+    signIn: signInStamp(await capability("buyer")),
+  };
   // A saved cart this catalogue doesn't have reads as empty; adding an item starts a new one.
   const cart =
     c &&
@@ -86,7 +91,7 @@ export default async function CartPage() {
         <Heading title="Your cart">
           This cart was already sent to checkout.
         </Heading>
-        <SubmittedBag bag={cart} />
+        <SubmittedBag bag={cart} binding={binding} />
       </>
     );
   if (!cart || (!cart.items.length && !cart.unavailableItems?.length))
@@ -160,7 +165,7 @@ export default async function CartPage() {
                         <div className="cart-line-controls">
                           <ActionForm
                             key={i.quantity}
-                            action={updateBag.bind(null, cart.id, i.variantId)}
+                            action={updateBag.bind(null, binding, i.variantId)}
                             className="quantity-form"
                           >
                             <div className="field">
@@ -188,7 +193,7 @@ export default async function CartPage() {
                             <ActionForm
                               action={updateBag.bind(
                                 null,
-                                cart.id,
+                                binding,
                                 i.variantId,
                               )}
                               className="quantity-fix"
@@ -206,7 +211,7 @@ export default async function CartPage() {
                             </ActionForm>
                           )}
                           <ActionForm
-                            action={updateBag.bind(null, cart.id, i.variantId)}
+                            action={updateBag.bind(null, binding, i.variantId)}
                             className="remove-form"
                           >
                             <input type="hidden" name="quantity" value="0" />
@@ -238,7 +243,7 @@ export default async function CartPage() {
                         Remove it before checking out.
                       </p>
                       <ActionForm
-                        action={updateBag.bind(null, cart.id, i.variantId)}
+                        action={updateBag.bind(null, binding, i.variantId)}
                         className="remove-form"
                       >
                         <input type="hidden" name="quantity" value="0" />

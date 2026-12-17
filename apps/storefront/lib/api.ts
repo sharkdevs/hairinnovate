@@ -1,5 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { createHmac } from "node:crypto";
+import type { BuyerAccount } from "@hair/contracts/account";
 import { cookieName } from "./data-mode";
 import type {
   CartStockLine,
@@ -79,6 +81,33 @@ export async function capability(name: string) {
   }
   return null;
 }
+type Buyer = Awaited<ReturnType<typeof capability>>;
+
+/** Binds a form to one sign-in without capturing a bearer token in the action. */
+export function signInStamp(buyer: Buyer) {
+  return (
+    buyer &&
+    createHmac("sha256", buyer.token)
+      .update(`shopper:${buyer.id}`)
+      .digest("hex")
+  );
+}
+export async function buyerAccount(buyer: Buyer) {
+  if (!buyer) return null;
+  try {
+    return await api<BuyerAccount>("store/account", "GET", undefined, {
+      Authorization: `Bearer ${buyer.token}`,
+    });
+  } catch (e) {
+    if (e instanceof ShopError && e.status === 401) return null;
+    throw e;
+  }
+}
+export type CheckoutBinding = {
+  original: string;
+  signIn: string | null;
+  accountKey?: string;
+};
 export async function saveCapability(name: string, id: string, token: string) {
   (await cookies()).set(cookieName(name), JSON.stringify([id, token]), {
     path: "/",

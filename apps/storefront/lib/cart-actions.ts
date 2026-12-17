@@ -5,15 +5,18 @@ import { storedCampaign } from "./attribution";
 import { cookieName } from "./preview-scope";
 import {
   api,
+  buyerAccount,
   capability,
   forget,
   isGone,
   problem,
   saveCapability,
   segment,
+  signInStamp,
   ShopError,
   text,
   type Cart,
+  type CheckoutBinding,
   type Order,
   type ReviewedCart,
 } from "./api";
@@ -82,7 +85,15 @@ export async function addToCart(_: Result, form: FormData): Promise<Result> {
   redirect("/cart");
 }
 /** Only dismiss the original submitted bag, not a replacement from another tab. */
-export async function startNewBag(original: string): Promise<Result> {
+export async function startNewBag({
+  original,
+  signIn,
+}: CheckoutBinding): Promise<Result> {
+  if (signInStamp(await capability("buyer")) !== signIn)
+    return {
+      error:
+        "Your sign-in has changed. Refresh your cart. Nothing was cleared.",
+    };
   const c = await capability("bag");
   if (c && c.id !== original) redirect("/cart");
   let open = false;
@@ -105,7 +116,7 @@ export async function startNewBag(original: string): Promise<Result> {
   redirect(open ? "/cart" : "/shop");
 }
 export async function updateBag(
-  original: string,
+  { original, signIn }: CheckoutBinding,
   variantId: string,
   _: Result,
   form: FormData,
@@ -122,6 +133,15 @@ export async function updateBag(
       error: "Enter a whole number from 0 to 1,000. 0 removes the item.",
     };
   try {
+    const buyer = await capability("buyer");
+    if (
+      signInStamp(buyer) !== signIn ||
+      (buyer && !(await buyerAccount(buyer)))
+    )
+      return {
+        error:
+          "Your sign-in has changed or expired. Nothing was edited. Review your account and refresh the cart.",
+      };
     await api(
       `carts/${segment(c.id)}/items`,
       "POST",
@@ -134,29 +154,38 @@ export async function updateBag(
   redirect(form.get("returnTo") === "trade" ? "/checkout/trade" : "/cart");
 }
 export async function startCheckout(
+  binding: CheckoutBinding,
+  trade: boolean,
   state: CheckoutState,
   form: FormData,
 ): Promise<CheckoutState> {
-  return checkout(false, form, state);
-}
-export async function tradeCheckout(
-  state: CheckoutState,
-  form: FormData,
-): Promise<CheckoutState> {
-  return checkout(true, form, state);
+  return checkout(binding, trade, form, state, false);
 }
 
-async function checkoutSession(trade: boolean, check?: { original: string }) {
+async function checkoutSession(
+  binding: CheckoutBinding,
+  trade: boolean,
+  check: boolean,
+) {
   const bag = await capability("bag");
   if (!bag) return { error: check ? checkMessages.notOpen : bagNotOpen };
-  if (check && bag.id !== check.original)
-    return { error: checkMessages.changed };
-  const buyer = trade ? await capability("buyer") : null;
-  if (trade && !buyer)
+  if (bag.id !== binding.original)
     return {
       error: check
-        ? "Sign in to the same customer account to check this trade order."
-        : "Sign in to your customer account again to place a trade order.",
+        ? checkMessages.changed
+        : "Your cart has changed. Nothing was sent. Return to your cart to review it.",
+    };
+  const buyer = await capability("buyer");
+  if (signInStamp(buyer) !== binding.signIn)
+    return {
+      error:
+        "Your sign-in has changed. Nothing was sent. Review your account and cart before continuing.",
+    };
+  if ((trade || binding.accountKey) && !buyer)
+    return {
+      error: check
+        ? "Sign in to the same customer account to check this order."
+        : "Sign in to your customer account again to continue.",
     };
   return {
     id: bag.id,
@@ -167,21 +196,21 @@ async function checkoutSession(trade: boolean, check?: { original: string }) {
   };
 }
 
-async function submittedBag(original: string, trade: boolean) {
-  const bag = await checkoutSession(trade, { original });
+async function submittedBag(binding: CheckoutBinding, trade: boolean) {
+  const bag = await checkoutSession(binding, trade, true);
   if (!bag.headers) return { error: bag.error };
   const current = await reread(trade, bag.id, bag.headers);
   if (typeof current === "number")
     return {
       error: current === 404 ? checkMessages.notOpen : checkMessages.unchecked,
     };
-  const error = checkBag(original, current);
+  const error = checkBag(binding.original, current);
   if (error) return { error };
   return { ...bag, current };
 }
 
 export async function openCheck(
-  original: string,
+  binding: CheckoutBinding,
   trade: boolean,
 ): Promise<
   | { error: string }
@@ -189,37 +218,38 @@ export async function openCheck(
       trade: boolean;
     })
 > {
-  const result = await submittedBag(original, trade);
+  const result = await submittedBag(binding, trade);
   if (!("current" in result)) return { error: result.error };
   const { review, currency, subtotal } = result.current;
   return { review, currency, subtotal, trade };
 }
 
 export async function checkOrder(
-  original: string,
+  binding: CheckoutBinding,
   trade: boolean,
   state: CheckoutState,
   form: FormData,
 ): Promise<CheckoutState> {
-  const next = await checkout(trade, form, state, { original });
+  const next = await checkout(binding, trade, form, state, true);
   return { misses: state.misses, ...next };
 }
 
 async function checkout(
+  binding: CheckoutBinding,
   trade: boolean,
   form: FormData,
   previous: CheckoutState,
-  check?: { original: string },
+  check: boolean,
 ): Promise<CheckoutState> {
   const { values, errors, reviewKey } = readCheckout(
     (k) => form.get(k),
-    trade,
-    !!check,
+    trade || !!binding.accountKey,
+    check,
   );
   const bag = check
-    ? await submittedBag(check.original, trade)
-    : await checkoutSession(trade);
-  if ("error" in bag) return { values, error: bag.error, closed: !!check };
+    ? await submittedBag(binding, trade)
+    : await checkoutSession(binding, trade, false);
+  if ("error" in bag) return { values, error: bag.error, closed: true };
   const { headers } = bag;
   if (Object.keys(errors).length)
     return {
@@ -236,12 +266,20 @@ async function checkout(
       (await cookies()).get(cookieName("campaign"))?.value,
     );
     const order = await api<Order & { lookupToken: string }>(
-      trade ? "checkout/trade" : "checkout",
+      trade
+        ? "checkout/trade"
+        : binding.accountKey
+          ? "checkout/account"
+          : "checkout",
       "POST",
       {
         cartId: bag.id,
         reviewKey,
-        ...(trade ? {} : { customer: { name, phone } }),
+        ...(trade
+          ? {}
+          : binding.accountKey
+            ? { accountKey: binding.accountKey }
+            : { customer: { name, phone } }),
         fulfilment: { method, ...(method === "DELIVERY" ? { address } : {}) },
         paymentMethod: "TEST",
         attribution,
@@ -251,6 +289,12 @@ async function checkout(
     await saveCapability("order", order.orderNumber, order.lookupToken);
     await forget("bag");
   } catch (e) {
+    if (e instanceof ShopError && e.status === 401)
+      return {
+        closed: true,
+        error:
+          "Your sign-in expired. Sign in to the same account and review your cart or order history before continuing.",
+      };
     if (e instanceof ShopError && e.status === 409) {
       // A 409 placed nothing; re-read the bag to say whether an earlier attempt did.
       const current = await reread(trade, bag.id, headers);
