@@ -13,6 +13,7 @@ import { InventoryModule } from "./inventory/inventory.module";
 import {
   customerScheme,
   describePermissions,
+  mergeHeaderParameters,
   staffScheme,
   tagDescriptions,
 } from "./openapi";
@@ -80,7 +81,9 @@ export const apiSpec = (() => {
 // Tags must be declared with @ApiTags; deriving them from class names would hide a missing tag.
 export const createApiDocument = (app: INestApplication) =>
   describePermissions(
-    SwaggerModule.createDocument(app, apiSpec, { autoTagControllers: false }),
+    mergeHeaderParameters(
+      SwaggerModule.createDocument(app, apiSpec, { autoTagControllers: false }),
+    ),
   );
 export async function makeApp() {
   if (

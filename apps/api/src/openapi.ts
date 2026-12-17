@@ -18,6 +18,8 @@ import {
 } from "@nestjs/swagger";
 import type {
   OpenAPIObject,
+  ParameterObject,
+  ReferenceObject,
   SchemaObject,
 } from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
 import type { ApiHeaderOptions } from "@nestjs/swagger";
@@ -344,6 +346,45 @@ export const tagDescriptions: Record<string, string> = {
   WhatsApp:
     "Simulated inbound WhatsApp enquiries for the offline pilot. Disabled outside approved environments.",
 };
+
+/**
+ * Whenever decorator metadata is emitted (the compiled build, not tsx), Nest also lists a
+ * `@Headers("name")` argument typed `string` as a required, undescribed header under the name the
+ * handler reads. Header names are case-insensitive, so such an entry is dropped when `@ApiHeader`
+ * documents the same header, leaving the documented one with its own casing, schema, description,
+ * `required` and position.
+ */
+export function mergeHeaderParameters(document: OpenAPIObject): OpenAPIObject {
+  for (const item of Object.values(document.paths))
+    for (const operation of Object.values(item)) {
+      if (
+        !operation ||
+        typeof operation !== "object" ||
+        Array.isArray(operation)
+      )
+        continue;
+      const op = operation as {
+        parameters?: (ParameterObject | ReferenceObject)[];
+      };
+      if (!op.parameters) continue;
+      const headers = op.parameters.filter(
+        (p): p is ParameterObject => !("$ref" in p) && p.in === "header",
+      );
+      const documented = new Set(
+        headers.filter((h) => h.description).map((h) => h.name.toLowerCase()),
+      );
+      const seen = new Set<string>();
+      op.parameters = op.parameters.filter((parameter) => {
+        if ("$ref" in parameter || parameter.in !== "header") return true;
+        const key = parameter.name.toLowerCase();
+        if (seen.has(key) || (documented.has(key) && !parameter.description))
+          return false;
+        seen.add(key);
+        return true;
+      });
+    }
+  return document;
+}
 
 /**
  * Finishes the generated document from route metadata: lists each operation's required permissions
