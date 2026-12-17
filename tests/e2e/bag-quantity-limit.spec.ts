@@ -179,6 +179,15 @@ async function signInBuyer(page: Page, f: Fixture) {
   return buyer;
 }
 
+async function expectBlankTracking(page: Page, reference: string) {
+  await expect(page.getByLabel("Order reference")).toHaveValue("");
+  await expect(page.getByLabel("Private access code")).toHaveValue("");
+  await expect(page.getByRole("main")).not.toContainText(reference);
+  await expect(
+    page.getByRole("button", { name: "Initiate test payment" }),
+  ).toHaveCount(0);
+}
+
 // The typed value proves nothing: wait for the bag update, then its stored quantity and recalculated line total.
 async function setQuantity(
   page: Page,
@@ -358,6 +367,33 @@ test("an approved trade minimum of 1,000 offers its correction, and one above th
       [atLimit.variantId, "20.00", 1000],
       [aboveLimit.variantId, "20.00", 1500],
     ]);
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Place test trade order" }).click();
+    const reference = await page
+      .getByRole("heading", { name: /^HI-/ })
+      .innerText();
+    const initiate = page.getByRole("button", {
+      name: "Initiate test payment",
+    });
+    await expect(initiate).toBeVisible();
+    const expired = await withDb((db) =>
+      db.customerSession.updateMany({
+        where: { customer: { phone: buyer.phone } },
+        data: { expiresAt: new Date(0) },
+      }),
+    );
+    expect(expired.count).toBe(1);
+    await initiate.click();
+    await expect(main.getByRole("alert")).toContainText(
+      /no test payment was started/i,
+    );
+    await page.reload();
+    await expectBlankTracking(page, reference);
+    expect(
+      await withDb((db) =>
+        db.payment.count({ where: { order: { orderNumber: reference } } }),
+      ),
+    ).toBe(0);
   } finally {
     await retire(f);
   }
@@ -454,6 +490,7 @@ test("signed-in retail checkout recovers a lost reply and rebuilds the selection
   const f = await bulkStock();
   const [line] = f.lines;
   const other = await page.context().newPage();
+  const tracking = await page.context().newPage();
   try {
     const buyer = await signInBuyer(page, f);
     await addToBag(page, line, 2);
@@ -476,6 +513,12 @@ test("signed-in retail checkout recovers a lost reply and rebuilds the selection
     const number = await page
       .getByRole("heading", { name: /^HI-/ })
       .innerText();
+    await tracking.goto(`${shop}/track`);
+    await expect(tracking.getByRole("heading", { name: number })).toBeVisible();
+    const initiate = tracking.getByRole("button", {
+      name: "Initiate test payment",
+    });
+    await expect(initiate).toBeVisible();
     const orders = () =>
       withDb((db) =>
         db.order.findMany({
@@ -485,6 +528,7 @@ test("signed-in retail checkout recovers a lost reply and rebuilds the selection
             channel: true,
             contactPhone: true,
             cartId: true,
+            payments: { select: { id: true } },
             reservations: { select: { quantity: true } },
           },
         }),
@@ -495,6 +539,7 @@ test("signed-in retail checkout recovers a lost reply and rebuilds the selection
         channel: "ONLINE",
         contactPhone: buyer.phone,
         cartId,
+        payments: [],
         reservations: [{ quantity: 2 }],
       },
     ]);
@@ -526,18 +571,34 @@ test("signed-in retail checkout recovers a lost reply and rebuilds the selection
     await expect(
       other.getByRole("heading", { name: "Test account sign-in" }),
     ).toBeVisible();
+    await other.goto(`${shop}/track`);
+    await expectBlankTracking(other, number);
     await signInBuyer(other, f);
     await expect(other.getByRole("main")).not.toContainText(number);
+    await other
+      .getByRole("main")
+      .getByRole("link", { name: "Track an order" })
+      .click();
+    await expectBlankTracking(other, number);
+    await initiate.click();
+    await expect(tracking.getByRole("main").getByRole("alert")).toContainText(
+      /no test payment was started/i,
+    );
+    await tracking.reload();
+    await expectBlankTracking(tracking, number);
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Place test order" }).click();
     await expect(page.getByRole("main").getByRole("alert")).toContainText(
       /sign-in has changed/i,
     );
-    expect(await orders()).toHaveLength(1);
+    expect(await orders()).toMatchObject([
+      { orderNumber: number, payments: [] },
+    ]);
     expect(await storedQuantities(f)).toEqual(
       Array(2).fill({ variantId: line.variantId, quantity: 2 }),
     );
   } finally {
+    await tracking.close();
     await other.close();
     await retire(f);
   }

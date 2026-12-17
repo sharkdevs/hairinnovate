@@ -86,6 +86,10 @@ export default async function Account({
               </Link>
               <Link href="/track">Track an order</Link>
             </div>
+            <p className="muted">
+              Signing out closes tracking. If you have an order open, use Track
+              an order to save its reference and private code before you leave.
+            </p>
             <ActionForm action={signOut}>
               <Submit secondary>Sign out of customer account</Submit>
             </ActionForm>

@@ -64,22 +64,32 @@ export function text(form: FormData, key: string, max = 250) {
   if (typeof value !== "string" || value.trim().length > max) return "";
   return value.trim();
 }
-export async function capability(name: string) {
+type CapabilityName = "buyer" | "bag" | "job";
+async function readCapability(name: CapabilityName | "order") {
   const raw = (await cookies()).get(cookieName(name))?.value;
   if (!raw) return null;
+  let record: unknown;
   try {
-    const [id, token] = JSON.parse(raw);
-    if (
-      typeof id === "string" &&
-      typeof token === "string" &&
-      id.length <= 120 &&
-      token.length <= 512
-    )
-      return { id, token };
+    record = JSON.parse(raw);
   } catch {
     /* Treat an invalid cookie as absent. */
+    return null;
   }
-  return null;
+  if (!Array.isArray(record)) return null;
+  const [id, token] = record;
+  if (
+    typeof id !== "string" ||
+    typeof token !== "string" ||
+    id.length > 120 ||
+    token.length > 512
+  )
+    return null;
+  const signIn: unknown = record[2];
+  return { id, token, signIn };
+}
+export async function capability(name: CapabilityName) {
+  const c = await readCapability(name);
+  return c && { id: c.id, token: c.token };
 }
 type Buyer = Awaited<ReturnType<typeof capability>>;
 
@@ -103,13 +113,30 @@ export async function buyerAccount(buyer: Buyer) {
     throw e;
   }
 }
+export async function trackingSignIn() {
+  const buyer = await capability("buyer");
+  return (await buyerAccount(buyer)) ? signInStamp(buyer) : null;
+}
+export async function trackedOrder() {
+  const order = await readCapability("order");
+  if (!order) return null;
+  const signIn = await trackingSignIn();
+  // Guest access is explicitly null. An older unscoped order must be reopened by code.
+  if (order.signIn !== signIn) return null;
+  return { id: order.id, token: order.token, signIn };
+}
 export type CheckoutBinding = {
   original: string;
   signIn: string | null;
   accountKey?: string;
 };
-export async function saveCapability(name: string, id: string, token: string) {
-  (await cookies()).set(cookieName(name), JSON.stringify([id, token]), {
+export async function saveCapability(
+  ...args:
+    | [name: CapabilityName, id: string, token: string]
+    | [name: "order", id: string, token: string, signIn: string | null]
+) {
+  const [name, ...record] = args;
+  (await cookies()).set(cookieName(name), JSON.stringify(record), {
     path: "/",
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

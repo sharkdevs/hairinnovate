@@ -28,6 +28,7 @@ export async function customerLogin(_: Result, f: FormData): Promise<Result> {
       "POST",
       { phone, password },
     );
+    await forget("order");
     await saveCapability("buyer", r.customer.id, r.token);
   } catch (e) {
     return {
@@ -54,6 +55,7 @@ export async function customerLogout(signIn: string | null): Promise<Result> {
     } catch (e) {
       if (!(e instanceof ShopError && e.status === 401)) throw e;
     }
+  await forget("order");
   await forget("buyer");
   redirect("/account");
 }

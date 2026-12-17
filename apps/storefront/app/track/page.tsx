@@ -1,7 +1,7 @@
 import { Field, Heading, Money, localDate, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { randomUUID } from "node:crypto";
-import { api, capability, problem, segment, type Order } from "@/lib/api";
+import { api, problem, segment, trackedOrder, type Order } from "@/lib/api";
 import { closeOrder, openOrder, startPayment } from "@/lib/cart-actions";
 import {
   canInitiate,
@@ -40,26 +40,40 @@ function nextStep(order: Order, payment: PaymentStep) {
   }
 }
 
+async function openTracking() {
+  const c = await trackedOrder();
+  if (!c) return null;
+  const order = await api<Order>(`orders/${segment(c.id)}`, "GET", undefined, {
+    "X-Order-Token": c.token,
+  });
+  // Capture only the rendered identity and reference, never the private code.
+  const binding = { reference: order.orderNumber, signIn: c.signIn };
+  const key = randomUUID();
+  async function pay() {
+    "use server";
+    return startPayment(binding, key);
+  }
+  async function close() {
+    "use server";
+    return closeOrder(binding);
+  }
+  return { order, token: c.token, pay, close };
+}
+
 export default async function Track() {
-  const c = await capability("order");
-  let order: Order | undefined,
+  let current,
     error = "";
-  if (c)
-    try {
-      order = await api<Order>(`orders/${segment(c.id)}`, "GET", undefined, {
-        "X-Order-Token": c.token,
-      });
-    } catch (e) {
-      error = problem(e);
-    }
+  try {
+    current = await openTracking();
+  } catch (e) {
+    error = problem(e);
+  }
+  const order = current?.order;
   const step = order ? paymentStep(order) : "settled";
   const next = order ? nextStep(order, step) : "";
   const held = step !== "ended" && step !== "unresolved";
   const { note } = paymentGuidance[step];
-  const pay =
-    canInitiate(step) && order?.expiresAt
-      ? startPayment.bind(null, order.orderNumber, randomUUID())
-      : undefined;
+  const pay = canInitiate(step) && order?.expiresAt ? current?.pay : undefined;
   return (
     <>
       <Heading title={order ? "Order details" : "Track your order"}>
@@ -72,7 +86,7 @@ export default async function Track() {
           {error}
         </p>
       )}
-      {order && c ? (
+      {order && current ? (
         <PaymentFlow action={pay} holdEnds={order.expiresAt ?? undefined}>
           <div className="split">
             <section className="panel stack">
@@ -170,14 +184,15 @@ export default async function Track() {
               </section>
               <h2>Save your access code</h2>
               <p>
-                Keep this code and order reference together. Anyone with both
-                can open the order.
+                Save the order reference and private code somewhere safe before
+                leaving. Signing in, signing out or letting your sign-in expire
+                closes tracking. Anyone with both details can reopen the order.
               </p>
               <details>
                 <summary>Show private access code</summary>
-                <p className="token">{c.token}</p>
+                <p className="token">{current.token}</p>
               </details>
-              <ActionForm action={closeOrder.bind(null, order.orderNumber)}>
+              <ActionForm action={current.close}>
                 <Submit secondary>Close order on this device</Submit>
               </ActionForm>
             </aside>

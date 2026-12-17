@@ -15,6 +15,8 @@ import {
   signInStamp,
   ShopError,
   text,
+  trackedOrder,
+  trackingSignIn,
   type Cart,
   type CheckoutBinding,
   type Order,
@@ -286,7 +288,12 @@ async function checkout(
       },
       { ...headers, "Idempotency-Key": bag.id },
     );
-    await saveCapability("order", order.orderNumber, order.lookupToken);
+    await saveCapability(
+      "order",
+      order.orderNumber,
+      order.lookupToken,
+      binding.signIn,
+    );
     await forget("bag");
   } catch (e) {
     if (e instanceof ShopError && e.status === 401)
@@ -349,34 +356,43 @@ export async function openOrder(_: Result, form: FormData): Promise<Result> {
     await api(`orders/${segment(id)}`, "GET", undefined, {
       "X-Order-Token": token,
     });
-    await saveCapability("order", id, token);
+    await saveCapability("order", id, token, await trackingSignIn());
   } catch (e) {
     return { error: problem(e) };
   }
   redirect("/track");
 }
-export async function closeOrder(original: string): Promise<Result> {
-  const order = await capability("order");
-  if (!order || order.id !== original)
+type TrackingBinding = { reference: string; signIn: string | null };
+async function displayedOrder({ reference, signIn }: TrackingBinding) {
+  const order = await trackedOrder();
+  return order?.id === reference && order.signIn === signIn ? order : null;
+}
+export async function closeOrder(original: TrackingBinding): Promise<Result> {
+  let order;
+  try {
+    order = await displayedOrder(original);
+  } catch (e) {
+    return { error: problem(e) };
+  }
+  if (!order)
     return {
       error:
-        "This order is no longer open on this device. No order was closed by this action. Use Refresh status to see what’s open.",
+        "This order is no longer open in the same session. No order was closed by this action. Use Refresh status to see what’s open.",
     };
   await forget("order");
   redirect("/track");
 }
 export async function startPayment(
-  original: string,
+  original: TrackingBinding,
   key: string,
-  _: Result,
 ): Promise<Result> {
-  const order = await capability("order");
-  if (!order || order.id !== original)
-    return {
-      error:
-        "This order is no longer open on this device. No test payment was started by this action. Use Refresh status and check the order reference before paying.",
-    };
   try {
+    const order = await displayedOrder(original);
+    if (!order)
+      return {
+        error:
+          "This order is no longer open in the same session. No test payment was started by this action. Use Refresh status and check the order reference before paying.",
+      };
     await api(
       "payments/initiate",
       "POST",

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { PrismaClient } from "@prisma/client";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { hashPassword } from "../../apps/api/src/auth/password";
 import { capabilityHash } from "../../apps/api/src/commerce/rules";
 import { resolveOfflineIntent } from "../../scripts/offline-provider";
 import { assertTestEnvironment } from "../../scripts/test-environment";
@@ -301,6 +302,69 @@ test("a lapsed, unresolved or cancelled order offers no payment action, even bef
     ]);
   } finally {
     await db.$disconnect();
+  }
+});
+
+test("a signed-out tab cannot pay or close the same reference deliberately reopened as a guest", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const { orderNumber, code } = await seededOrder("open");
+  const phone = `+2547${randomInt(10000000, 99999999)}`;
+  const password = randomUUID();
+  await withDb(async (db) =>
+    db.customer.create({
+      data: {
+        name: "Synthetic tracking buyer",
+        phone,
+        passwordHash: await hashPassword(password),
+      },
+      select: { id: true },
+    }),
+  );
+  await page.goto(`${shop}/account`);
+  await page.getByLabel("Phone number").fill(phone);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Your account" }),
+  ).toBeVisible();
+  await lookUp(page, orderNumber, code);
+  const guest = await page.context().newPage();
+  const close = (tab: Page) =>
+    tab.getByRole("button", { name: "Close order on this device" });
+  try {
+    await guest.goto(`${shop}/account`);
+    await guest
+      .getByRole("button", { name: "Sign out of customer account" })
+      .click();
+    await expect(
+      guest.getByRole("heading", { name: "Test account sign-in" }),
+    ).toBeVisible();
+    await lookUp(guest, orderNumber, code);
+    await initiate(page).click();
+    const alerts = page.getByRole("main").getByRole("alert");
+    await expect(alerts).toContainText(/no test payment was started/i);
+    await close(page).click();
+    await expect(
+      alerts.filter({ hasText: /no order was closed/i }),
+    ).toBeVisible();
+    expect((await storedPayment(orderNumber)).payments).toEqual([]);
+    await guest.reload();
+    await expect(
+      guest.getByRole("heading", { name: orderNumber }),
+    ).toBeVisible();
+    await initiate(guest).click();
+    await expect(guest.getByRole("status")).toContainText(
+      "Test payment initiated",
+    );
+    expect((await storedPayment(orderNumber)).payments).toEqual([
+      { attempts: [{ status: "PENDING" }] },
+    ]);
+    await close(guest).click();
+    await expect(guest.getByLabel("Order reference")).toHaveValue("");
+  } finally {
+    await guest.close();
   }
 });
 
