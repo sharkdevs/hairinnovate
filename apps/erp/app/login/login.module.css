@@ -194,8 +194,11 @@
   transform: rotate(-2deg);
 }
 
-@media (min-width: 48rem) and (min-aspect-ratio: 1/1) {
+@media (min-width: 40rem) and (min-aspect-ratio: 1/1) {
   .login {
+    /* Fill the space below the optional dated notice, not another viewport. */
+    flex: 1 0 auto;
+    min-height: auto;
     grid-template-columns: 47.5% minmax(0, 1fr);
     padding: 0.375rem;
     border-radius: 1.5rem;
@@ -244,5 +247,60 @@
 
   .caption p {
     font-size: clamp(2rem, 4.6vw, 5rem);
+  }
+
+  @media (max-height: 40rem) {
+    .desk {
+      width: min(100%, 20rem);
+      padding-block: 0;
+      font-size: 0.8125rem;
+    }
+
+    .wordmark {
+      margin-bottom: 0.5rem;
+      font-size: 0.9375rem;
+    }
+
+    .wordmark img {
+      width: 1.25rem;
+    }
+
+    .desk h1 {
+      margin-block: 0.125rem;
+      font-size: 1.5rem;
+    }
+
+    .credentials {
+      margin-top: 0.625rem;
+      gap: 0.5rem;
+    }
+
+    .credentials > div {
+      gap: 0.125rem;
+    }
+
+    .credentials label {
+      font-size: 0.8125rem;
+      line-height: 1.25;
+    }
+
+    .credentials input[name],
+    .credentials button[type="submit"] {
+      min-height: 2.75rem;
+      margin-top: 0;
+    }
+
+    .help {
+      margin-top: 0.125rem;
+    }
+
+    .studio {
+      padding: 1.625rem;
+    }
+
+    .slip {
+      padding: 0.625rem 0.75rem;
+      font-size: 0.75rem;
+    }
   }
 }

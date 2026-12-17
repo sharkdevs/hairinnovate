@@ -5,6 +5,29 @@ import { takeStaffLoginSlot } from "./staff-login-window";
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
 const erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
 
+test("staff sign-in keeps the photo and action in view in compact landscape", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 708, height: 474 });
+  await page.goto(`${erp}/login`);
+  await page.evaluate(() => document.fonts.ready);
+  const submit = page.getByRole("button", { name: "Sign in" });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Today in Nairobi")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("From first fitting")).toBeInViewport({
+    ratio: 1,
+  });
+  const photo = page.getByRole("main").locator(":scope > div").filter({
+    hasText: "Today in Nairobi",
+  });
+  await expect(photo).toBeInViewport({ ratio: 1 });
+  const frame = await photo.boundingBox();
+  const action = await submit.boundingBox();
+  expect(frame!.width / 708).toBeCloseTo(0.475, 1);
+  expect(frame!.x + frame!.width).toBeLessThan(action!.x);
+  expect(action!.height).toBeGreaterThanOrEqual(44);
+});
+
 test("@smoke @a11y shopper can search, clear an empty search and inspect real product options", async ({
   page,
 }) => {
