@@ -286,6 +286,13 @@ User-directed shop changes ([D17](DECISIONS.md)), verified on synthetic data onl
   - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/50132094998): failed, with 148 browser cases passed and 2 failed. Both failures were the tagged shopping journey (`journeys.spec.ts:20`), on both projects. It expected to remain on `/shop` and found `/shop/sample-studio-wig`.
     - The cause was a race in the shared test step `addToCart`, not in the shop. The journey clicks a product link and adds at once. The step read the page address before that navigation had finished, then waited for the product page's **Add to cart** button and compared the final address with the stale one. Locally run specs open product pages directly, so they never hit it.
     - The step now waits for the button before reading the address. `journeys.spec.ts` then passed 6 of 6 locally across both projects, including this journey.
+- **Hosted gates on `ebd8a19`**, which carries that test fix and these records. The application is unchanged since `b48c31b`, so release image smoke, which runs only for application, package and schema changes, did not run again.
+  - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/50139390924): passed.
+  - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/50139390818): passed.
+    - Both drift comparisons reported “No difference detected.”.
+    - 113 unit and 117 PostgreSQL/HTTP cases passed, and the five builds succeeded.
+    - 150 of 150 browser cases passed: “Browser evidence accepted: 75 discovered journeys passed once on chromium and mobile.”.
+    - The production dependency audit reported “No known vulnerabilities found”.
 
 ## Top remaining priorities
 
