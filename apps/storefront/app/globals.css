@@ -2214,3 +2214,271 @@ select[aria-invalid="true"] {
     animation-duration: 0s !important;
   }
 }
+
+/* Cart revision: one-click add on cards, add confirmation, bag count, streamed placeholders. */
+.product-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+.product-card > .product-link {
+  flex: 1;
+}
+.quick-add {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.quick-option {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  margin: 0;
+}
+.quick-option-fixed {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.quick-option label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.quick-option select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding-inline: 0.65rem;
+  font-size: 0.88rem;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.option-count {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.quick-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.1rem 0.5rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.quick-choice strong {
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+.option-form .option-count {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.quick-choice {
+  margin-top: 0.35rem;
+}
+.quick-add-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+  font-size: 0.88rem;
+}
+
+/* For a moment after an add, the button itself says so: the status beneath may be out of view. */
+.button.is-added,
+.button.is-added:hover {
+  background: var(--navy);
+  border-color: var(--navy);
+}
+.add-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #b9dcc7;
+  border-radius: 0.5rem;
+  background: #eef8f2;
+  color: #134a2b;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.add-notice.compact {
+  padding: 0.45rem 0.6rem;
+  font-size: 0.82rem;
+}
+.add-notice .icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.1rem;
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 2.4;
+}
+.view-cart {
+  color: var(--berry);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  white-space: nowrap;
+}
+.add-error {
+  margin: 0;
+  font-size: 0.88rem;
+}
+.bag-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.mast-tools .bag-icon {
+  display: grid;
+  order: -1;
+}
+.mast-tools .bag-count {
+  display: block;
+  position: absolute;
+  top: -0.5rem;
+  right: -0.75rem;
+  min-width: 1.3rem;
+  height: 1.3rem;
+  padding-inline: 0.3rem;
+  border-radius: 999px;
+  background: var(--berry);
+  color: #fff;
+  font: 700 0.72rem/1.3rem var(--display);
+  text-align: center;
+  text-decoration: none;
+  box-shadow: 0 0 0 2px #fff;
+}
+.option-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  flex-basis: 100%;
+  min-width: 0;
+}
+.option-form .field {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.option-form label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.option-form select {
+  width: 100%;
+  min-height: 2.75rem;
+}
+.nav-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, var(--berry), transparent)
+    no-repeat;
+  background-size: 45% 100%;
+  transition: opacity 160ms ease;
+}
+.nav-progress[data-active] {
+  opacity: 1;
+  animation: nav-progress 1.2s ease-in-out infinite;
+}
+@keyframes nav-progress {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+.skeleton-block {
+  display: block;
+  border-radius: 0.4rem;
+  background: linear-gradient(100deg, #edf0f4 35%, #f7f8fa 50%, #edf0f4 65%);
+  background-size: 300% 100%;
+  animation: skeleton-sheen 1.6s ease-in-out infinite;
+}
+@keyframes skeleton-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.skeleton-card {
+  gap: 0.55rem;
+}
+.skeleton-plate {
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: 0;
+}
+.skeleton-line {
+  height: 0.85rem;
+  width: 80%;
+}
+.skeleton-line.short {
+  width: 45%;
+}
+.skeleton-heading {
+  height: 1.6rem;
+  width: 55%;
+}
+.skeleton-button {
+  height: 2.75rem;
+  width: 100%;
+  border-radius: 999px;
+}
+.skeleton-panel {
+  height: 8rem;
+}
+.skeleton-field {
+  height: 2.75rem;
+}
+.section-skeleton {
+  display: grid;
+  gap: 0.9rem;
+  align-content: start;
+  min-height: 22rem;
+  padding-block: clamp(2.5rem, 5vw, 4rem);
+}
+.texture-shortcuts .texture-photo.skeleton-block {
+  border-radius: 50%;
+}
+.texture-shortcuts .texture-link .skeleton-line {
+  width: 4.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+  }
+  .nav-progress[data-active] {
+    animation: none;
+    background: var(--berry);
+  }
+}

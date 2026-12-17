@@ -92,6 +92,20 @@ export class CommerceController {
     return this.commerce.cart(id, token);
   }
 
+  @Endpoint("Count the pieces in a cart", {
+    description:
+      "The cart's piece count for a header badge, read without pricing lines, reading stock or building checkout options. Matches the plain cart view: every line's quantity, including lines no longer available.",
+    params: { id: cartParam },
+    headers: [cartToken],
+    response: docs.cartUnits,
+    errors: [[400, "The cart id is malformed."], unknownCart],
+  })
+  @Public()
+  @Get("carts/:id/units")
+  @PrivateResponse()
+  cartUnits(@Param("id") id: string, @CartSecret() token?: string) {
+    return this.commerce.cartUnits(id, token);
+  }
   @Endpoint("Show a cart with trade prices", {
     description:
       "Same as the plain cart view, but lines are priced from the signed-in trade buyer's account terms. Lines the terms do not allow are listed in `tradeIssues` instead of failing the whole view.",
@@ -142,6 +156,62 @@ export class CommerceController {
     @Body() body: unknown,
   ) {
     return this.commerce.setItem(id, token, body);
+  }
+
+  @Endpoint("Add units to a cart line", {
+    description:
+      "Adds `quantity` units of an option to the cart, on top of any units already in it, under the cart's lock, so two additions at once both count. The variant must be a sellable option priced in KES. A line holds at most 1,000 units, a cart at most 50 lines, and a checked-out cart cannot change. Returns the whole cart.",
+    params: { id: cartParam },
+    headers: [cartToken],
+    body: dto.cartAddition,
+    response: docs.cartSetItem,
+    ok: "The cart after the addition.",
+    errors: [
+      [400, "The cart id or the line is invalid."],
+      unknownCart,
+      [
+        409,
+        "The item is no longer available, the line or quantity limit would be exceeded, or the cart was already checked out.",
+      ],
+    ],
+  })
+  @Public()
+  @Post("carts/:id/items/add")
+  @PrivateResponse()
+  addItem(
+    @Param("id") id: string,
+    @CartSecret() token: string,
+    @Body() body: unknown,
+  ) {
+    return this.commerce.addItem(id, token, body);
+  }
+
+  @Endpoint("Change a cart line's option", {
+    description:
+      "Moves a line to another sellable option of the same product, such as a different length, keeping its units. `quantity` must be the line's current quantity, so an edit made elsewhere since the cart was shown is reported rather than overwritten. If the cart already has the new option, the units are combined into that line. Returns the whole cart.",
+    params: { id: cartParam },
+    headers: [cartToken],
+    body: dto.cartOptionChange,
+    response: docs.cartSetItem,
+    ok: "The cart after the change.",
+    errors: [
+      [400, "The cart id or the change is invalid."],
+      unknownCart,
+      [
+        409,
+        "The line changed or is no longer in the cart, the new option is not a sellable option of the same product, the pilot location lacks stock for the whole moved quantity, the combined line would exceed 1,000 units, or the cart was already checked out. Nothing is changed.",
+      ],
+    ],
+  })
+  @Public()
+  @Post("carts/:id/items/change")
+  @PrivateResponse()
+  changeOption(
+    @Param("id") id: string,
+    @CartSecret() token: string,
+    @Body() body: unknown,
+  ) {
+    return this.commerce.changeOption(id, token, body);
   }
 
   @Endpoint("Place an order from a cart", {

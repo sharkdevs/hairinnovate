@@ -28,12 +28,15 @@ export const dynamic = "force-dynamic";
 // The header keeps a short texture list; the home rail and catalogue filter offer every texture.
 const headerTextureLimit = 5;
 
-export default async function Layout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const textures = await api<TextureIndex>("store/textures").catch(() => null);
+export default function Layout({ children }: { children: React.ReactNode }) {
+  // Not awaited: the header and page start streaming at once and the texture links follow.
+  const textures = api<TextureIndex>("store/textures")
+    .then((t) =>
+      sortedTextures(t.items)
+        .slice(0, headerTextureLimit)
+        .map((texture) => texture.name),
+    )
+    .catch(() => [] as string[]);
   const snapshot = catalogueSnapshot();
   return (
     <html lang="en">
@@ -42,9 +45,7 @@ export default async function Layout({
           Skip to content
         </a>
         <ShopHeader
-          textures={sortedTextures(textures?.items ?? [])
-            .slice(0, headerTextureLimit)
-            .map((t) => t.name)}
+          textures={textures}
           notice={
             snapshot
               ? `Preview: ${snapshot.short} stock sheet, not live stock · test payments only`

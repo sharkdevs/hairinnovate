@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { slug } from "../../packages/validation";
 import { shopFilters } from "../../apps/storefront/lib/shop-filters";
+import { settleWithin } from "../../apps/storefront/lib/settle";
 import {
   inches,
   lengthGroups,
@@ -175,4 +176,31 @@ test("the unfiltered shelf leads with one in-stock product from each range befor
     ["bob-a", "sold-out"],
   );
   assert.deepEqual(shelfLeads([]), []);
+});
+
+test("a page renders data that arrives within its short budget and streams only the slow or failed requests", async () => {
+  const slow = new Promise<string>((resolve) =>
+    setTimeout(() => resolve("late"), 1500),
+  );
+  const failed = Promise.reject(new Error("synthetic outage"));
+  const started = performance.now();
+  const settled = await settleWithin(60, {
+    quick: Promise.resolve(["Straight", "Body wave"]),
+    empty: Promise.resolve(null),
+    slow,
+    failed,
+  });
+  const waited = performance.now() - started;
+  assert.ok(waited >= 50 && waited < 1000, `waited ${waited}ms`);
+  assert.deepEqual(settled, {
+    quick: { value: ["Straight", "Body wave"] },
+    empty: { value: null },
+  });
+  // The failure still reaches whoever renders the request, through its own boundary.
+  await assert.rejects(failed, /synthetic outage/);
+  const prompt = performance.now();
+  assert.deepEqual(await settleWithin(1000, { quick: Promise.resolve(1) }), {
+    quick: { value: 1 },
+  });
+  assert.ok(performance.now() - prompt < 500, "no wait once everything is in");
 });

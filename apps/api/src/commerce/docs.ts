@@ -95,6 +95,31 @@ const checkoutOption = objectOf({
     "Review key (64 hex characters). Send it back as `reviewKey` at checkout so a price or stock change is never accepted silently.",
   ),
 });
+const lineChoice = objectOf(
+  {
+    variantId: uuidSchema,
+    options: listOf(
+      objectOf({
+        id: uuidSchema,
+        sku: text(),
+        attributes: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          example: { Texture: "Straight", Length: "18 inch" },
+        },
+        price: money("Retail price per unit, two decimals."),
+        currency: text("Always KES in the pilot."),
+        available: {
+          type: "integer",
+          minimum: 0,
+          description: "Advisory units sellable now.",
+        },
+      }),
+    ),
+  },
+  [],
+  "Every sellable option of a line's product, its own included, when there is more than one. Switch with `POST /carts/{id}/items/change`.",
+);
 
 export const cartCreated = objectOf({
   ...cartContents,
@@ -102,6 +127,22 @@ export const cartCreated = objectOf({
     "Secret capability for this cart (43 URL-safe characters). Send it as `X-Cart-Token`; it is only returned now.",
   ),
 });
+export const cartUnits = objectOf(
+  {
+    units: {
+      type: "integer",
+      minimum: 0,
+      description:
+        "Pieces in the cart: the sum of every line's quantity, including lines no longer available.",
+    },
+    submitted: {
+      type: "boolean",
+      description: "True once an order exists for this cart.",
+    },
+  },
+  [],
+  "The cart's piece count for a header badge, read without pricing the lines.",
+);
 export const cartSetItem = objectOf(
   cartContents,
   [],
@@ -131,8 +172,12 @@ export const cartView = objectOf(
       PICKUP: checkoutOption,
       DELIVERY: nullable(checkoutOption),
     }),
+    choices: {
+      ...listOf(lineChoice),
+      description: "Plain (retail) view only; absent from the trade view.",
+    },
   },
-  ["tradeIssues"],
+  ["tradeIssues", "choices"],
 );
 export const checkoutPlaced = objectOf({
   orderNumber: text("Order reference, `HI-` followed by 24 hex characters."),

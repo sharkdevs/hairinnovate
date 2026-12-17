@@ -250,6 +250,37 @@ These records are engineering verification on synthetic data, not UAT or a deplo
     - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/50001765795): the previous, candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
   - No recording was re-made for this fix. The nine refreshed takes above were recorded on `8874dfe`; the six retained takes are older.
 
+## Storefront cart and navigation revision (later on 2026-12-17)
+
+User-directed shop changes ([D17](DECISIONS.md)), verified on synthetic data only. This is engineering verification, not UAT or a deployment. The demo and the dated preview were neither changed nor switched; both stayed stopped during this review.
+
+- **Behaviour:**
+  - **Add to cart** keeps the shopper on the same page and scroll position. A status names the exact option and SKU added, with **View cart**. The button itself shows **Added** with a tick for 2.5 s, so success is visible even when the status is below the fold. Pressing it again adds the same option again.
+  - The header **Cart** shows the cart's pieces as a badge, named "Cart, 3 pieces" (above 99, "Cart, 99+ pieces"). The shop reads it through `/cart/summary` from `GET carts/:id/units`, which skips pricing. The count is never cached between shoppers and never holds up a page.
+  - **Home** and **Shop** cards add in one click. A single-option card shows one price and stock pair and names its option. A card with several options shows "From …" and the number of lengths or options, a short **Option** list, and the selected option's own price and stock.
+  - In the cart, a line can switch to another option of the same product with `POST carts/:id/items/change`:
+    - the request needs the quantity the shopper saw, so a change made in another window answers 409;
+    - the new option must be visible, sellable and in stock for the merged quantity, otherwise the line keeps its option;
+    - a switch into an option already in the cart merges the lines.
+  - Adding uses `POST carts/:id/items/add`, which increments under the cart lock.
+  - There is no route-wide loading screen. The layout renders at once, a data section waits at most 180 ms before a placeholder in reserved space, and a top progress bar appears only for slower moves.
+  - Add and option forms cancel React's automatic form reset after their action. Review found the reset putting the native list or radio back on the first option while the price, stock and the next add described the shopper's choice. On the product page, a second press within the **Added** window then added the first SKU.
+- **Local verification** used production builds off the preview, demo and review ports (API 4610, shop 3610), on a disposable loopback `hair_test` (55439):
+  - Unit tests: 113 of 113. PostgreSQL/HTTP: the cart tests, 10 of 10, and commerce, catalogue and platform, 33 of 33. The API has not changed since that run.
+  - The storefront typecheck, lint and formatting passed on the changed files. The tests typecheck passed against a client generated from the current schema. This checkout's own generated client predates migrations 010–011 and reports only their fields.
+  - Browser: 48 of 48 across the eight shop-only specs, on desktop Chromium and the phone profile, against shop build `t5CH-NLdIvRlTOLpRERcV`. The five changed specs that also need the staff ERP (`journeys`, `campaign`, `bag-delivery`, `trade`, `whatsapp-intake`) ran in hosted CI.
+  - Regression proofs, each failing on the build before its fix and passing after:
+    - quick add: the card list showed 14 in after adding 18 in (`cart-revision.spec.ts`, card assertion);
+    - product page: 18 in was not checked straight after the add (`cart-revision.spec.ts`, product-page test). On that build, a probe's second press added `SYN-REV-14` instead of `SYN-REV-18`.
+  - An axe scan of the page while placeholders were showing reported 0 violations.
+- **Timings:** production builds on the same synthetic review database, desktop and phone, signed in and out, with normal data and with 0.4–1.5 s added to every API call.
+  - Before, the global loading screen replaced the page on every measured navigation, for about 300 ms. After, it never appeared.
+  - Signed-in Cart → Account workspace, median: phone 326 → 47 ms. With slow data, desktop 1,395 → 600 ms and phone 1,374 → 543 ms; the order history then completes at about 970 ms.
+  - Slow data, Account → Home: the heading appears at 285 ms instead of 1,565 ms (desktop, signed in). The product shelf, bound by the slow product query, completes 0.06–0.5 s later than the old all-at-once page.
+  - Home → Cart: roughly unchanged.
+  - The host was shared with other desktop applications, so single normal-data rounds varied. One desktop navigation looked slower in the sequential run, so the two builds were alternated round by round: the revision was not slower (median 212 ms against 371 ms).
+- **Review copy:** http://localhost:3600 serves shop build `t5CH-NLdIvRlTOLpRERcV` with an API built from this revision's API source. It runs on a separate synthetic `hair_test` (55437) with a four-length sample: **Sample Length Choice Wig**, 14, 18, 22 and 26 in, the last sold out.
+
 ## Top remaining priorities
 
 1. Keep each later code candidate to the same standard as `8874dfe` and `6aa8688`: Platform CI green with every discovered journey on both projects, and image smoke passed on that same revision.

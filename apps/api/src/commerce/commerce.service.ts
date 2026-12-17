@@ -10,6 +10,9 @@ import { pageOf } from "../operations/db-helpers";
 import { buyerSettings, changeBuyerSettings } from "./buyer-settings";
 import { staffAttribution } from "./campaign";
 import {
+  addCartItem,
+  cartUnitCount,
+  changeCartOption,
   newCart,
   placeOrder,
   repeatSelection,
@@ -61,6 +64,23 @@ export class CommerceService {
     const data = dto.read(dto.cartItem, body);
     return commerceTx(this.db, (tx) =>
       setCartItem(tx, dto.read(dto.uuid, id), token, data),
+    );
+  }
+  cartUnits(id: string, token: string | undefined) {
+    return commerceTx(this.db, (tx) =>
+      cartUnitCount(tx, dto.read(dto.uuid, id), token),
+    );
+  }
+  addItem(id: string, token: string | undefined, body: unknown) {
+    const data = dto.read(dto.cartAddition, body);
+    return commerceTx(this.db, (tx) =>
+      addCartItem(tx, dto.read(dto.uuid, id), token, data),
+    );
+  }
+  changeOption(id: string, token: string | undefined, body: unknown) {
+    const data = dto.read(dto.cartOptionChange, body);
+    return commerceTx(this.db, (tx) =>
+      changeCartOption(tx, dto.read(dto.uuid, id), token, data),
     );
   }
   checkout(token: string | undefined, key: string | undefined, body: unknown) {

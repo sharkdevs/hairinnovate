@@ -6,6 +6,7 @@ import { hashPassword } from "../../apps/api/src/auth/password";
 import { capabilityHash } from "../../apps/api/src/commerce/rules";
 import { resolveOfflineIntent } from "../../scripts/offline-provider";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { addAndOpenCart } from "./cart-steps";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
 const initiate = (page: Page) =>
@@ -141,7 +142,7 @@ test("test payment is offered only when it can start, never while pending, and a
   assertTestEnvironment(process.env);
   const shopper = `Synthetic recovery ${randomUUID()}`;
   await page.goto(`${shop}/shop/sample-yaki-bundle`);
-  await page.getByRole("button", { name: "Add to cart" }).click();
+  await addAndOpenCart(page);
   await expect(page.getByLabel("Quantity for SYN-BND-01")).toHaveValue("1");
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await page.getByLabel("Full name").fill(shopper);

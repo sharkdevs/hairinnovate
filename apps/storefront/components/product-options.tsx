@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import { Empty, Field, Heading } from "@hair/ui";
 import {
   describeOptions,
   isStudioIllustration,
   mediaForTexture,
 } from "@hair/shared";
-import { ActionForm, Submit } from "@hair/ui/forms";
 import Link from "next/link";
 import type { RetailProduct } from "@hair/contracts";
+import {
+  AddButton,
+  AddFeedback,
+  useJustAdded,
+} from "@/components/add-feedback";
 import { Plate } from "@/components/product-plate";
 import { isHairProduct } from "@/components/texture-studies";
 import { RetailMoney } from "@/components/retail-money";
@@ -31,6 +35,8 @@ export function ProductOptions({
   counted?: string;
 }) {
   const [choice, setChoice] = useState(initial);
+  const [state, dispatch] = useActionState(addToCart, {});
+  const added = useJustAdded(state, choice.id);
   const stock = (n: number) =>
     n < 1
       ? "Unavailable"
@@ -105,7 +111,14 @@ export function ProductOptions({
                 Please check the catalogue for another item.
               </Empty>
             ) : (
-              <ActionForm action={addToCart}>
+              // React resets a form after its action, which would check the option first rendered while the
+              // selected option, its price and the button still describe the shopper's choice, so the next add
+              // would be a different SKU. Cancelling the reset keeps the option and the quantity as chosen.
+              <form
+                action={dispatch}
+                className="form"
+                onReset={(e) => e.preventDefault()}
+              >
                 <fieldset>
                   <legend>Select an option</legend>
                   {product.variants.map((v) => (
@@ -166,10 +179,12 @@ export function ProductOptions({
                     required
                   />
                 </Field>
-                <Submit disabled={!selected || selected.available < 1}>
-                  Add to cart
-                </Submit>
-              </ActionForm>
+                <AddButton
+                  added={added}
+                  disabled={!selected || selected.available < 1}
+                />
+                <AddFeedback state={state} current={choice.id} />
+              </form>
             )}
             {selected && (
               <ShareSelection

@@ -3,6 +3,16 @@ export const bagQuantityLimit = 1000;
 
 export const units = (n: number) => n.toLocaleString("en-US");
 
+/** Every unit in the cart, including lines that are no longer sold, so the bag badge matches what the cart lists. */
+export const cartUnits = (cart: {
+  items: { quantity: number }[];
+  unavailableItems?: { quantity: number }[];
+}) =>
+  [...cart.items, ...(cart.unavailableItems ?? [])].reduce(
+    (n, i) => n + i.quantity,
+    0,
+  );
+
 /** A whole number of units from 0 to the bag limit, otherwise null. */
 export function parseBagQuantity(raw: string) {
   const s = raw.trim();

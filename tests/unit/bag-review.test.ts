@@ -9,9 +9,15 @@ import {
 import {
   addedQuantity,
   bagQuantityLimit,
+  cartUnits,
   minimumCorrection,
   parseBagQuantity,
 } from "../../apps/storefront/lib/bag-quantity";
+import {
+  bagUnits,
+  publishBagUnits,
+  refreshBagUnits,
+} from "../../apps/storefront/lib/bag-units";
 
 const line = (variantId: string, quantity: number) => ({
   variantId,
@@ -137,4 +143,68 @@ test("a trade minimum above the bag limit is never offered as a correction", () 
   assert.equal(minimumCorrection(3, 2), "short");
   assert.equal(minimumCorrection(1001, 5000), "over-limit");
   assert.equal(minimumCorrection(10000, 0), "over-limit");
+});
+
+test("the header bag counts every piece, including lines that are no longer available, not the number of lines", () => {
+  assert.equal(cartUnits({ items: [] }), 0);
+  assert.equal(
+    cartUnits({
+      items: [line("a", 3), line("b", 1)],
+      unavailableItems: [{ quantity: 2 }],
+    }),
+    6,
+  );
+});
+
+test("the header count reads once per moment and never lets a slower, superseded or failed read replace a newer count", async () => {
+  const answers: ((reply: Response | Error) => void)[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (() =>
+    new Promise<Response>((resolve, reject) =>
+      answers.push((reply) =>
+        reply instanceof Error ? reject(reply) : resolve(reply),
+      ),
+    )) as typeof fetch;
+  const turn = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const reply = (n: number, units: unknown, status = 200) =>
+    answers[n]!(new Response(JSON.stringify({ units }), { status }));
+  try {
+    publishBagUnits(2);
+    // The header and the cart page both ask after a page change: one read serves both.
+    const read = refreshBagUnits();
+    assert.equal(refreshBagUnits(), read);
+    await turn();
+    assert.equal(answers.length, 1);
+    // An add's own result lands while that read is out; the older answer is dropped.
+    publishBagUnits(3);
+    reply(0, 1);
+    await read;
+    assert.equal(bagUnits(), 3);
+    // Overlapping reads: only the latest applies, even when the earlier one answers last.
+    const first = refreshBagUnits();
+    await turn();
+    const second = refreshBagUnits();
+    await turn();
+    reply(2, 5);
+    await second;
+    reply(1, 4);
+    await first;
+    assert.equal(bagUnits(), 5);
+    // A failed, offline or malformed read keeps the last known count.
+    for (const [n, answer] of [
+      [3, () => reply(3, null, 503)],
+      [4, () => answers[4]!(new Error("offline"))],
+      [5, () => reply(5, -1)],
+      [6, () => reply(6, "7")],
+    ] as const) {
+      const pending = refreshBagUnits();
+      await turn();
+      assert.equal(answers.length, n + 1);
+      answer();
+      await pending;
+    }
+    assert.equal(bagUnits(), 5);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

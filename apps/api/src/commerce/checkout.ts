@@ -4,7 +4,13 @@ import {
 } from "@nestjs/common";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import type { CartStockLine, TradeLineIssue } from "@hair/contracts";
+import type {
+  CartLineChoice,
+  CartStockLine,
+  TradeLineIssue,
+} from "@hair/contracts";
+import { variantAttributes } from "@hair/validation";
+import { sellable, visible } from "../catalogue/store-visibility";
 import { available, reserve } from "../inventory/ledger";
 import { matchContact } from "../operations/db-helpers";
 import { tradeLinePrice, tradeLineTerms } from "../operations/trade-pricing";
@@ -204,10 +210,26 @@ export async function viewCart(
       ...contents.items,
       ...(contents.tradeIssues ?? []),
     ]),
+    // Retail options only: a trade view prices by account terms, so it never offers a retail-priced switch.
+    ...(trade
+      ? {}
+      : { choices: await lineChoices(tx, stock.id, contents.items) }),
     review: checkoutOptions(cartId, stock.id, buyerId, contents),
   };
 }
-// Advisory only: checkout still reserves atomically, and the review key never includes these counts.
+/** The header badge's piece count: the same lines the cart view lists, without pricing them or reading stock. */
+export async function cartUnitCount(
+  tx: Tx,
+  cartId: string,
+  token: string | undefined,
+) {
+  const cart = await authenticateCart(tx, cartId, token);
+  const { _sum } = await tx.cartItem.aggregate({
+    where: { cartId },
+    _sum: { quantity: true },
+  });
+  return { units: _sum.quantity ?? 0, submitted: !!cart.order };
+} // Advisory only: checkout still reserves atomically, and the review key never includes these counts.
 async function lineStock(
   tx: Tx,
   locationId: string,
@@ -255,6 +277,146 @@ export async function setCartItem(
     });
   }
   return cartContents(tx, cartId, undefined, true);
+}
+async function openCart(tx: Tx, cartId: string, token: string | undefined) {
+  const cart = await authenticateCart(tx, cartId, token, true);
+  if (cart.order) throw conflict("Cart has already been checked out");
+}
+/** Adds units to a line under the cart lock, so concurrent additions are never lost. */
+export async function addCartItem(
+  tx: Tx,
+  cartId: string,
+  token: string | undefined,
+  line: Line,
+) {
+  await openCart(tx, cartId, token);
+  const key = { cartId, variantId: line.variantId };
+  const existing = await tx.cartItem.findUnique({
+    where: { cartId_variantId: key },
+    select: { quantity: true },
+  });
+  if (!existing && (await tx.cartItem.count({ where: { cartId } })) >= 50)
+    throw conflict("Cart line limit reached");
+  const quantity = (existing?.quantity ?? 0) + line.quantity;
+  if (quantity > 1000) throw conflict("Cart quantity limit reached");
+  await priceLines(tx, [{ variantId: line.variantId, quantity }]);
+  await tx.cartItem.upsert({
+    where: { cartId_variantId: key },
+    create: { ...key, quantity },
+    update: { quantity },
+  });
+  return cartContents(tx, cartId, undefined, true);
+}
+/**
+ * Moves a line to another sellable option of the same product that has stock for the whole moved quantity. The caller
+ * states the quantity it saw, so an edit from another window is reported instead of overwritten; an existing line
+ * for the new option is merged.
+ */
+export async function changeCartOption(
+  tx: Tx,
+  cartId: string,
+  token: string | undefined,
+  change: Line & { toVariantId: string },
+) {
+  await openCart(tx, cartId, token);
+  const from = { cartId, variantId: change.variantId };
+  const line = await tx.cartItem.findUnique({
+    where: { cartId_variantId: from },
+    select: { quantity: true, variant: { select: { productId: true } } },
+  });
+  if (!line || line.quantity !== change.quantity)
+    throw conflict("The cart line changed");
+  if (change.toVariantId === change.variantId)
+    return cartContents(tx, cartId, undefined, true);
+  const target = await tx.productVariant.findFirst({
+    where: {
+      id: change.toVariantId,
+      productId: line.variant.productId,
+      ...sellable,
+      product: visible,
+    },
+    select: {
+      id: true,
+      balances: {
+        where: { locationId: (await location(tx)).id },
+        select: { onHand: true, reserved: true, unavailable: true },
+      },
+    },
+  });
+  if (!target) throw conflict("That option is not available for this item");
+  const to = { cartId, variantId: target.id };
+  const merged =
+    ((
+      await tx.cartItem.findUnique({
+        where: { cartId_variantId: to },
+        select: { quantity: true },
+      })
+    )?.quantity ?? 0) + line.quantity;
+  if (merged > 1000) throw conflict("Cart quantity limit reached");
+  // A switch never creates a line the shop can't supply; the shopper keeps the original option instead.
+  const units = target.balances[0] ? available(target.balances[0]) : 0;
+  if (units < merged) throw conflict("Not enough stock of that option");
+  await priceLines(tx, [{ variantId: target.id, quantity: merged }]);
+  await tx.cartItem.delete({ where: { cartId_variantId: from } });
+  await tx.cartItem.upsert({
+    where: { cartId_variantId: to },
+    create: { ...to, quantity: merged },
+    update: { quantity: merged },
+  });
+  return cartContents(tx, cartId, undefined, true);
+}
+/** The sellable options of each line's product, when there is more than one to choose from. */
+async function lineChoices(
+  tx: Tx,
+  locationId: string,
+  lines: { variantId: string }[],
+): Promise<CartLineChoice[]> {
+  if (!lines.length) return [];
+  const owners = await tx.productVariant.findMany({
+    where: { id: { in: lines.map((l) => l.variantId) } },
+    select: { id: true, productId: true },
+  });
+  const options = await tx.productVariant.findMany({
+    where: {
+      productId: { in: [...new Set(owners.map((o) => o.productId))] },
+      ...sellable,
+      product: visible,
+    },
+    orderBy: { sku: "asc" },
+    select: {
+      id: true,
+      sku: true,
+      price: true,
+      currency: true,
+      attributes: true,
+      productId: true,
+      balances: {
+        where: { locationId },
+        select: { onHand: true, reserved: true, unavailable: true },
+      },
+    },
+  });
+  const product = new Map(owners.map((o) => [o.id, o.productId]));
+  return lines.flatMap(({ variantId }) => {
+    const choices = options.filter(
+      (o) => o.productId === product.get(variantId),
+    );
+    if (choices.length < 2 || !choices.some((o) => o.id === variantId))
+      return [];
+    return [
+      {
+        variantId,
+        options: choices.map((o) => ({
+          id: o.id,
+          sku: o.sku,
+          attributes: variantAttributes.safeParse(o.attributes).data ?? {},
+          price: fixed(o.price),
+          currency: o.currency,
+          available: Math.max(0, o.balances[0] ? available(o.balances[0]) : 0),
+        })),
+      },
+    ];
+  });
 }
 
 /** Merge a previous selection, never silently replace or accumulate existing units. */

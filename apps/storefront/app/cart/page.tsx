@@ -1,6 +1,7 @@
 import { Heading } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import Link from "next/link";
+import { Suspense } from "react";
 import { describeOptions } from "@hair/shared";
 import {
   api,
@@ -10,11 +11,16 @@ import {
   signInStamp,
   type Cart,
   type Category,
+  type CheckoutBinding,
 } from "@/lib/api";
 import { needsAttention, stockIssues, stockMessage } from "@/lib/bag-review";
-import { bagQuantityLimit, units } from "@/lib/bag-quantity";
-import { updateBag } from "@/lib/cart-actions";
+import { bagQuantityLimit, cartUnits, units } from "@/lib/bag-quantity";
+import { changeBagOption, updateBag } from "@/lib/cart-actions";
+import { labelledOptions } from "@/lib/option-label";
+import { Streamed, settleWithin, streamBudgetMs } from "@/lib/streaming";
 import { BagSteps } from "@/components/bag-steps";
+import { BagUnits } from "@/components/bag-count";
+import { CartOption } from "@/components/cart-option";
 import {
   CartEdits,
   CartLink,
@@ -23,6 +29,7 @@ import {
 } from "@/components/cart-edits";
 import { Plate } from "@/components/product-plate";
 import { RetailMoney } from "@/components/retail-money";
+import { CartSkeleton } from "@/components/skeletons";
 import { SubmittedBag } from "@/components/submitted-bag";
 
 export const metadata = { title: "Cart" };
@@ -33,10 +40,24 @@ const collections = [
   { slug: "bundles", label: "Shop bundles" },
 ];
 
-async function EmptyCart() {
+async function CollectionLinks() {
   const categories = await api<{ items: Category[] }>("store/categories")
     .then((c) => new Set(c.items.map((i) => i.slug)))
     .catch(() => new Set<string>());
+  return collections
+    .filter((c) => categories.has(c.slug))
+    .map((c) => (
+      <Link
+        key={c.slug}
+        className="button secondary"
+        href={`/shop?category=${c.slug}`}
+      >
+        {c.label}
+      </Link>
+    ));
+}
+
+function EmptyCart() {
   return (
     <section className="cart-empty" aria-labelledby="cart-empty-title">
       <h2 id="cart-empty-title">Your cart is empty</h2>
@@ -48,17 +69,9 @@ async function EmptyCart() {
         <Link className="button" href="/shop">
           Explore the catalogue
         </Link>
-        {collections
-          .filter((c) => categories.has(c.slug))
-          .map((c) => (
-            <Link
-              key={c.slug}
-              className="button secondary"
-              href={`/shop?category=${c.slug}`}
-            >
-              {c.label}
-            </Link>
-          ))}
+        <Suspense fallback={null}>
+          <CollectionLinks />
+        </Suspense>
       </div>
       <p className="muted">
         Not sure what to choose? Read the{" "}
@@ -76,18 +89,40 @@ export default async function CartPage() {
     signIn: signInStamp(await capability("buyer")),
   };
   // A saved cart this catalogue doesn't have reads as empty; adding an item starts a new one.
-  const cart =
-    c &&
-    (await api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
-      "X-Cart-Token": c.token,
-    }).catch((e: unknown) => {
-      if (isGone(e)) return null;
-      throw e;
-    }));
+  const request = c
+    ? api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
+        "X-Cart-Token": c.token,
+      }).catch((e: unknown) => {
+        if (isGone(e)) return null;
+        throw e;
+      })
+    : Promise.resolve(null);
+  const settled = await settleWithin(streamBudgetMs, { cart: request });
+  return (
+    <>
+      <BagSteps />
+      <Streamed
+        settled={settled.cart}
+        request={request}
+        fallback={<CartSkeleton />}
+      >
+        {(cart) => <CartBody cart={cart} binding={binding} />}
+      </Streamed>
+    </>
+  );
+}
+
+function CartBody({
+  cart,
+  binding,
+}: {
+  cart: Cart | null;
+  binding: CheckoutBinding;
+}) {
   if (cart && cart.submitted)
     return (
       <>
-        <BagSteps />
+        <BagUnits units={0} />
         <Heading title="Your cart">
           This cart was already sent to checkout.
         </Heading>
@@ -97,17 +132,20 @@ export default async function CartPage() {
   if (!cart || (!cart.items.length && !cart.unavailableItems?.length))
     return (
       <>
-        <BagSteps />
+        <BagUnits units={0} />
         <Heading title="Your cart" />
         <EmptyCart />
       </>
     );
   const short = new Map(stockIssues(cart).map((s) => [s.variantId, s]));
+  const choices = new Map(
+    cart.choices?.map((c) => [c.variantId, labelledOptions(c.options)]),
+  );
   const attention = needsAttention(cart);
   const pieces = cart.items.reduce((n, i) => n + i.quantity, 0);
   return (
     <>
-      <BagSteps />
+      <BagUnits units={cartUnits(cart)} />
       <Heading title="Your cart">
         Check each option and quantity. Stock and prices are confirmed again
         when you place the order.
@@ -126,6 +164,7 @@ export default async function CartPage() {
                 const issue = short.get(i.variantId),
                   note = `bag-line-${i.variantId}`,
                   quantityId = `quantity-${i.variantId}`,
+                  lineChoices = choices.get(i.variantId),
                   options =
                     i.selection && describeOptions(i.selection.attributes);
                 return (
@@ -163,6 +202,29 @@ export default async function CartPage() {
                           </p>
                         )}
                         <div className="cart-line-controls">
+                          {lineChoices && (
+                            <ActionForm
+                              key={`${i.variantId}:${i.quantity}`}
+                              action={changeBagOption.bind(
+                                null,
+                                binding,
+                                i.variantId,
+                                i.quantity,
+                              )}
+                              className="option-form"
+                            >
+                              <CartOption
+                                sku={i.sku}
+                                current={i.variantId}
+                                options={lineChoices}
+                              />
+                              <SaveStatus />
+                              <Submit secondary>
+                                Change option
+                                <span className="sr-only"> for {i.sku}</span>
+                              </Submit>
+                            </ActionForm>
+                          )}
                           <ActionForm
                             key={i.quantity}
                             action={updateBag.bind(null, binding, i.variantId)}

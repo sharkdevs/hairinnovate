@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, use, useState } from "react";
 import { Icon } from "./studio-icons";
 
 const slides = [
@@ -32,20 +32,27 @@ const slides = [
   },
 ] as const;
 
-export function Campaign({ wave }: { wave: string | null }) {
+// The wave slide opens the catalogue's own wave texture; without one it opens the whole catalogue.
+function WaveAction({ name }: { name: string | null }) {
+  return (
+    <Link
+      className="button campaign-cta"
+      href={name ? `/shop?${new URLSearchParams({ texture: name })}` : "/shop"}
+    >
+      {name ? `Shop ${name}` : "Browse the catalogue"}
+      <Icon name="forward" />
+    </Link>
+  );
+}
+function WaveCta({ wave }: { wave: Promise<string | null> }) {
+  return <WaveAction name={use(wave)} />;
+}
+
+/** `wave` streams in: the banner shows at once and its wave link follows the texture list. */
+export function Campaign({ wave }: { wave: Promise<string | null> }) {
   const [index, setIndex] = useState(0);
   const count = slides.length;
   const show = (next: number) => setIndex((next + count) % count);
-  // The wave slide opens the catalogue's own wave texture; without one it opens the whole catalogue.
-  const action = (slide: (typeof slides)[number]) =>
-    slide.key !== "wave"
-      ? slide
-      : wave
-        ? {
-            href: `/shop?${new URLSearchParams({ texture: wave })}`,
-            cta: `Shop ${wave}`,
-          }
-        : { href: "/shop", cta: "Browse the catalogue" };
   return (
     <section
       className="campaign"
@@ -94,10 +101,16 @@ export function Campaign({ wave }: { wave: string | null }) {
               <div className="campaign-copy">
                 <h2>{slide.title}</h2>
                 <p>{slide.text}</p>
-                <Link className="button campaign-cta" href={action(slide).href}>
-                  {action(slide).cta}
-                  <Icon name="forward" />
-                </Link>
+                {slide.key === "wave" ? (
+                  <Suspense fallback={<WaveAction name={null} />}>
+                    <WaveCta wave={wave} />
+                  </Suspense>
+                ) : (
+                  <Link className="button campaign-cta" href={slide.href}>
+                    {slide.cta}
+                    <Icon name="forward" />
+                  </Link>
+                )}
               </div>
             </div>
           );

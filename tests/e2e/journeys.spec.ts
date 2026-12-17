@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomInt } from "node:crypto";
 import { resolveOfflineIntent } from "../../scripts/offline-provider";
 import { takeStaffLoginSlot } from "./staff-login-window";
+import { addToCart } from "./cart-steps";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
   erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
@@ -35,7 +36,9 @@ test("@smoke tagged shopping journey persists the order, attribution and private
     .filter({ hasText: "Sample Studio Wig" })
     .first()
     .click();
-  await page.getByRole("button", { name: "Add to cart" }).click();
+  await addToCart(page);
+  await expect(page.getByRole("link", { name: "Cart, 1 piece" })).toBeVisible();
+  await page.getByRole("link", { name: "View cart" }).click();
   await expect(page.getByRole("heading", { name: "Your cart" })).toBeVisible();
   const startingSubtotal = await page.locator(".order-summary dd").innerText();
   await page.getByLabel("Quantity for SYN-WIG-01").fill("2");

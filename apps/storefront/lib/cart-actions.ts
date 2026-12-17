@@ -1,6 +1,8 @@
 "use server";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
+import { describeOptions } from "@hair/shared";
 import { storedCampaign } from "./attribution";
 import { cookieName } from "./preview-scope";
 import {
@@ -31,16 +33,40 @@ import {
   conflictOutcome,
   unknownOutcome,
 } from "./checkout-outcome";
-import { addedQuantity, parseBagQuantity } from "./bag-quantity";
+import {
+  addedQuantity,
+  cartUnits,
+  parseBagQuantity,
+  units,
+} from "./bag-quantity";
 import { paymentProblem } from "./payment-step";
 import type { Result } from "@hair/ui/forms";
 
 function qty(form: FormData) {
   return parseBagQuantity(text(form, "quantity", 4)) ?? -1;
 }
-export async function addToCart(_: Result, form: FormData): Promise<Result> {
-  const variantId = text(form, "variantId", 100),
-    quantity = qty(form);
+/** `units` is the cart's piece count after a successful addition, for the bag badge. */
+/** `variantId` is the option the result is about, so a page can drop it once the shopper picks another. */
+export type AddResult = Result & {
+  units?: number;
+  variantId?: string;
+  /** The refusal is about the cart itself, so the cart link goes with it. */
+  openCart?: boolean;
+};
+/** Adds to the cart and stays on the page; the message names the exact option the cart now holds. */
+export async function addToCart(
+  _: AddResult,
+  form: FormData,
+): Promise<AddResult> {
+  const variantId = text(form, "variantId", 100);
+  return { ...(await addOption(variantId, form)), variantId };
+}
+async function addOption(
+  variantId: string | undefined,
+  form: FormData,
+): Promise<AddResult> {
+  const quantity = qty(form);
+
   if (!variantId) return { error: "Choose an available option." };
   if (quantity < 1)
     return { error: "Enter a whole number from 1 to 1,000 to add." };
@@ -66,25 +92,38 @@ export async function addToCart(_: Result, form: FormData): Promise<Result> {
       c = { id: newCart.id, token: newCart.cartToken };
       bag = newCart;
     }
-    const path = `carts/${segment(c.id)}`,
-      headers = { "X-Cart-Token": c.token };
     // A bag with an order never changes; the bag page explains it and offers a new bag.
-    if (!bag.submitted) {
-      const current =
-        bag.items.find((i) => i.variantId === variantId)?.quantity ?? 0;
-      const next = addedQuantity(current, quantity);
-      if ("error" in next) return next;
-      await api(
-        `${path}/items`,
-        "POST",
-        { variantId, quantity: next.quantity },
-        headers,
-      );
-    }
+    if (bag.submitted)
+      return {
+        error:
+          "Your cart was already sent to checkout, so nothing was added. Open your cart to start a new one.",
+        openCart: true,
+      };
+    const current =
+      bag.items.find((i) => i.variantId === variantId)?.quantity ?? 0;
+    // Explains the limit up front; the API still enforces it atomically if another tab adds meanwhile.
+    const next = addedQuantity(current, quantity);
+    if ("error" in next) return next;
+    const saved = await api<Cart>(
+      `carts/${segment(c.id)}/items/add`,
+      "POST",
+      { variantId, quantity },
+      { "X-Cart-Token": c.token },
+    );
+    const line = saved.items.find((i) => i.variantId === variantId);
+    const named = line?.selection
+      ? [line.selection.name, describeOptions(line.selection.attributes)]
+          .filter(Boolean)
+          .join(", ")
+      : "the item";
+    const pieces = cartUnits(saved);
+    return {
+      message: `Added ${units(quantity)} × ${named}${line ? ` (SKU ${line.sku})` : ""} to your cart. Your cart has ${units(pieces)} ${pieces === 1 ? "piece" : "pieces"}.`,
+      units: pieces,
+    };
   } catch (e) {
     return { error: problem(e) };
   }
-  redirect("/cart");
 }
 /** Only dismiss the original submitted bag, not a replacement from another tab. */
 export async function startNewBag({
@@ -154,6 +193,72 @@ export async function updateBag(
     return { error: problem(e) };
   }
   redirect(form.get("returnTo") === "trade" ? "/checkout/trade" : "/cart");
+}
+/**
+ * Switches a cart line to another option of the same product (such as another length), keeping its units.
+ * Bound to the line and quantity the shopper saw: an edit from another window is reported, never overwritten.
+ */
+export async function changeBagOption(
+  { original, signIn }: CheckoutBinding,
+  variantId: string,
+  quantity: number,
+  _: Result,
+  form: FormData,
+): Promise<Result> {
+  const c = await capability("bag");
+  if (!c || c.id !== original)
+    return {
+      error:
+        "This cart is no longer open on this device. Your change wasn’t applied. Refresh the page to review your current cart.",
+    };
+  const toVariantId = text(form, "toVariantId", 100);
+  if (!toVariantId) return { error: "Choose an option." };
+  if (toVariantId === variantId)
+    return { message: "That option is already in your cart." };
+  try {
+    const buyer = await capability("buyer");
+    if (
+      signInStamp(buyer) !== signIn ||
+      (buyer && !(await buyerAccount(buyer)))
+    )
+      return {
+        error:
+          "Your sign-in has changed or expired. Nothing was edited. Review your account and refresh the cart.",
+      };
+    await api(
+      `carts/${segment(c.id)}/items/change`,
+      "POST",
+      { variantId, quantity, toVariantId },
+      { "X-Cart-Token": c.token },
+    );
+  } catch (e) {
+    if (e instanceof ShopError && e.status === 409) {
+      // Unchanged line: the new option was refused (sold out, short or withdrawn). Show current availability in place.
+      const kept = await api<Cart>(`carts/${segment(c.id)}`, "GET", undefined, {
+        "X-Cart-Token": c.token,
+      }).then(
+        (cart) =>
+          cart.items.find((i) => i.variantId === variantId)?.quantity ===
+          quantity,
+        () => false,
+      );
+      if (kept) {
+        refresh();
+        return {
+          error:
+            "That option isn’t available in this quantity right now. Your cart still has the option you chose before.",
+        };
+      }
+      return {
+        error:
+          "This item changed in another window. Nothing was changed here. Refresh the page to review your cart.",
+      };
+    }
+    return { error: problem(e) };
+  }
+  // Re-reads the cart in place: the shopper keeps their scroll position and the line shows its new option.
+  refresh();
+  return {};
 }
 export async function startCheckout(
   binding: CheckoutBinding,

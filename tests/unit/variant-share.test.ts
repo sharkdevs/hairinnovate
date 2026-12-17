@@ -10,6 +10,13 @@ import {
   shareText,
 } from "../../apps/storefront/lib/variant-sharing";
 import { byLength } from "../../apps/storefront/lib/hair-length";
+import {
+  advertisedOption,
+  labelledOptions,
+  moneyText,
+  optionCount,
+  stockText,
+} from "../../apps/storefront/lib/option-label";
 
 const first = {
   id: "first",
@@ -235,4 +242,85 @@ test("the public enquiry contains only the named option and clean selection URL"
   assert.match(enquiry, /Sample wig.*Texture: Curly.*Length: 18 in.*SYN-B/s);
   assert.ok(enquiry.endsWith(link));
   assert.doesNotMatch(enquiry, /private|secret|#bag/);
+});
+
+test("a one-click option is named in full and is the cheapest available one; sold-out options are never chosen silently", () => {
+  const option = (
+    id: string,
+    price: string,
+    available: number,
+    attributes: Record<string, string> = {},
+  ) => ({
+    id,
+    sku: `SYN-${id}`,
+    price,
+    currency: "KES",
+    available,
+    attributes,
+  });
+  const options = labelledOptions([
+    option("long", "130.00", 4, { Length: "18 inch", Colour: "Natural black" }),
+    option("short", "110.00", 0, {
+      Length: "14 inch",
+      Colour: "Natural black",
+    }),
+    option("twin", "130.00", 2, { Length: "18 inch", Colour: "Natural black" }),
+    option("plain", "90.00", 1),
+  ]);
+  assert.deepEqual(
+    options.map((o) => [o.id, o.label]),
+    [
+      ["short", "Length: 14 inch · Colour: Natural black"],
+      ["long", "Length: 18 inch · Colour: Natural black (SYN-long)"],
+      ["twin", "Length: 18 inch · Colour: Natural black (SYN-twin)"],
+      ["plain", "Standard option"],
+    ],
+  );
+  assert.equal(advertisedOption(options)?.id, "plain");
+  assert.equal(advertisedOption(options.slice(0, 3))?.id, "long");
+  assert.equal(advertisedOption([options[0]!]), undefined);
+  assert.equal(moneyText("1250000.5", "KES"), "KSh 1,250,000.50");
+  assert.equal(moneyText("110.00", "KES"), "KSh 110.00");
+  assert.equal(stockText(0), "unavailable");
+  assert.equal(stockText(3), "3 available");
+  assert.equal(stockText(3, "18 Nov"), "3 counted 18 Nov");
+});
+
+test("option lists show only what tells options apart, so a narrow card never hides the difference", () => {
+  const option = (id: string, attributes: Record<string, string>) => ({
+    id,
+    sku: `SYN-${id}`,
+    price: "100.00",
+    currency: "KES",
+    available: 1,
+    attributes,
+  });
+  assert.deepEqual(
+    labelledOptions([
+      option("b", { Texture: "Straight", Length: "18 in" }),
+      option("a", { Texture: "Straight", Length: "14 in" }),
+      option("c", { Texture: "Straight", Length: "18 in" }),
+    ]).map((o) => [o.short, o.label]),
+    [
+      ["14 in", "Texture: Straight · Length: 14 in"],
+      ["18 in (SYN-b)", "Texture: Straight · Length: 18 in (SYN-b)"],
+      ["18 in (SYN-c)", "Texture: Straight · Length: 18 in (SYN-c)"],
+    ],
+  );
+  assert.deepEqual(
+    labelledOptions([option("only", { Length: "14 in" })]).map((o) => o.short),
+    ["Length: 14 in"],
+  );
+  const lengths = [
+    option("a", { Texture: "Straight", Length: "14 in" }),
+    option("b", { Texture: "Straight", Length: "18 in" }),
+  ];
+  assert.equal(optionCount(lengths), "2 lengths");
+  assert.equal(
+    optionCount([
+      ...lengths,
+      option("c", { Texture: "Curly", Length: "18 in" }),
+    ]),
+    "3 options",
+  );
 });

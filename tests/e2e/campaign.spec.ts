@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { randomInt, randomUUID } from "node:crypto";
 import { takeStaffLoginSlot } from "./staff-login-window";
+import { addAndOpenCart } from "./cart-steps";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
   erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
@@ -83,7 +84,7 @@ test("@smoke a tagged landing carries content, term, landing label and referral 
   await unchanged("client navigation");
 
   await page.goto(`${shop}/shop/sample-studio-wig`);
-  await page.getByRole("button", { name: "Add to cart" }).click();
+  await addAndOpenCart(page);
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await page.getByLabel("Full name").fill(`Synthetic campaign shopper ${tag}`);
   await page

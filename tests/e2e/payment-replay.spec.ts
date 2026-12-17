@@ -7,6 +7,7 @@ import {
 } from "../../apps/api/src/commerce/rules";
 import { callbackSecret } from "../../apps/api/src/commerce/shared";
 import { assertTestEnvironment } from "../../scripts/test-environment";
+import { addAndOpenCart } from "./cart-steps";
 
 test("duplicate test payment delivery confirms one checkout and posts stock once", async ({
   page,
@@ -16,7 +17,7 @@ test("duplicate test payment delivery confirms one checkout and posts stock once
   const secret = callbackSecret();
   const shopper = `Synthetic replay ${randomUUID()}`;
   await page.goto("http://127.0.0.1:3100/shop/sample-yaki-bundle");
-  await page.getByRole("button", { name: "Add to cart" }).click();
+  await addAndOpenCart(page);
   await expect(page.getByLabel("Quantity for SYN-BND-01")).toHaveValue("1");
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await page.getByLabel("Full name").fill(shopper);

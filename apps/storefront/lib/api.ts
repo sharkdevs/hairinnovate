@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import type { BuyerAccount } from "@hair/contracts/account";
 import { cookieName } from "./data-mode";
 import type {
+  CartLineChoice,
   CartStockLine,
   CheckoutReview,
   CommerceLine,
@@ -168,6 +169,8 @@ export type Cart = {
   submitted?: boolean;
   stock?: CartStockLine[];
   tradeIssues?: TradeLineIssue[];
+  /** Plain cart view only: the options each line can switch to. */
+  choices?: CartLineChoice[];
 };
 export type ReviewedCart = Cart & { review: CheckoutReview };
 export type Order = {

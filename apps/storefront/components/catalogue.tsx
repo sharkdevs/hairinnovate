@@ -3,7 +3,13 @@ import { mediaForTexture } from "@hair/shared";
 import Link from "next/link";
 import type { Product } from "@/lib/api";
 import { catalogueCard } from "@/lib/catalogue-selection";
+import {
+  advertisedOption,
+  labelledOptions,
+  optionCount,
+} from "@/lib/option-label";
 import { Plate } from "./product-plate";
+import { QuickAdd } from "./quick-add";
 import { isHairProduct, productTexture } from "./texture-studies";
 import { RetailMoney } from "./retail-money";
 
@@ -94,47 +100,85 @@ export function ProductList({
       {items.map((item, index) => {
         const { product, href, exact } = catalogueCard(item, texture, search);
         const name = productTexture(product, texture);
+        const choices = labelledOptions(options(product, texture)).map(
+          ({
+            id,
+            sku,
+            attributes,
+            price,
+            currency,
+            available,
+            label,
+            short,
+          }) => ({
+            id,
+            sku,
+            attributes,
+            price,
+            currency,
+            available,
+            label,
+            short,
+          }),
+        );
+        const advertised = advertisedOption(choices);
         return (
-          <Link
-            key={product.id}
-            className="product-link"
-            href={href}
-            prefetch={exact ? false : undefined}
-          >
-            <div className="product-frame">
-              <Plate
-                eager={index < 4}
-                name={product.name}
-                media={mediaForTexture(product.media, name)[0]}
-                texture={name}
-                hair={isHairProduct(product)}
-              />
-            </div>
-            <p className="card-category">
-              {product.category.name}
-              {name && (
-                <>
-                  {" "}
-                  <span aria-hidden="true">/</span> {name}
-                </>
+          <article key={product.id} className="product-card">
+            <Link
+              className="product-link"
+              href={href}
+              prefetch={exact ? false : undefined}
+            >
+              <div className="product-frame">
+                <Plate
+                  eager={index < 4}
+                  name={product.name}
+                  media={mediaForTexture(product.media, name)[0]}
+                  texture={name}
+                  hair={isHairProduct(product)}
+                />
+              </div>
+              <p className="card-category">
+                {product.category.name}
+                {name && (
+                  <>
+                    {" "}
+                    <span aria-hidden="true">/</span> {name}
+                  </>
+                )}
+              </p>
+              <h3>{product.name}</h3>
+              {exact && <p>SKU: {exact.sku}</p>}
+              <div className="card-meta">
+                <strong>
+                  <ProductPrice product={product} texture={texture} />
+                </strong>
+                {/* With a choice of options, stock is shown for the option selected below, never as a total. */}
+                {advertised && choices.length > 1 ? (
+                  <span className="option-count">{optionCount(choices)}</span>
+                ) : (
+                  <ProductStock
+                    product={product}
+                    texture={texture}
+                    counted={counted}
+                  />
+                )}
+              </div>
+              {demoProduct(product) && (
+                <small className="sample-note">
+                  Synthetic catalogue sample
+                </small>
               )}
-            </p>
-            <h3>{product.name}</h3>
-            {exact && <p>SKU: {exact.sku}</p>}
-            <div className="card-meta">
-              <strong>
-                <ProductPrice product={product} texture={texture} />
-              </strong>
-              <ProductStock
-                product={product}
-                texture={texture}
+            </Link>
+            {advertised && (
+              <QuickAdd
+                name={product.name}
+                options={choices}
+                initial={advertised.id}
                 counted={counted}
               />
-            </div>
-            {demoProduct(product) && (
-              <small className="sample-note">Synthetic catalogue sample</small>
             )}
-          </Link>
+          </article>
         );
       })}
     </div>

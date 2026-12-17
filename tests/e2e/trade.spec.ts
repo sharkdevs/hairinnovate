@@ -4,6 +4,7 @@ import { hashPassword } from "../../apps/api/src/auth/password";
 import { resolveOfflineIntent } from "../../scripts/offline-provider";
 import { interruptCheckout, withDb } from "./checkout-interruption";
 import { takeStaffLoginSlot } from "./staff-login-window";
+import { addAndOpenCart } from "./cart-steps";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
   erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
@@ -226,7 +227,7 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
     await shopper.goto(`${shop}/shop/sample-studio-wig`);
     // Shared sample SKU: identify only the bag added by this fresh shopper, never a previous run's.
     const existing = new Set((await sampleBags()).map((line) => line.cartId));
-    await shopper.getByRole("button", { name: "Add to cart" }).click();
+    await addAndOpenCart(shopper);
     await shopper
       .getByRole("link", { name: "Review approved trade pricing" })
       .click();

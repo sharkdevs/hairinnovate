@@ -20,6 +20,7 @@ import type { StaffPrincipal } from "@hair/contracts";
 import { Db } from "../db";
 import { Actor, Public, Requires } from "../auth/access";
 import { pilotLocationCode } from "../inventory/pilot-location";
+import { draftMarker, sellable, visible } from "./store-visibility";
 import {
   Endpoint,
   itemsOf,
@@ -88,18 +89,6 @@ const reviewFilters = filters
   .extend({
     kind: z.enum(["PRODUCT", "SERVICE"]).optional(),
   });
-const sellable = { active: true, price: { gt: 0 }, currency: "KES" };
-const draftMarker = "Unverified research draft";
-const visible = {
-  published: true,
-  archived: false,
-  category: { archived: false },
-  variants: { some: sellable },
-  NOT: [
-    { description: { contains: draftMarker, mode: "insensitive" } },
-    { slug: { startsWith: "review-" }, researchLead: { isNot: null } },
-  ],
-} satisfies Prisma.ProductWhereInput;
 const variantFilter = (
   admin: boolean,
   texture?: string,

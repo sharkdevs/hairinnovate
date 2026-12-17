@@ -715,3 +715,313 @@ test("order again checks current options and available stock atomically, preserv
     2,
   );
 });
+
+async function product(name: string) {
+  const { categoryId } = await db.product.findUniqueOrThrow({
+    where: { id: productId },
+    select: { categoryId: true },
+  });
+  return (
+    await db.product.create({
+      data: {
+        categoryId,
+        name,
+        slug: `bag-${randomUUID()}`,
+        description: "Disposable test product",
+        published: true,
+      },
+    })
+  ).id;
+}
+async function option(
+  owner: string,
+  price: string,
+  units: number,
+  attributes: Record<string, string> = {},
+) {
+  const v = await db.productVariant.create({
+    data: { productId: owner, sku: `BAG-${randomUUID()}`, price, attributes },
+  });
+  if (units) await move(v.id, units, "OPENING");
+  return v;
+}
+const quantities = (cart: {
+  items: { variantId: string; quantity: number }[];
+}) => new Map(cart.items.map((i) => [i.variantId, i.quantity]));
+
+test("adding to the cart increments one line under the cart lock, so concurrent adds all count; limits, bad input and a submitted cart change nothing", async () => {
+  const v = await variant("40.00", 5);
+  const cart = await service.createCart({});
+  const add = async (quantity: number, variantId = v.id, into = cart) =>
+    service.addItem(into.id, into.cartToken, { variantId, quantity });
+  await Promise.all(Array.from({ length: 6 }, () => add(2)));
+  const counted = await service.cart(cart.id, cart.cartToken);
+  assert.deepEqual(quantities(counted), new Map([[v.id, 12]]));
+  assert.equal(counted.subtotal, "480.00");
+  // Adding never reserves; the cart reports the shortfall and checkout still refuses to oversell.
+  assert.deepEqual(counted.stock, [{ variantId: v.id, available: 5 }]);
+  await assert.rejects(
+    service.checkout(
+      cart.cartToken,
+      randomUUID(),
+      guestBody(cart.id, counted.review.PICKUP.key),
+    ),
+    /Insufficient stock/,
+  );
+  await assert.rejects(add(989), /quantity limit/);
+  for (const quantity of [0, 1001, 1.5])
+    await assert.rejects(add(quantity), /Invalid commerce request/);
+  await assert.rejects(
+    async () =>
+      service.addItem(cart.id, cart.cartToken, {
+        variantId: v.id,
+        quantity: 1,
+        price: "1.00",
+      }),
+    /Invalid commerce request/,
+  );
+  await assert.rejects(
+    service.addItem(cart.id, randomBytes(32).toString("base64url"), {
+      variantId: v.id,
+      quantity: 1,
+    }),
+    /not found/i,
+  );
+  await assert.rejects(add(1, randomUUID()), /no longer available/);
+  assert.deepEqual(
+    await service.cart(cart.id, cart.cartToken),
+    counted,
+    "a refused addition leaves the cart exactly as it was",
+  );
+
+  const spares = await Promise.all(
+    Array.from({ length: 50 }, () =>
+      db.productVariant.create({
+        data: { productId, sku: `BAG-${randomUUID()}`, price: "1.00" },
+      }),
+    ),
+  );
+  const full = await service.createCart({});
+  await db.cartItem.createMany({
+    data: spares.map((s) => ({
+      cartId: full.id,
+      variantId: s.id,
+      quantity: 1,
+    })),
+  });
+  await assert.rejects(add(1, v.id, full), /line limit/);
+  // The header count matches the cart view, withdrawn lines included, without pricing anything.
+  await db.productVariant.update({
+    where: { id: spares[1]!.id },
+    data: { active: false },
+  });
+  const listed = await service.cart(full.id, full.cartToken);
+  assert.equal(listed.unavailableItems.length, 1);
+  assert.deepEqual(await service.cartUnits(full.id, full.cartToken), {
+    units: [...listed.items, ...listed.unavailableItems].reduce(
+      (n, i) => n + i.quantity,
+      0,
+    ),
+    submitted: false,
+  });
+  assert.deepEqual(await service.cartUnits(cart.id, cart.cartToken), {
+    units: 12,
+    submitted: false,
+  });
+  await assert.rejects(
+    service.cartUnits(cart.id, randomBytes(32).toString("base64url")),
+    /not found/i,
+  );
+  await add(1, spares[0]!.id, full);
+  assert.equal(
+    (
+      await db.cartItem.findUniqueOrThrow({
+        where: {
+          cartId_variantId: { cartId: full.id, variantId: spares[0]!.id },
+        },
+      })
+    ).quantity,
+    2,
+  );
+
+  const holder = await bag([[v.id, 1]]);
+  await service.checkout(
+    holder.cartToken,
+    randomUUID(),
+    guestBody(
+      holder.id,
+      (await service.cart(holder.id, holder.cartToken)).review.PICKUP.key,
+    ),
+  );
+  await assert.rejects(add(1, v.id, holder), /checked out/);
+  assert.deepEqual(await service.cartUnits(holder.id, holder.cartToken), {
+    units: 1,
+    submitted: true,
+  });
+  await assert.rejects(
+    service.changeOption(holder.id, holder.cartToken, {
+      variantId: v.id,
+      quantity: 1,
+      toVariantId: spares[0]!.id,
+    }),
+    /checked out/,
+  );
+  assert.deepEqual(
+    quantities(await service.cart(holder.id, holder.cartToken)),
+    new Map([[v.id, 1]]),
+  );
+});
+
+test("changing a cart option moves the quantity the shopper saw to another sellable option of the same item, merges an existing line and never overwrites another window's edit", async () => {
+  const item = await product("Synthetic length choice");
+  const short = await option(item, "110.00", 12, { Length: "14 inch" }),
+    long = await option(item, "130.00", 12, { Length: "18 inch" }),
+    soldOut = await option(item, "150.00", 0, { Length: "22 inch" }),
+    retired = await option(item, "175.00", 4, { Length: "26 inch" }),
+    few = await option(item, "140.00", 2, { Length: "20 inch" }),
+    mid = await option(item, "120.00", 12, { Length: "16 inch" });
+  await db.productVariant.update({
+    where: { id: retired.id },
+    data: { active: false },
+  });
+  const elsewhere = await variant("40.00", 5);
+  const cart = await bag([
+    [short.id, 3],
+    [long.id, 2],
+  ]);
+  const change = async (
+    variantId: string,
+    quantity: number,
+    toVariantId: string,
+  ) =>
+    service.changeOption(cart.id, cart.cartToken, {
+      variantId,
+      quantity,
+      toVariantId,
+    });
+  const reviewed = await service.cart(cart.id, cart.cartToken);
+  await assert.rejects(change(short.id, 2, long.id), /cart line changed/);
+  await assert.rejects(change(elsewhere.id, 1, short.id), /cart line changed/);
+  for (const other of [elsewhere.id, retired.id, randomUUID()])
+    await assert.rejects(change(short.id, 3, other), /not available/);
+  // A switch never creates a line the pilot location can't supply: sold out, or fewer than the line holds.
+  for (const other of [soldOut.id, few.id])
+    await assert.rejects(change(short.id, 3, other), /Not enough stock/);
+  await assert.rejects(
+    async () =>
+      service.changeOption(cart.id, cart.cartToken, {
+        variantId: short.id,
+        quantity: 3,
+      }),
+    /Invalid commerce request/,
+  );
+  await assert.rejects(
+    service.changeOption(cart.id, randomBytes(32).toString("base64url"), {
+      variantId: short.id,
+      quantity: 3,
+      toVariantId: long.id,
+    }),
+    /not found/i,
+  );
+  assert.deepEqual(await service.cart(cart.id, cart.cartToken), reviewed);
+
+  const merged = await change(short.id, 3, long.id);
+  assert.deepEqual(quantities(merged), new Map([[long.id, 5]]));
+  assert.equal(merged.subtotal, "650.00");
+  // A checkout reviewed before the switch is refused rather than placed at the old lines.
+  await assert.rejects(
+    service.checkout(
+      cart.cartToken,
+      randomUUID(),
+      guestBody(cart.id, reviewed.review.PICKUP.key),
+    ),
+    /review/i,
+  );
+  assert.deepEqual(await change(long.id, 5, long.id), merged);
+
+  // Two windows switching the same line: exactly one applies and the units are never duplicated.
+  const raced = await Promise.allSettled([
+    change(long.id, 5, short.id),
+    change(long.id, 5, mid.id),
+  ]);
+  assert.equal(raced.filter((r) => r.status === "fulfilled").length, 1);
+  assert.match(
+    String(
+      raced.find((r): r is PromiseRejectedResult => r.status === "rejected")
+        ?.reason,
+    ),
+    /cart line changed/,
+  );
+  const settled = await service.cart(cart.id, cart.cartToken);
+  assert.equal(settled.items.length, 1);
+  assert.equal(settled.items[0]?.quantity, 5);
+  assert.ok([short.id, mid.id].includes(settled.items[0]!.variantId));
+
+  await service.setItem(cart.id, cart.cartToken, {
+    variantId: settled.items[0]!.variantId,
+    quantity: 0,
+  });
+  await service.setItem(cart.id, cart.cartToken, {
+    variantId: short.id,
+    quantity: 600,
+  });
+  await service.setItem(cart.id, cart.cartToken, {
+    variantId: long.id,
+    quantity: 500,
+  });
+  const large = await service.cart(cart.id, cart.cartToken);
+  await assert.rejects(change(short.id, 600, long.id), /quantity limit/);
+  assert.deepEqual(await service.cart(cart.id, cart.cartToken), large);
+});
+
+test("the retail cart offers each multi-option line's sellable options with pilot-location stock; single-option lines and trade views offer none", async () => {
+  const item = await product("Synthetic option list");
+  const a = await option(item, "110.00", 12, { Length: "14 inch" }),
+    b = await option(item, "130.00", 0, { Length: "18 inch" }),
+    off = await option(item, "90.00", 3, { Length: "10 inch" });
+  await db.productVariant.update({
+    where: { id: off.id },
+    data: { active: false },
+  });
+  await move(b.id, 7, "OPENING", otherLocationId);
+  const only = await option(
+    await product("Synthetic single option"),
+    "50.00",
+    2,
+  );
+  const cart = await bag([
+    [a.id, 1],
+    [only.id, 1],
+  ]);
+  const view = await service.cart(cart.id, cart.cartToken);
+  assert.deepEqual(view.choices, [
+    {
+      variantId: a.id,
+      options: [
+        { v: a, length: "14 inch", price: "110.00", available: 12 },
+        { v: b, length: "18 inch", price: "130.00", available: 0 },
+      ]
+        .sort((x, y) => (x.v.sku < y.v.sku ? -1 : 1))
+        .map(({ v, length, price, available }) => ({
+          id: v.id,
+          sku: v.sku,
+          attributes: { Length: length },
+          price,
+          currency: "KES",
+          available,
+        })),
+    },
+  ]);
+  const list = await db.priceList.create({
+    data: { name: `Choices ${randomUUID()}` },
+  });
+  const tier = await db.tradePriceList.create({
+    data: { branchId, priceListId: list.id, minimumUnits: 1 },
+  });
+  const trade = await service.tradeCart(
+    cart.id,
+    cart.cartToken,
+    await buyer("APPROVED", tier.id),
+  );
+  assert.equal("choices" in trade, false);
+});

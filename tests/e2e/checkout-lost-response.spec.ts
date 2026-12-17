@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomInt, randomUUID } from "node:crypto";
 import { postMovement } from "../../apps/api/src/inventory/ledger";
 import { interruptCheckout, withDb } from "./checkout-interruption";
+import { addAndOpenCart } from "./cart-steps";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
 
@@ -98,8 +99,7 @@ async function noAxeViolations(page: Page) {
 }
 async function addOne(page: Page, f: Fixture) {
   await page.goto(`${shop}/shop/${f.slug}`);
-  await page.getByRole("button", { name: "Add to cart" }).click();
-  await expect(page.getByRole("heading", { name: "Your cart" })).toBeVisible();
+  await addAndOpenCart(page);
 }
 async function fill(page: Page, name: string, phone: string) {
   await page.getByLabel("Full name").fill(name);
@@ -254,7 +254,18 @@ test("a lost confirmation is retrieved once with the same details, and a changed
     await expect(
       other.getByText(/Trade quote|Items subtotal|Order total/),
     ).toHaveCount(0);
-    await addOne(other, f);
+    // Adding from the second tab changes nothing: the shopper stays on the product, is told why, and opens the cart.
+    await other.goto(`${shop}/shop/${f.slug}`);
+    const productUrl = other.url();
+    await other
+      .getByRole("button", { name: "Add to cart", exact: true })
+      .click();
+    const refused = other
+      .getByRole("alert")
+      .filter({ hasText: "already sent to checkout, so nothing was added" });
+    await expect(refused).toBeVisible();
+    expect(other.url()).toBe(productUrl);
+    await refused.getByRole("link", { name: "View cart" }).click();
     await expect(submittedPanel(other)).toBeVisible();
     await expect(
       other.getByText("1 in this cart", { exact: true }),

@@ -65,4 +65,4 @@ export interface CheckoutReview {
   DELIVERY: CheckoutOption | null;
 }
 export type { CounterBasket, CounterQuote } from "./counter";
-export type { CartStockLine, TradeLineIssue } from "./bag";
+export type { CartLineChoice, CartStockLine, TradeLineIssue } from "./bag";

@@ -5,6 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 import { postMovement } from "../../apps/api/src/inventory/ledger";
 import type { RetailProduct } from "../../packages/contracts";
+import { addAndOpenCart } from "./cart-steps";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
 
@@ -137,8 +138,7 @@ test("@smoke @a11y a texture selection remains identifiable through bag, checkou
     page.getByRole("radio", { name: /Texture: Curly/ }),
   ).toBeChecked();
   await checkMedia(page);
-  await page.getByRole("button", { name: "Add to cart" }).click();
-  await expect(page.getByRole("heading", { name: "Your cart" })).toBeVisible();
+  await addAndOpenCart(page);
   await expect(page.getByLabel(`Quantity for ${option!.sku}`)).toHaveValue("1");
   await checkSelectedLine();
   await page.getByRole("link", { name: "Continue to checkout" }).click();
@@ -389,7 +389,7 @@ test("exact SKU search and sharing preserve the option through the bag and never
     await card.click();
     await expect(page).toHaveURL(href);
     await checkCurly(page);
-    await page.getByRole("button", { name: "Add to cart" }).click();
+    await addAndOpenCart(page);
     const line = page.getByRole("article").filter({ hasText: variant.sku });
     await expect(line).toContainText("Length: 18 in");
     await expect(line).toContainText("KSh 48.50 each");
@@ -407,7 +407,7 @@ test("exact SKU search and sharing preserve the option through the bag and never
       recipient.locator('input[name="variantId"]:checked'),
     ).toHaveCount(0);
     await expect(
-      recipient.getByRole("button", { name: "Add to cart" }),
+      recipient.getByRole("button", { name: "Add to cart", exact: true }),
     ).toBeDisabled();
     await db.productVariant.update({
       where: { id: variant.id },

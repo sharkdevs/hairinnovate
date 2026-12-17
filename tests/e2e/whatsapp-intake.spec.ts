@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { randomInt, randomUUID } from "node:crypto";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 import { takeStaffLoginSlot } from "./staff-login-window";
+import { addAndOpenCart } from "./cart-steps";
 
 const erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100";
@@ -119,7 +120,7 @@ test("W-07: a simulated WhatsApp enquiry leads through a copied retail option to
     });
     await expect(choice).toBeChecked();
     await expect(choice).toHaveAttribute("value", variantId);
-    await shopper.getByRole("button", { name: "Add to cart" }).click();
+    await addAndOpenCart(shopper);
     await expect(
       shopper.getByRole("article").filter({ hasText: sku }),
     ).toContainText("KSh 100.00 each");

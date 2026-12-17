@@ -3,26 +3,65 @@ import Link from "next/link";
 import { api, type Products, type Category } from "@/lib/api";
 import { catalogueSnapshot } from "@/lib/data-mode";
 import { shopFilters, type ShopQuery } from "@/lib/shop-filters";
+import { Streamed, settleWithin, streamBudgetMs } from "@/lib/streaming";
 import { ProductList } from "@/components/catalogue";
+import { FiltersSkeleton, GridSkeleton } from "@/components/skeletons";
 import {
   sortedTextures,
   type TextureIndex,
 } from "@/components/texture-studies";
 
 export const metadata = { title: "Shop" };
+type Filters = ReturnType<typeof shopFilters>;
+type Results = [Products | null, { items: Category[] }, TextureIndex];
+
 export default async function Shop({
   searchParams,
 }: {
   searchParams: Promise<ShopQuery>;
 }) {
-  const { q, category, texture, page, params, clearCategoryHref } = shopFilters(
-    await searchParams,
-  );
-  const [products, categories, textures] = await Promise.all([
-    params ? api<Products>(`store/products?${params}`) : null,
+  const filters = shopFilters(await searchParams);
+  const results: Promise<Results> = Promise.all([
+    filters.params
+      ? api<Products>(`store/products?${filters.params}`)
+      : Promise.resolve(null),
     api<{ items: Category[] }>("store/categories"),
     api<TextureIndex>("store/textures"),
   ]);
+  const settled = await settleWithin(streamBudgetMs, { results });
+  const snapshot = catalogueSnapshot();
+  return (
+    <>
+      <Heading title="The catalogue">
+        Find your shape by category or texture. Each piece opens to its price,
+        options and{" "}
+        {snapshot
+          ? `stock as counted on ${snapshot.label}.`
+          : "current availability."}
+      </Heading>
+      <Streamed
+        settled={settled.results}
+        request={results}
+        fallback={
+          <div data-skeleton="" aria-busy="true">
+            <FiltersSkeleton />
+            <GridSkeleton count={8} />
+          </div>
+        }
+      >
+        {(data) => <Catalogue filters={filters} data={data} />}
+      </Streamed>
+    </>
+  );
+}
+
+function Catalogue({
+  filters: { q, category, texture, page, params, clearCategoryHref },
+  data: [products, categories, textures],
+}: {
+  filters: Filters;
+  data: Results;
+}) {
   const missing =
     !!category && !categories.items.some((c) => c.slug === category);
   // The category index is capped; a matching product still proves visibility.
@@ -35,13 +74,6 @@ export default async function Shop({
   const snapshot = catalogueSnapshot();
   return (
     <>
-      <Heading title="The catalogue">
-        Find your shape by category or texture. Each piece opens to its price,
-        options and{" "}
-        {snapshot
-          ? `stock as counted on ${snapshot.label}.`
-          : "current availability."}
-      </Heading>
       <form
         className="filters"
         action="/shop"

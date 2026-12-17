@@ -6,6 +6,7 @@ import { postMovement } from "../../apps/api/src/inventory/ledger";
 import { resolveOfflineIntent } from "../../scripts/offline-provider";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 import { takeStaffLoginSlot } from "./staff-login-window";
+import { addAndOpenCart } from "./cart-steps";
 
 const shop = process.env.STOREFRONT_URL ?? "http://127.0.0.1:3100",
   erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
@@ -154,10 +155,7 @@ test("@a11y an over-stock bag, invalid phone and a mid-checkout stock change are
   try {
     await page.goto(`${shop}/shop/${f.slug}`);
     await page.getByLabel("Quantity to add").fill("3");
-    await page.getByRole("button", { name: "Add to cart" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Your cart" }),
-    ).toBeVisible();
+    await addAndOpenCart(page);
     const quantity = page.getByLabel(`Quantity for ${f.sku}`);
     await expect(quantity).toHaveValue("3");
     await expect(quantity).toHaveAttribute("aria-invalid", "true");
@@ -258,7 +256,7 @@ test("@smoke the API's synthetic delivery fee carries through review, signed pay
     phone = `+2547${randomInt(10000000, 99999999)}`,
     address = `Synthetic Studio Lane ${key}, Westlands`;
   await page.goto(`${shop}/shop/sample-studio-wig`);
-  await page.getByRole("button", { name: "Add to cart" }).click();
+  await addAndOpenCart(page);
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   const form = page.locator("form").filter({
     has: page.getByRole("button", { name: "Place test order" }),

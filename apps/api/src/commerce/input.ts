@@ -37,6 +37,11 @@ export const empty = z.object({}).strict();
 export const cartItem = z
   .object({ variantId: uuid, quantity: z.number().int().min(0).max(1000) })
   .strict();
+export const cartAddition = z.object({ variantId: uuid, quantity }).strict();
+/** `quantity` is the line quantity the shopper saw; a different current quantity is a conflict. */
+export const cartOptionChange = z
+  .object({ variantId: uuid, quantity, toVariantId: uuid })
+  .strict();
 export const checkout = z
   .object({
     cartId: uuid,

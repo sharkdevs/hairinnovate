@@ -164,7 +164,17 @@ async function approvedBuyer(f: Fixture) {
 async function addToBag(page: Page, line: Line, quantity: number) {
   await page.goto(`${shop}/shop/${line.slug}`);
   await page.getByLabel("Quantity to add").fill(String(quantity));
-  await page.getByRole("button", { name: "Add to cart" }).click();
+  await page.getByRole("button", { name: "Add to cart", exact: true }).click();
+  // A refused addition stays on the product page with its reason; an accepted one is opened from View cart.
+  const added = page.getByRole("link", { name: "View cart" });
+  const refused = page.getByRole("main").getByRole("alert");
+  await expect(added.or(refused).first()).toBeVisible();
+  if (await added.isVisible()) {
+    await added.click();
+    await expect(
+      page.getByRole("heading", { name: "Your cart" }),
+    ).toBeVisible();
+  }
 }
 
 async function signInBuyer(page: Page, f: Fixture) {
