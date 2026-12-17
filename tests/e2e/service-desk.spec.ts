@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { randomInt, randomUUID } from "node:crypto";
 import { takeStaffLoginSlot } from "./staff-login-window";
 
@@ -19,6 +19,19 @@ async function signIn(page: Page, role = "admin") {
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 }
 
+// On the narrowest supported phone the whole price, or its absence, stays inside the row.
+async function priceFitsNarrowPhone(page: Page, row: Locator, text: string) {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 800 });
+  const value = row.getByText(text, { exact: true });
+  await expect(value).toBeVisible();
+  const [box, edge] = await Promise.all([
+    value.boundingBox(),
+    row.boundingBox(),
+  ]);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(edge!.x + edge!.width);
+  await page.setViewportSize(size);
+}
 // Synthetic customer requests are created through the public API, oldest first.
 async function createRequests(
   request: import("@playwright/test").APIRequestContext,
@@ -271,9 +284,16 @@ test("service types can be priced, repriced, cleared, retired past their page an
   await expect(section).toContainText("KES 1,750.5");
   await section
     .getByLabel("Indicative price (KES). Leave blank for none")
+    .fill("999999999999.99");
+  await section.getByRole("button", { name: `Save ${name}` }).click();
+  await expect(section).toContainText("KES 999,999,999,999.99");
+  await priceFitsNarrowPhone(page, section, "KES 999,999,999,999.99");
+  await section
+    .getByLabel("Indicative price (KES). Leave blank for none")
     .fill("");
   await section.getByRole("button", { name: `Save ${name}` }).click();
   await expect(section).toContainText("No indicative price");
+  await priceFitsNarrowPhone(page, section, "No indicative price");
   expect(page.url()).toBe(offeredOn);
 
   await section.getByRole("button", { name: `Retire ${name}` }).click();

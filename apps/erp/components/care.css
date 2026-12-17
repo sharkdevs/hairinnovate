@@ -330,6 +330,20 @@
   display: block;
   min-width: 0;
 }
+/* An amount is never cut short: on a narrow row it moves under its label. */
+.care-cell--wrap {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.6rem;
+  row-gap: 0.15rem;
+}
+.care-cell--wrap > .care-k {
+  flex: 0 1 7rem;
+  min-width: 5.5rem;
+}
+.care-cell--wrap > .care-v {
+  flex: 1 0 auto;
+}
 .care-k {
   color: var(--c-muted);
   font-size: 0.68rem;

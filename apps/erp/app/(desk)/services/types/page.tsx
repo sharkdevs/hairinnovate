@@ -166,7 +166,7 @@ export default async function ServiceTypes({
               <span className="care-k">Kind </span>
               <span className="care-v">{statusLabel(t.kind)}</span>
             </p>
-            <p className="care-cell care-end">
+            <p className="care-cell care-cell--wrap care-end">
               <span className="care-k">Indicative price </span>
               <span className="care-v care-num">
                 {t.indicativePrice ? (
