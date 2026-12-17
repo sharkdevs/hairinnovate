@@ -363,6 +363,90 @@ test("an approved trade minimum of 1,000 offers its correction, and one above th
   }
 });
 
+test("name corrections leave marketing alone and each explicit choice survives a refresh without triggering a send", async ({
+  page,
+}) => {
+  const f = await bulkStock();
+  const stale = await page.context().newPage();
+  try {
+    const buyer = await signInBuyer(page, f);
+    await page
+      .getByRole("link", { name: "Details and marketing preferences" })
+      .click();
+    const choices = (tab: Page) =>
+      tab.getByRole("group", { name: "SMS marketing" });
+    await expect(page.getByText(buyer.phone, { exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(choices(page)).toContainText("No choice recorded");
+    await page.getByLabel("Full name").fill("Synthetic renamed buyer");
+    await page.getByRole("button", { name: "Save name" }).click();
+    await expect(page.getByRole("status")).toContainText("Name saved");
+    await page.reload();
+    await expect(page.getByLabel("Full name")).toHaveValue(
+      "Synthetic renamed buyer",
+    );
+    await expect(choices(page)).toContainText("No choice recorded");
+    await stale.goto(`${shop}/account/details`);
+    await choices(page).getByLabel("Allow SMS marketing").check();
+    await choices(page)
+      .getByRole("button", { name: "Save SMS choice" })
+      .click();
+    await expect(choices(page)).toContainText("Current choice: Allowed");
+    await choices(page).getByLabel("Decline SMS marketing").check();
+    await choices(page)
+      .getByRole("button", { name: "Save SMS choice" })
+      .click();
+    await expect(choices(page)).toContainText("Current choice: Declined");
+    await choices(stale).getByLabel("Allow SMS marketing").check();
+    await choices(stale)
+      .getByRole("button", { name: "Save SMS choice" })
+      .click();
+    await expect(stale.getByRole("main").getByRole("alert")).toContainText(
+      /changed/i,
+    );
+    await page.reload();
+    await expect(choices(page)).toContainText("Current choice: Declined");
+    await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+    const saved = await withDb((db) =>
+      db.customer.findUniqueOrThrow({
+        where: { phone: buyer.phone },
+        select: {
+          id: true,
+          notifications: { select: { id: true } },
+          consents: {
+            orderBy: { sequence: "asc" },
+            select: {
+              buyerActorId: true,
+              actorId: true,
+              channel: true,
+              granted: true,
+              purpose: true,
+            },
+          },
+        },
+      }),
+    );
+    expect(saved.notifications).toEqual([]);
+    expect(saved.consents).toEqual(
+      [true, false].map((granted) => ({
+        buyerActorId: saved.id,
+        actorId: null,
+        channel: "SMS",
+        granted,
+        purpose: "MARKETING",
+      })),
+    );
+    await addToBag(page, f.lines[0], 1);
+    await page.getByRole("link", { name: "Continue to checkout" }).click();
+    await expect(
+      page.getByText("Synthetic renamed buyer", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await stale.close();
+    await retire(f);
+  }
+});
+
 test("signed-in retail checkout recovers a lost reply and rebuilds the selection at current prices only for that buyer", async ({
   page,
 }) => {

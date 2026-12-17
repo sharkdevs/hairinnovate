@@ -67,6 +67,15 @@ export default async function Account({
           />
           <div className="panel stack min-w-0">
             <h2>Customer workspace</h2>
+            <div>
+              <strong>{user.name}</strong>
+              <p>{user.phone}</p>
+              {user.settingsEnabled && (
+                <Link href="/account/details">
+                  Details and marketing preferences
+                </Link>
+              )}
+            </div>
             <p>
               Approved trade customers can review their quoted prices before
               placing a test order.

@@ -1,5 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import type { MarketingChannel } from "@hair/contracts/account";
 import type { Result } from "@hair/ui/forms";
 import {
   api,
@@ -54,6 +56,70 @@ export async function customerLogout(signIn: string | null): Promise<Result> {
     }
   await forget("buyer");
   redirect("/account");
+}
+
+export async function saveSettings(
+  signIn: string,
+  version: string,
+  key: string,
+  channel: MarketingChannel | undefined,
+  form: FormData,
+): Promise<Result> {
+  const buyer = await capability("buyer");
+  if (!buyer || signInStamp(buyer) !== signIn)
+    return {
+      error:
+        "Your sign-in has changed. Return to your account. Nothing was sent.",
+    };
+  const name = text(form, "name", 120);
+  const choice = form.get("choice");
+  if (channel ? choice !== "allow" && choice !== "decline" : !name)
+    return {
+      error: channel
+        ? "Choose allow or decline before saving."
+        : "Enter a name of up to 120 characters.",
+    };
+  try {
+    await api(
+      "store/account/settings",
+      "PATCH",
+      {
+        version,
+        ...(channel ? { channel, granted: choice === "allow" } : { name }),
+      },
+      {
+        Authorization: `Bearer ${buyer.token}`,
+        "Idempotency-Key": key,
+      },
+    );
+  } catch (e) {
+    if (e instanceof ShopError && e.status === 401)
+      return {
+        error: "Your sign-in expired. Sign in again to review your details.",
+      };
+    if (e instanceof ShopError && e.status === 409)
+      return {
+        error:
+          "Your settings have changed. Refresh this page and review your latest choices before saving.",
+      };
+    if (e instanceof ShopError && e.status === 400)
+      return {
+        error: channel
+          ? "Choose allow or decline for this channel."
+          : "Enter a name of up to 120 characters on one line.",
+      };
+    return {
+      error:
+        "We couldn’t confirm the change. Refresh this page to check the latest details.",
+    };
+  }
+  revalidatePath("/account");
+  revalidatePath("/account/details");
+  return {
+    message: channel
+      ? "Choice recorded. Check the current preference below."
+      : "Name saved.",
+  };
 }
 
 export async function orderAgain(
