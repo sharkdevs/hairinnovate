@@ -200,10 +200,11 @@ export class RelationshipService {
   }
 
   async lists(actor: Staff, query: unknown) {
-    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    const { offset, limit, q, id } = input.parse(input.tradeSearch, query);
     const where = {
       branchId: branch(actor),
       active: true,
+      ...(id ? { id } : {}),
       ...(q ? { priceList: { name: contains(q) } } : {}),
     };
     const [rows, total] = await this.db.$transaction([
@@ -220,7 +221,7 @@ export class RelationshipService {
   }
 
   async baseLists(actor: Staff, query: unknown) {
-    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    const { offset, limit, q, id } = input.parse(input.tradeSearch, query);
     const where = {
       active: true,
       currency: "KES",
@@ -228,6 +229,7 @@ export class RelationshipService {
         { tradeLists: { none: {} } },
         { tradeLists: { some: { branchId: branch(actor) } } },
       ],
+      ...(id ? { id } : {}),
       ...(q ? { name: contains(q) } : {}),
     };
     const [rows, total] = await this.db.$transaction([
@@ -365,9 +367,10 @@ export class RelationshipService {
   }
 
   async accounts(actor: Staff, query: unknown) {
-    const { offset, limit, q } = input.parse(input.recordSearch, query);
+    const { offset, limit, q, id } = input.parse(input.tradeSearch, query);
     const where = {
       priceList: { branchId: branch(actor) },
+      ...(id ? { id } : {}),
       ...(q
         ? {
             OR: [

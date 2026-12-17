@@ -1,4 +1,5 @@
-import { Empty, Field, Heading, Money } from "@hair/ui";
+import Link from "next/link";
+import { Empty, Field, Heading, Money, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm } from "@/lib/api";
 import {
@@ -10,7 +11,13 @@ import { Lozenge } from "@/components/care";
 import { CustomerPicker } from "@/components/customer-picker";
 import { Pager, QueueControls } from "@/components/queue-controls";
 import { TradeLines } from "@/components/trade-lines";
-import { queueQuery, readQueue, type Paged, type Params } from "@/lib/queue";
+import {
+  queueQuery,
+  readQueue,
+  type Paged,
+  type Params,
+  type QueueState,
+} from "@/lib/queue";
 import { tradeChange } from "@/lib/relationships-actions";
 type Base = {
   id: string;
@@ -43,6 +50,10 @@ type Account = {
 const accountKeys = { q: "aq", status: "as", offset: "ao" };
 const listKeys = { q: "lq", status: "ls", offset: "lo" };
 const baseKeys = { q: "bq", status: "bs", offset: "bo" };
+// A save returns here with the exact record it created or changed, by id.
+const savedKeys = ["bid", "lid", "aid"];
+const uuidShape =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function Trade({
   searchParams,
 }: {
@@ -53,21 +64,68 @@ export default async function Trade({
     accountState = readQueue(params, accountKeys, "ALL", ["ALL"]),
     listState = readQueue(params, listKeys, "ALL", ["ALL"]),
     baseState = readQueue(params, baseKeys, "ALL", ["ALL"]);
+  const savedId = (key: string) => {
+    const value = params[key];
+    return typeof value === "string" && uuidShape.test(value)
+      ? value
+      : undefined;
+  };
+  const saved = {
+    base: savedId("bid"),
+    list: savedId("lid"),
+    account: savedId("aid"),
+  };
+  // Searching, paging or clearing returns to the ordinary first page by name.
+  const browse: Params = Object.fromEntries(
+    Object.entries(params).filter(([key]) => !savedKeys.includes(key)),
+  );
+  const query = (id: string | undefined, state: QueueState) =>
+    id ? `id=${id}` : queueQuery(state);
   const [base, lists, accounts, customers, { variants }] = await Promise.all([
-    call<Paged<Base>>(`admin/trade/base-price-lists?${queueQuery(baseState)}`),
-    call<Paged<TradeList>>(`admin/trade/price-lists?${queueQuery(listState)}`),
-    call<Paged<Account>>(`admin/trade/accounts?${queueQuery(accountState)}`),
+    call<Paged<Base>>(
+      `admin/trade/base-price-lists?${query(saved.base, baseState)}`,
+    ),
+    call<Paged<TradeList>>(
+      `admin/trade/price-lists?${query(saved.list, listState)}`,
+    ),
+    call<Paged<Account>>(
+      `admin/trade/accounts?${query(saved.account, accountState)}`,
+    ),
     has(u, "customers.manage")
       ? call<Paged<Option & { phone: string }>>("admin/customers?limit=100")
       : Promise.resolve(null),
     stockOptions(u),
   ]);
+  const gone = "The record you saved is no longer available to this branch.";
+  const savedBase = base.items[0],
+    savedList = lists.items[0],
+    savedAccount = accounts.items[0];
+  const notice = saved.base
+    ? savedBase
+      ? `Base list “${savedBase.name}” saved. Choose it under Branch price lists to set its minimum order.`
+      : gone
+    : saved.list
+      ? savedList
+        ? `“${savedList.priceList.name} · minimum ${savedList.minimumUnits}” is active for this branch. Choose it when you create a trade account.`
+        : gone
+      : saved.account
+        ? savedAccount
+          ? savedAccount.status === "PENDING"
+            ? `Trade account “${savedAccount.businessName}” opened. Approve it below when ready.`
+            : `Trade account “${savedAccount.businessName}” is now ${statusLabel(savedAccount.status)}.`
+          : gone
+        : null;
   return (
     <div className="care">
       <Heading eyebrow="Relationships / Wholesale" title="Trade accounts">
         Configure approved unit prices, order minimums and branch accounts.
         Credit is not offered.
       </Heading>
+      {notice && (
+        <p role="status" className="notice">
+          {notice} <Link href="/trade">Show all trade records</Link>
+        </p>
+      )}
       <div className="care-split">
         <section className="care-register" aria-labelledby="accounts-title">
           <div className="care-register-head">
@@ -75,7 +133,7 @@ export default async function Trade({
           </div>
           <QueueControls
             path="/trade"
-            params={params}
+            params={browse}
             keys={accountKeys}
             state={accountState}
             label="Find trade accounts"
@@ -128,7 +186,7 @@ export default async function Trade({
           )}
           <Pager
             path="/trade"
-            params={params}
+            params={browse}
             keys={accountKeys}
             page={accounts}
             noun="accounts"
@@ -163,8 +221,9 @@ export default async function Trade({
                   }))}
               />
               <p className="muted">
-                Older price lists appear here after you search them under Branch
-                price lists.
+                {saved.list
+                  ? "Shows only the branch price list you just saved. To choose another, use Show all trade records."
+                  : "Shows the first page of branch price lists by name. To choose another, search for it under Branch price lists."}
               </p>
               <Submit>Create trade account</Submit>
             </ActionForm>
@@ -176,7 +235,7 @@ export default async function Trade({
         <div className="care-form">
           <QueueControls
             path="/trade"
-            params={params}
+            params={browse}
             keys={listKeys}
             state={listState}
             label="Find branch price lists"
@@ -201,7 +260,7 @@ export default async function Trade({
           )}
           <Pager
             path="/trade"
-            params={params}
+            params={browse}
             keys={listKeys}
             page={lists}
             noun="branch price lists"
@@ -213,8 +272,9 @@ export default async function Trade({
               options={base.items}
             />
             <p className="muted">
-              Older base lists appear here after you search them under Base
-              prices.
+              {saved.base
+                ? "Shows only the base list you just saved. To choose another, use Show all trade records."
+                : "Shows the first page of base lists by name. To choose another, search for it under Base prices."}
             </p>
             <Field label="Minimum units">
               <input name="minimum" type="number" min={1} required />
@@ -228,7 +288,7 @@ export default async function Trade({
         <div className="care-form">
           <QueueControls
             path="/trade"
-            params={params}
+            params={browse}
             keys={baseKeys}
             state={baseState}
             label="Find base price lists"
@@ -274,7 +334,7 @@ export default async function Trade({
           )}
           <Pager
             path="/trade"
-            params={params}
+            params={browse}
             keys={baseKeys}
             page={base}
             noun="base lists"

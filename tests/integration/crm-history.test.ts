@@ -518,6 +518,26 @@ test("older trade lists and accounts are searchable past the first page", async 
     (await crm.accounts(outsider, { q: `Archive salon ${key}` })).total,
     0,
   );
+  // A screen returning to a record it just saved asks for it by id: reached past the first page, never across branches.
+  const lastList = l2!.items.at(-1)!,
+    lastBase = base.items[0]!,
+    oldest = a2.items.at(-1)!;
+  assert.deepEqual(
+    (await crm.lists(desk, { id: lastList.id })).items.map((l) => l.id),
+    [lastList.id],
+  );
+  assert.deepEqual(
+    (await crm.baseLists(desk, { id: lastBase.id })).items.map((l) => l.id),
+    [lastBase.id],
+  );
+  assert.deepEqual(
+    (await crm.accounts(desk, { id: oldest.id })).items.map((a) => a.id),
+    [oldest.id],
+  );
+  assert.equal((await crm.lists(outsider, { id: lastList.id })).total, 0);
+  assert.equal((await crm.baseLists(outsider, { id: lastBase.id })).total, 0);
+  assert.equal((await crm.accounts(outsider, { id: oldest.id })).total, 0);
+  await assert.rejects(crm.accounts(desk, { id: "not-an-id" }));
 });
 
 test("a base list prices several distinct SKUs with their own minimums, repeatably, and never at zero", async () => {
@@ -787,6 +807,10 @@ test("HTTP routes keep the new history reads behind the matching permissions and
     );
     assert.equal(accounts.status, 200);
     assert.equal(((await accounts.json()) as { total: number }).total, 25);
+    assert.equal(
+      (await send("/admin/trade/accounts?id=not-an-id", lead)).status,
+      400,
+    );
   } finally {
     await app.close();
   }

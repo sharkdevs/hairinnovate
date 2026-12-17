@@ -49,12 +49,20 @@ export async function tradeChange(
     default:
       return { error: "Unknown trade operation." };
   }
+  let saved: { id?: unknown } | null;
   try {
-    await call(`admin/trade/${path}`, method, body);
+    saved = await call(`admin/trade/${path}`, method, body);
   } catch (e) {
     return { error: issue(e) };
   }
-  redirect("/trade");
+  // Registers and choosers show one page by name, and names can repeat, so
+  // return to the exact record the API saved. Only its id enters the URL.
+  const key = { base: "bid", list: "lid", account: "aid", approval: "aid" }[op];
+  redirect(
+    typeof saved?.id === "string"
+      ? `/trade?${new URLSearchParams({ [key]: saved.id })}`
+      : "/trade",
+  );
 }
 export async function threadChange(
   op: "new" | "assign" | "note" | "order",

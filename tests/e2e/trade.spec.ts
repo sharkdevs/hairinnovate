@@ -152,6 +152,10 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
   await page.getByLabel("Trade unit price (KES)").fill("25.00");
   await page.getByLabel("SKU minimum units").fill("2");
   await page.getByRole("button", { name: "Create base price list" }).click();
+  // Choosers list one page by name; the save returns staff to the exact list it created.
+  await expect(
+    page.getByRole("status").filter({ hasText: `Base list “${list}” saved.` }),
+  ).toBeVisible();
   await expect(
     page
       .getByLabel("Base price list", { exact: true })
@@ -164,6 +168,11 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
     .selectOption({ label: list });
   await page.getByLabel("Minimum units", { exact: true }).fill("2");
   await page.getByRole("button", { name: "Assign branch price list" }).click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: `“${list} · minimum 2” is active for this branch.` }),
+  ).toBeVisible();
   await expect(
     page
       .locator('select[name="listId"] option')
@@ -182,6 +191,13 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
     .getByLabel("Branch price list", { exact: true })
     .selectOption({ label: `${list} · minimum 2` });
   await page.getByRole("button", { name: "Create trade account" }).click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: `Trade account “${business}” opened.` }),
+  ).toBeVisible();
+  // The return address names the saved account by id only, never the buyer.
+  expect(new URL(page.url()).search).toMatch(/^\?aid=[0-9a-f-]{36}$/);
   await page.locator("summary").filter({ hasText: business }).click();
   const account = page
     .locator("details")
@@ -414,4 +430,138 @@ test("approved wholesale order is recovered after a lost confirmation, linked to
       .getByRole("rowheader", { name: "Manual enquiry" })
       .first(),
   ).toBeVisible();
+});
+
+test("a saved list and account stay selectable behind a full page of similar names", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const password = process.env.SEED_PASSWORD!;
+  const key = randomUUID().slice(0, 8),
+    target = `Salon ${key}`,
+    business = `Salon ${key} buyer`,
+    buyerName = `E2E salon buyer ${key}`,
+    phone = `+2547${randomInt(10000000, 99999999)}`;
+  await provisionBuyer(buyerName, phone, password);
+  // Synthetic crowd: 21 active branch lists whose names contain the new list's name and sort before it,
+  // and an existing account with the same business name. One page holds 20 by name.
+  await withDb(async (db) => {
+    const branch = await db.branch.findUniqueOrThrow({
+      where: { code: "NBO" },
+      select: { id: true },
+    });
+    let first = "";
+    for (let i = 1; i <= 21; i++) {
+      const list = await db.priceList.create({
+        data: {
+          name: `A Salon ${key} ${String(i).padStart(2, "0")}`,
+          currency: "KES",
+          tradeLists: {
+            create: { branchId: branch.id, minimumUnits: 1, active: true },
+          },
+        },
+        select: { tradeLists: { select: { id: true } } },
+      });
+      first ||= list.tradeLists[0]!.id;
+    }
+    const twin = await db.customer.create({
+      data: {
+        name: `E2E salon twin ${key}`,
+        phone: `+2547${randomInt(10000000, 99999999)}`,
+        branches: { create: { branchId: branch.id } },
+      },
+      select: { id: true },
+    });
+    await db.tradeAccount.create({
+      data: { customerId: twin.id, priceListId: first, businessName: business },
+    });
+  });
+  await page.goto(`${erp}/login`);
+  await page.getByLabel("Email address").fill("manager@example.test");
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await takeStaffLoginSlot();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+
+  await page.goto(`${erp}/trade`);
+  await page.getByText("Base prices", { exact: true }).click();
+  await page.getByLabel("List name").fill(target);
+  await page
+    .getByLabel("Variant", { exact: true })
+    .selectOption({ label: "Sample Studio Wig · SYN-WIG-01" });
+  await page.getByLabel("Trade unit price (KES)").fill("30.00");
+  await page.getByLabel("SKU minimum units").fill("1");
+  await page.getByRole("button", { name: "Create base price list" }).click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: `Base list “${target}” saved.` }),
+  ).toBeVisible();
+  await page.getByText("Branch price lists", { exact: true }).click();
+  // The exact saved list is offered, and staff still choose it themselves.
+  const baseChoice = page.getByLabel("Base price list", { exact: true });
+  await expect(baseChoice).toHaveValue("");
+  await expect(baseChoice.locator("option")).toHaveText(["Choose…", target]);
+  await baseChoice.selectOption({ label: target });
+  await page.getByLabel("Minimum units", { exact: true }).fill("3");
+  await page.getByRole("button", { name: "Assign branch price list" }).click();
+  await expect(
+    page.getByRole("status").filter({
+      hasText: `“${target} · minimum 3” is active for this branch.`,
+    }),
+  ).toBeVisible();
+  const scoped = page.url();
+  expect(new URL(scoped).search).toMatch(/^\?lid=[0-9a-f-]{36}$/);
+  const listChoice = page.getByLabel("Branch price list", { exact: true });
+  await expect(listChoice).toHaveValue("");
+  await expect(listChoice.locator("option")).toHaveText([
+    "Choose…",
+    `${target} · minimum 3`,
+  ]);
+
+  // By name alone, the similar lists fill the first page and the saved one is out of reach.
+  await page.goto(
+    `${erp}/trade?bq=${encodeURIComponent(target)}&lq=${encodeURIComponent(target)}`,
+  );
+  await expect(
+    page
+      .getByLabel("Base price list", { exact: true })
+      .locator("option")
+      .filter({ hasText: new RegExp(`^${target}$`) }),
+  ).toHaveCount(0);
+  await expect(
+    page
+      .getByLabel("Branch price list", { exact: true })
+      .locator("option")
+      .filter({ hasText: `${target} · minimum 3` }),
+  ).toHaveCount(0);
+
+  await page.goto(scoped);
+  await page.getByText("Create trade account", { exact: true }).first().click();
+  await page.getByLabel("Search by name or phone").fill(phone);
+  await page.getByRole("button", { name: "Find contacts" }).click();
+  await expect(page.getByText("Showing 1 of 1 matches.")).toBeVisible();
+  await page
+    .getByLabel("Customer", { exact: true })
+    .selectOption({ label: buyerName });
+  await page.getByLabel("Business name").fill(business);
+  await listChoice.selectOption({ label: `${target} · minimum 3` });
+  await page.getByRole("button", { name: "Create trade account" }).click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: `Trade account “${business}” opened.` }),
+  ).toBeVisible();
+  expect(new URL(page.url()).search).toMatch(/^\?aid=[0-9a-f-]{36}$/);
+  // Two accounts share the business name; the register shows only the one just opened.
+  const opened = page.locator("summary").filter({ hasText: business });
+  await expect(opened).toHaveCount(1);
+  await opened.click();
+  await expect(
+    page.getByText(`${buyerName} · ${phone} · ${target}`, { exact: true }),
+  ).toBeVisible();
+  await page.goto(`${erp}/trade?aq=${encodeURIComponent(business)}`);
+  await expect(
+    page.locator("summary").filter({ hasText: business }),
+  ).toHaveCount(2);
 });

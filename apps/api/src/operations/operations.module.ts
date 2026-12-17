@@ -1334,8 +1334,12 @@ class TradeController {
   @Endpoint("List the branch's trade price lists", {
     description:
       "Active trade price lists assigned to the caller's branch, with the minimum units a buyer must order, by list name. Use a list's `id` (not `priceListId`) when opening a trade account.",
-    query: input.recordSearch,
-    queryNotes: { ...pageNotes, q: "Part of the price list name." },
+    query: input.tradeSearch,
+    queryNotes: {
+      ...pageNotes,
+      q: "Part of the price list name.",
+      id: "Exact trade price list `id`, for example one just activated. Other filters still apply.",
+    },
     response: pagedOf(tradeList),
     errors: [400],
   })
@@ -1346,8 +1350,12 @@ class TradeController {
   @Endpoint("List base price lists", {
     description:
       "Active KES price lists that the caller's branch can assign for trade, with up to 100 priced variants each. These are the lists to pass as `priceListId` to `POST /admin/trade/price-lists`. Lists already assigned to another branch are not shown.",
-    query: input.recordSearch,
-    queryNotes: { ...pageNotes, q: "Part of the price list name." },
+    query: input.tradeSearch,
+    queryNotes: {
+      ...pageNotes,
+      q: "Part of the price list name.",
+      id: "Exact base list `id`, for example one just created. It is returned only if the branch can assign it.",
+    },
     response: pagedOf(
       objectOf({
         id: uuidSchema,
@@ -1432,10 +1440,11 @@ class TradeController {
   @Endpoint("List trade accounts", {
     description:
       "Trade accounts on the branch's price lists, newest first, with the customer and price list names.",
-    query: input.recordSearch,
+    query: input.tradeSearch,
     queryNotes: {
       ...pageNotes,
       q: "Part of the business name, or of the customer's name or phone number.",
+      id: "Exact trade account `id`, for example one just opened or approved.",
     },
     response: pagedOf(
       objectOf({
