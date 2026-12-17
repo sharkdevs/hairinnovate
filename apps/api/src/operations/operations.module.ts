@@ -653,9 +653,13 @@ class JobController {
   constructor(@Inject(JobService) private readonly jobs: JobService) {}
   @Endpoint("List all service types", {
     description:
-      "Every service type, active or not, active ones first and then by name. Service types are shared by all branches.",
-    query: input.pagination,
-    queryNotes: pageNotes,
+      "Every service type, active or not, active ones first and then by name. Service types are shared by all branches. Without filters the whole list is paged as before. Retiring, reactivating or renaming can move a service to another page: `id` returns that exact record wherever it now falls, and `q` finds services by part of their name (matches are paged in the same order, so a common word can still leave a match on a later page).",
+    query: input.savedSearch,
+    queryNotes: {
+      ...pageNotes,
+      q: "Optional. Part of the service name, case-insensitive (up to 80 characters).",
+      id: "Optional. One service type's id: only that record is listed (an empty page when there is none), whatever its name or position. Combined with `q`, both must match.",
+    },
     response: pagedOf(staffServiceType),
     errors: [400],
   })
@@ -1334,7 +1338,7 @@ class TradeController {
   @Endpoint("List the branch's trade price lists", {
     description:
       "Active trade price lists assigned to the caller's branch, with the minimum units a buyer must order, by list name. Use a list's `id` (not `priceListId`) when opening a trade account.",
-    query: input.tradeSearch,
+    query: input.savedSearch,
     queryNotes: {
       ...pageNotes,
       q: "Part of the price list name.",
@@ -1350,7 +1354,7 @@ class TradeController {
   @Endpoint("List base price lists", {
     description:
       "Active KES price lists that the caller's branch can assign for trade, with up to 100 priced variants each. These are the lists to pass as `priceListId` to `POST /admin/trade/price-lists`. Lists already assigned to another branch are not shown.",
-    query: input.tradeSearch,
+    query: input.savedSearch,
     queryNotes: {
       ...pageNotes,
       q: "Part of the price list name.",
@@ -1440,7 +1444,7 @@ class TradeController {
   @Endpoint("List trade accounts", {
     description:
       "Trade accounts on the branch's price lists, newest first, with the customer and price list names.",
-    query: input.tradeSearch,
+    query: input.savedSearch,
     queryNotes: {
       ...pageNotes,
       q: "Part of the business name, or of the customer's name or phone number.",

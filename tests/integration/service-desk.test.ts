@@ -416,7 +416,7 @@ test("service types can be edited, priced, cleared and retired with permission, 
   assert.equal(retired.active, false);
   assert.equal(await publicType(), undefined);
   assert.ok(
-    (await jobs.allTypes({ limit: 100 })).items.some(
+    (await jobs.allTypes({ q: `Synthetic renamed ${key}` })).items.some(
       (t) => t.id === type.id && !t.active,
     ),
   );
@@ -465,6 +465,64 @@ test("service types can be edited, priced, cleared and retired with permission, 
   assert.equal(one.items.length, 1);
   assert.ok(one.hasMore);
   assert.ok(one.total >= 2);
+});
+
+test("a retired service type that partial name matches push past a page is still read exactly by its id", async () => {
+  const named = async (name: string) => {
+    const type = await jobs.newType(manager, { name, kind: "SERVICE" });
+    typeIds.push(type.id);
+    return type;
+  };
+  // A short name retired behind offered services whose names contain it, as with "Wig" and "Wig fitting …".
+  const wig = await named(`Synthetic wig ${key}`);
+  const fittings = [
+    await named(`Synthetic wig ${key} fitting a`),
+    await named(`Synthetic wig ${key} fitting b`),
+  ];
+  // Names may be up to 100 characters, longer than any search term.
+  const long = await named(`Synthetic long ${key} `.padEnd(100, "x"));
+  await jobs.editType(manager, wig.id, { active: false });
+
+  const search = await jobs.allTypes({ q: `WIG ${key}`, limit: 2 });
+  assert.deepEqual(
+    search.items.map((t) => t.id),
+    fittings.map((t) => t.id),
+  );
+  assert.equal(search.total, 3);
+  assert.ok(search.hasMore);
+  const exact = await jobs.allTypes({ id: wig.id });
+  assert.deepEqual(
+    exact.items.map((t) => [t.id, t.name, t.active]),
+    [[wig.id, `Synthetic wig ${key}`, false]],
+  );
+  assert.deepEqual([exact.total, exact.hasMore], [1, false]);
+  assert.deepEqual(
+    (await jobs.allTypes({ id: long.id, limit: 1 })).items.map((t) => t.name),
+    [long.name],
+  );
+  assert.equal(long.name.length, 100);
+  // With both filters the record must match both; an unknown id lists nothing.
+  assert.equal((await jobs.allTypes({ id: wig.id, q: "fitting" })).total, 0);
+  const none = await jobs.allTypes({ id: randomUUID() });
+  assert.deepEqual([none.items, none.total, none.hasMore], [[], 0, false]);
+
+  await jobs.editType(manager, wig.id, { active: true });
+  assert.deepEqual(
+    (await jobs.allTypes({ id: wig.id })).items.map((t) => t.active),
+    [true],
+  );
+  assert.equal(
+    (await jobs.allTypes({ q: `wig ${key}`, limit: 2 })).items[0]?.id,
+    wig.id,
+  );
+  // The unfiltered list keeps its existing contract; malformed or other filters are still refused.
+  assert.equal((await jobs.allTypes({})).limit, 50);
+  for (const bad of [
+    { q: "x".repeat(81) },
+    { id: "JOB-1" },
+    { status: "RETIRED" },
+  ])
+    await assert.rejects(jobs.allTypes(bad), /Invalid request/);
 });
 
 test("intake resolves an older request, refuses a retired service and then accepts it once", async () => {

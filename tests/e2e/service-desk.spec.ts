@@ -165,21 +165,86 @@ test("a walk-in customer is found by phone, or added, and the job card names the
   await expect(card).toContainText("(Nairobi)");
 });
 
-test("service types can be priced, repriced, cleared and retired from the public listing", async ({
+// Retired services are listed after every offered one, then by name. Fifty retired fillers named to sort
+// before "Synthetic type …" put any retired synthetic type at least one full page (50 rows) past the
+// place it held while offered, whatever else the database holds. Fixed names keep reruns from adding more.
+async function retiredFillers(
+  request: import("@playwright/test").APIRequestContext,
+) {
+  await takeStaffLoginSlot();
+  const login = await request.post(`${api}/auth/login`, {
+    data: { email: "admin@example.test", password: process.env.SEED_PASSWORD },
+  });
+  expect(login.status()).toBe(200);
+  const headers = { authorization: `Bearer ${(await login.json()).token}` };
+  const names = Array.from(
+    { length: 50 },
+    (_, i) => `Synthetic retired filler ${String(i).padStart(2, "0")}`,
+  );
+  const listed = async () => {
+    const r = await request.get(`${api}/admin/service-types`, {
+      headers,
+      params: { q: "Synthetic retired filler", limit: 100 },
+    });
+    expect(r.ok()).toBeTruthy();
+    return (
+      (await r.json()).items as { id: string; name: string; active: boolean }[]
+    ).filter((t) => names.includes(t.name));
+  };
+  const known = new Set((await listed()).map((t) => t.name));
+  for (const name of names.filter((n) => !known.has(n))) {
+    const r = await request.post(`${api}/admin/service-types`, {
+      headers,
+      data: { name, kind: "SERVICE" },
+    });
+    // 409: a parallel run created it first.
+    expect(r.ok() || r.status() === 409, `${name}: ${r.status()}`).toBeTruthy();
+  }
+  const fillers = await listed();
+  expect(fillers).toHaveLength(50);
+  for (const t of fillers.filter((f) => f.active)) {
+    const r = await request.patch(`${api}/admin/service-types/${t.id}`, {
+      headers,
+      data: { active: false },
+    });
+    expect(r.ok()).toBeTruthy();
+  }
+  return async (id: string) =>
+    request.patch(`${api}/admin/service-types/${id}`, {
+      headers,
+      data: { active: false },
+    });
+}
+
+test("service types can be priced, repriced, cleared, retired past their page and reactivated from the public listing", async ({
   page,
+  request,
 }) => {
   test.setTimeout(240000);
+  const retire = await retiredFillers(request);
   const name = `Synthetic type ${randomInt(100000, 999999)}`;
+  const section = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const current = section
+    .getByRole("status")
+    .filter({ hasText: /^(Offered|Retired)/ });
   await signIn(page);
   await page.goto(`${erp}/services/types`);
   await page.getByText("Add a service type", { exact: true }).click();
   await page.getByLabel("Service name").first().fill(name);
   await page.getByLabel("Indicative price (KES, optional)").fill("1500");
   await page.getByRole("button", { name: "Add service type" }).click();
-  const section = page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name, exact: true }) });
+  // The new service opens by itself, wherever it sorts, with its current public state.
+  await expect(
+    page.getByRole("heading", { name: "Selected service" }),
+  ).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("service");
+  expect(id).toMatch(uuid);
   await expect(section).toContainText("KES 1,500");
+  await expect(current).toHaveText(
+    "Offered: customers can choose it on the public request form.",
+  );
   await page.goto(`${shop}/services`);
   const service = page.getByLabel("Service", { exact: true });
   await expect(service.getByRole("option", { name, exact: true })).toHaveCount(
@@ -190,7 +255,13 @@ test("service types can be priced, repriced, cleared and retired from the public
     "Indicative price: KES 1,500",
   );
 
+  // Staff reach it in the full list page by page, as at the desk.
   await page.goto(`${erp}/services/types`);
+  for (let offset = 50; !(await section.isVisible()); offset += 50) {
+    await page.getByRole("link", { name: "Next services" }).click();
+    await expect(page.getByText(`Showing ${offset + 1}–`)).toBeVisible();
+  }
+  const offeredOn = page.url();
   await section.getByText(`Edit ${name}`, { exact: true }).click();
   await section
     .getByLabel("Indicative price (KES). Leave blank for none")
@@ -203,14 +274,49 @@ test("service types can be priced, repriced, cleared and retired from the public
     .fill("");
   await section.getByRole("button", { name: `Save ${name}` }).click();
   await expect(section).toContainText("No indicative price");
+  expect(page.url()).toBe(offeredOn);
 
   await section.getByRole("button", { name: `Retire ${name}` }).click();
   await expect(section.getByText("Retired", { exact: true })).toBeVisible();
+  await expect(current).toHaveText(
+    "Retired: it is not on the public request form or walk-in intake. Existing requests and jobs keep it.",
+  );
+  await expect(section).toContainText("No indicative price");
+  // Retiring moved it at least a full page, off the page it was retired from.
+  await page.goto(offeredOn);
+  await expect(page.getByText(/^Showing \d+–\d+ of \d+$/)).toBeVisible();
+  await expect(section).toHaveCount(0);
   await page.goto(`${shop}/services`);
   await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  await expect(service.getByRole("option", { name, exact: true })).toHaveCount(
+    0,
+  );
+
   await page.goto(`${erp}/services/types`);
+  const find = page.getByRole("search", { name: "Find service types" });
+  await find.getByLabel("Name of the service").fill(name);
+  await find.getByRole("button", { name: "Apply filters" }).click();
+  await expect(section.getByText("Retired", { exact: true })).toBeVisible();
   await section.getByRole("button", { name: `Reactivate ${name}` }).click();
   await expect(section.getByText("Offered", { exact: true })).toBeVisible();
+  await expect(current).toHaveText(
+    "Offered: customers can choose it on the public request form.",
+  );
+  await page.getByRole("link", { name: "Back to all services" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Services offered" }),
+  ).toBeVisible();
+  await expect(page.getByText(/^Showing 1–\d+ of \d+$/)).toBeVisible();
+  await page.goto(`${shop}/services`);
+  await expect(service.getByRole("option", { name, exact: true })).toHaveCount(
+    1,
+  );
+  await service.selectOption({ label: name });
+  await expect(page.locator("#service-type-hint")).toContainText(
+    "No indicative price for this service",
+  );
+  // Leave it retired so repeated runs never crowd the public form's 200-service listing.
+  expect((await retire(id!)).ok()).toBeTruthy();
 });
 
 test("a two-line quote keeps its entries on error and reaches the customer with exact totals", async ({

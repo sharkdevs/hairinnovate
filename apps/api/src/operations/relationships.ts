@@ -200,7 +200,7 @@ export class RelationshipService {
   }
 
   async lists(actor: Staff, query: unknown) {
-    const { offset, limit, q, id } = input.parse(input.tradeSearch, query);
+    const { offset, limit, q, id } = input.parse(input.savedSearch, query);
     const where = {
       branchId: branch(actor),
       active: true,
@@ -221,7 +221,7 @@ export class RelationshipService {
   }
 
   async baseLists(actor: Staff, query: unknown) {
-    const { offset, limit, q, id } = input.parse(input.tradeSearch, query);
+    const { offset, limit, q, id } = input.parse(input.savedSearch, query);
     const where = {
       active: true,
       currency: "KES",
@@ -367,7 +367,7 @@ export class RelationshipService {
   }
 
   async accounts(actor: Staff, query: unknown) {
-    const { offset, limit, q, id } = input.parse(input.tradeSearch, query);
+    const { offset, limit, q, id } = input.parse(input.savedSearch, query);
     const where = {
       priceList: { branchId: branch(actor) },
       ...(id ? { id } : {}),

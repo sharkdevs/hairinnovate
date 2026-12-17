@@ -241,8 +241,9 @@ export async function newServiceType(_: Result, f: FormData): Promise<Result> {
   await requirePerm("services.manage");
   const price = text(f, "price", 18);
   if (price) await requirePerm("prices.edit");
+  let added: { id: string };
   try {
-    await call("admin/service-types", "POST", {
+    added = await call<{ id: string }>("admin/service-types", "POST", {
       name: text(f, "name", 100),
       kind: text(f, "kind", 12),
       ...(price ? { indicativePrice: price, currency: "KES" } : {}),
@@ -252,7 +253,14 @@ export async function newServiceType(_: Result, f: FormData): Promise<Result> {
       return { error: "Another service already uses that name." };
     return { error: issue(e) };
   }
-  redirect("/services/types");
+  showServiceType(added.id);
+}
+// The list puts offered services first and then sorts by name, so adding, renaming, retiring or
+// reactivating can move a service to another page (even within a name search). Show that exact
+// record by its id instead; the page reports its current state rather than restating the action.
+function showServiceType(id: string): never {
+  revalidatePath("/services/types");
+  redirect(`/services/types?${new URLSearchParams({ service: id })}`);
 }
 export async function editServiceType(
   id: string,
@@ -276,13 +284,20 @@ export async function editServiceType(
       changes.indicativePrice = price;
   }
   if (!Object.keys(changes).length) return { message: "No changes to save." };
+  let saved: { id: string };
   try {
-    await call(`admin/service-types/${seg(id)}`, "PATCH", changes);
+    saved = await call<{ id: string }>(
+      `admin/service-types/${seg(id)}`,
+      "PATCH",
+      changes,
+    );
   } catch (e) {
     if (e instanceof StaffError && e.status === 409)
       return { error: "Another service already uses that name." };
     return { error: issue(e) };
   }
+  if (changes.name) showServiceType(saved.id);
+  // A price change keeps the service in place, so the confirmation stays with this form.
   revalidatePath("/services/types");
   return { message: "Service saved." };
 }
@@ -292,15 +307,15 @@ export async function setServiceActive(
   _: Result,
 ): Promise<Result> {
   await requirePerm("services.manage");
+  let changed: { id: string };
   try {
-    await call(`admin/service-types/${seg(id)}`, "PATCH", { active });
+    changed = await call<{ id: string }>(
+      `admin/service-types/${seg(id)}`,
+      "PATCH",
+      { active },
+    );
   } catch (e) {
     return { error: issue(e) };
   }
-  revalidatePath("/services/types");
-  return {
-    message: active
-      ? "Service reactivated. Customers can request it again."
-      : "Service retired. It no longer appears on the public request form.",
-  };
+  showServiceType(changed.id);
 }

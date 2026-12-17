@@ -364,6 +364,10 @@
   gap: 0.5rem 1.5rem;
   min-width: 0;
 }
+.care-row > .care-row-notice {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .care .care-inline > summary {
   display: inline-flex;
   align-items: center;

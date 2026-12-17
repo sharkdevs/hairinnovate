@@ -255,17 +255,27 @@ export class JobService {
   }
 
   async allTypes(query: unknown) {
-    const { skip, take } = page(query);
+    const {
+      offset,
+      limit,
+      q,
+      id: typeId,
+    } = input.parse(input.savedSearch, query);
+    const where = {
+      ...(q ? { name: contains(q) } : {}),
+      ...(typeId ? { id: typeId } : {}),
+    };
     const [rows, total] = await this.db.$transaction([
       this.db.serviceType.findMany({
+        where,
         select: { ...publicType, active: true },
         orderBy: [{ active: "desc" }, { name: "asc" }, { id: "asc" }],
-        skip,
-        take: take + 1,
+        skip: offset,
+        take: limit + 1,
       }),
-      this.db.serviceType.count(),
+      this.db.serviceType.count({ where }),
     ]);
-    return pageOf(rows, total, skip, take);
+    return pageOf(rows, total, offset, limit);
   }
 
   newType(actor: Staff, raw: unknown) {

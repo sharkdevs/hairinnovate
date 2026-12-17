@@ -248,7 +248,7 @@ const search = z.string().trim().max(80).optional();
 export const customerSearch = pagination.extend({ q: search });
 export const recordSearch = pagination.extend({ q: search });
 // A screen returning to the record it just saved names it by id, not by a name that may be shared.
-export const tradeSearch = recordSearch.extend({ id: uuid.optional() });
+export const savedSearch = recordSearch.extend({ id: uuid.optional() });
 export const requestQueue = pagination.extend({
   q: search,
   status: z.enum(["REQUESTED", "RECEIVED"]).optional(),
