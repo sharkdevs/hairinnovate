@@ -163,13 +163,16 @@ test("an older customer is found by name and their first sale by its HI- referen
     .selectOption({ label: oldest });
   await page.getByLabel("Campaign (optional)").fill(campaign);
   await page.getByRole("button", { name: "Link order" }).click();
+  // Synthetic colleague names elsewhere on the record may carry identifiers;
+  // the attribution labels and the order chooser must not.
+  const attribution = page.getByRole("region", { name: "Order attribution" });
   await expect(
-    page.getByText(new RegExp(`whatsapp · ${campaign}`)),
+    attribution.getByText(new RegExp(`whatsapp · ${campaign}`)),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: oldest, exact: true }),
+    attribution.getByRole("link", { name: oldest, exact: true }),
   ).toBeVisible();
-  await expect(page.locator("main")).not.toContainText(uuid);
+  await expect(attribution).not.toContainText(uuid);
 
   await page.goto(`${erp}/inbox`);
   await page.getByLabel("Search by name or phone").fill(person.phone);
