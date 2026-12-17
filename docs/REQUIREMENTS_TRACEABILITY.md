@@ -59,4 +59,17 @@ The private tracking receipt and the public product link serve different purpose
 
 Browser filenames in this table are under `tests/e2e`. [Platform CI on `b6b2f69`](https://github.com/sharkdevs/hairinnovate/actions/runs/49664693471) and [Platform CI on `617d5d9`](https://github.com/sharkdevs/hairinnovate/actions/runs/49674401731) recorded 54/54 browser journeys per Chromium project (desktop and mobile), 76 unit and 102 PostgreSQL/HTTP cases on those revisions. The latter also checked the phone layout of the report tables. Those synthetic results do not verify later storefront or importer changes or constitute merchant UAT sign-off. An HTTP success, a worker heartbeat or a discovered test is not a completed browser journey. A rollback must keep the database and applied migration history, not downgrade the schema.
 
+The 2026-12-17 ERP redesign changes presentation, not these rules. It adds the following checks:
+
+- `staff-desk-a11y.spec.ts`: axe and no horizontal page scroll on the service desk, intake, job card, assigned work, customer, inbox record and trade pages.
+- `staff-directory.spec.ts`: first-access guidance on the sign-in page and member details in the redesigned staff register.
+- `catalogue-review.spec.ts` and `stockroom.spec.ts`: removing one register filter chip keeps the others, and the searched SKU shows its own price; purchase orders show received progress.
+- `journeys.spec.ts`: on a phone, the dashboard's order sources fit their region with labels intact.
+- `sales-report.spec.ts` and `tests/unit/sales-report.test.ts`: the keyboard-readable daily trend by Nairobi date, including a leap day, and changes against the preceding period.
+- `tests/integration/commerce.test.ts`: the overview's `daily` and `previous` rows split Nairobi days and the preceding interval without multiplying split tenders or assigning currencies.
+- `trade.spec.ts` and `surfaces.spec.ts`: the dashboard channel and source sections show for permitted roles only.
+- `tests/unit/order-selection.test.ts`: the order register's tri-state selection, exact per-currency totals and copied references.
+- `tests/unit/openapi.test.ts`: every API route is tagged, summarised and documented with its responses, parameters and access.
+- `tests/integration/platform.test.ts`: the signed-in principal names only the actor's own branch and roles.
+
 Campaign handoff (integrations §08 Analytics) adds UTM content and term, a conservative landing label and a bare referral host to the order through the existing session cookie and checkout attribution input. `tests/unit/campaign.test.ts` covers approved surfaces, URL/credential stripping, phone-shaped and same-site rejection, and keeping the first landing. `tests/integration/campaign.test.ts` covers staff-only detail, an identical retry, the untagged shape, invalid input before any order or hold, and database checks. `tests/e2e/campaign.spec.ts` follows a tagged landing through router, purpose and sec-purpose prefetches, private routes and navigation to the staff order, and shows the context is absent from private tracking.

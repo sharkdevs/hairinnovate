@@ -25,6 +25,23 @@ The pilot database is at migration 009 (see the [status log](IMPLEMENTATION_STAT
 
 **Domain events.** Orders, payments, stock and jobs record events in the same transaction as each change. Only notice requests have a consumer: the worker's offline notice drain. On the pilot at the `b6b2f69` refresh, all 5 notice requests were processed and 530 events of 23 other types were unprocessed. These are not undelivered messages. A relay, a retention period and any external integration for them need a decision before staging.
 
+## Gaps found by the persona journeys
+
+The 2026-12-17 persona recordings ran every customer type and staff role through the storefront and ERP on synthetic data (see the [status log](IMPLEMENTATION_STATUS.md#erp-redesign-2026-12-17)). Each journey completed what exists and recorded these product gaps instead of simulating them:
+
+- **Registered customer:**
+  - There is no sign-up; only a pre-issued account can sign in.
+  - The account page lists no past orders, and the customer cannot view or change their details or marketing opt-ins.
+  - Retail checkout ignores the signed-in account: name and phone are typed again, and the order is matched by phone.
+  - There is no “order again” action.
+- **Trade buyer:** no credit limit, payment terms or credit approval screen; credit stays disabled pending policy ([D06](DECISIONS.md)). There is no running balance or statement per trade account; balances exist per order only.
+- **Service customer:** intake shows an on-screen custody receipt, but settlement and handover issue no printable receipt. The receipt page prints sales orders only.
+- **WhatsApp enquiry:**
+  - The inbox cannot reply. No account is connected and live messaging is off, per the messaging gate above.
+  - A conversation names its contact but does not link to the customer record.
+- **Procurement to shelf:** the inventory role cannot receive against a purchase order. Its receipt form has no purchase-order field, and the purchase-order receipt needs `procurement.manage`, so purchasing posts it.
+- **Administration:** roles are set when a staff account is created and cannot be changed afterwards. The update accepts only enabling or disabling.
+
 ## Pilot approval checklist
 
 None of these is implied by a green run or the local preview:

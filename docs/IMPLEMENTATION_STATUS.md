@@ -140,6 +140,38 @@ Hosted runs use disposable PostgreSQL and synthetic data. The figures below are 
     - The shop was switched the same way at 14:48 UTC and served again 20 seconds later. The same check on the preview at 320 px matched: 19 one-line amounts and 19 one-line counts, all inside, with no page overflow. The fingerprint was again unchanged.
     - When a product's lowest price is a “From” price, the line breaks at the space before the amount at every width (390 px included), leaving “From” above an unbroken amount. That is unchanged by these rules.
   - ERP-only switch (after `ef7ecb5` passed): only the preview ERP was restarted, at 16:24 UTC, onto the staged `2db0ef1` build. It served sign-in again about 18 seconds later, with the dated staff banner and the inert editor code in its served scripts. The shop and API were not restarted and kept serving. The `hair_merchant` fingerprint matched the after-import record before and after the restart, and there was no merchant sign-in.
+  - Host interruption at about 23:35 EAT on 2026-12-16 (20:35 UTC): the host stopped every process attached to the operator's session, including the preview API on 4100 and the `hair_merchant` cluster. The detached shop and ERP previews kept running. The cluster restarted with ordinary crash recovery, and the API restarted from its unchanged build, both now detached. The fingerprint still matched the after-import record.
+
+## ERP redesign (2026-12-17)
+
+User-directed: the staff ERP is restyled end to end from three reference images (sign-in, the primary dashboard and a register). The storefront is unchanged. These records are engineering verification on synthetic data, not UAT or a deployment.
+
+- **Increments after `424ded3`:**
+  - Foundation: self-hosted Manrope variable and line icons (`8545c14`); the branded sign-in with first-access guidance and root metadata (`ac7969c`).
+  - Identity: staff and audit registers (`6af108a`); the signed-in member's branch name and roles added to the authorized principal (`2e68196`).
+  - Feature screens:
+    - catalogue and stock registers (`a163b3c`, `c4fd2d7`);
+    - dashboard and sales-report trends (`6c5f001`, `28e22c3`), built on additive `daily` and `previous` rows on the existing branch overview response, with no migration (`4eefa92`);
+    - the lavender-framed shell with permission-filtered quick find and the shared control system (`3b56ab4`);
+    - sales register, order detail, POS, payment review and receipt (`d4dc148`);
+    - care and service screens (`d99d61e`).
+  - Release and API: release packaging of the new ERP components and public assets, which the candidate probe now fetches (`6dd0267`); OpenAPI metadata for every route, 130 operations and 11 tags, with `/api/docs` still 404 under `APP_ENV=production` (`37d1ea5`).
+  - Layout fixes (`ed633ea`, `ed4b2cd`, `96d7f0e`, `6503b13`, `405c4eb`, `98d3c21`) and tests (`caa35b3`, `5ed399d`).
+- **Local verification**, off the preview ports on synthetic `hair_test` (API 4500, shop 3500, ERP 3504), never against `hair_merchant`:
+  - Browser suite on `6503b13` plus `5ed399d`: **126 of 126** (63 chromium, 63 mobile).
+    - On the build before `5ed399d`, desktop `trade.spec.ts:127` failed because the redesigned dashboard had replaced the “Sales and collections” table. The data itself was correct (Trade Orders: 8).
+    - The journey now reads the “Channel performance” section and the order-source region, and `surfaces.spec.ts` checks that sales staff see neither section.
+  - `405c4eb` (row hover tint) and `98d3c21` (trade price-list header) change only CSS.
+    - After `405c4eb`, `staff-desk-a11y.spec.ts` passed 4/4 on both projects.
+    - **Orders** at 320, 390, 768, 1024, 1060, 1280 and 1440 px: no page overflow, and status, payment and total stayed visible. The select-all box showed mixed, then selected 30 of 30; the selection bar stayed clear of the last row, and Escape cleared it.
+    - Dashboard order sources stayed on one line at 320 and 390 px.
+  - PostgreSQL/HTTP: 104/104 on `caa35b3`. After the OpenAPI pick, `openapi.test.ts` passed 1/1 and `platform.test.ts` 7/7.
+  - At `98d3c21`: 103 unit and 104 PostgreSQL/HTTP cases passed, as did formatting, lint, `db:validate` and the ERP, API and test typechecks.
+- **Persona journey recordings** on the same off-port build, from the storefront through the ERP and back to what the customer sees:
+  - Ten journeys on desktop at 1440 px, five of them also on a phone profile: guest shopper, registered customer, trade buyer, service customer, WhatsApp enquiry, walk-in POS, procurement to shelf, manager, administrator, and a tour of all nine staff roles with one allowed and one refused action each. Every clip completed, using simulated test payments and synthetic accounts, with passwords and private codes kept off screen.
+  - They are private operator evidence, kept outside Git, CI artifacts and pull requests.
+  - The product gaps they exposed are listed in the [release gates](KNOWN_GAPS.md#gaps-found-by-the-persona-journeys).
+- **Hosted gates and the preview.** The hosted gates for this work are the Actions runs of its own pushed head. Until a reviewed switch, the preview keeps its `eb971d0` API and `2db0ef1` ERP.
 
 ## Top remaining priorities
 
