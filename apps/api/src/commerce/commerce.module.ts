@@ -217,6 +217,48 @@ export class CommerceController {
     return this.commerce.account(bearer(req));
   }
 
+  @Endpoint("Review your pilot account settings", {
+    description:
+      "Synthetic pilot only. Shows the latest recorded MARKETING choice for each channel, whether recorded by staff or by this buyer. No choice is not a grant.",
+    auth: "customer",
+    response: docs.buyerSettings,
+    errors: [401, [404, "Self-service is disabled."]],
+  })
+  @Public()
+  @Get("store/account/settings")
+  @PrivateResponse()
+  settings(@Req() req: Request) {
+    return this.commerce.settings(bearer(req));
+  }
+
+  @Endpoint("Correct your pilot name or record one marketing choice", {
+    description:
+      "Synthetic pilot only. Use the settings version and exactly one change. Contact identifiers, sign-in and transactional preferences do not change. No message is scheduled or sent. A retry confirms the original command, not the latest preference; read the settings again. Live wording, contact verification and retention require approval.",
+    auth: "customer",
+    headers: [idempotencyKey()],
+    body: dto.buyerChange,
+    response: docs.changeRecorded,
+    errors: [
+      badKey,
+      401,
+      [404, "Self-service is disabled."],
+      [
+        409,
+        "Settings changed or command key already used for different input.",
+      ],
+    ],
+  })
+  @Public()
+  @Patch("store/account/settings")
+  @PrivateResponse()
+  changeSettings(
+    @Req() req: Request,
+    @CommandKey() key: string,
+    @Body() body: unknown,
+  ) {
+    return this.commerce.changeSettings(bearer(req), key, body);
+  }
+
   @Endpoint("Check out at retail prices with your account", {
     description:
       "Same retail cart review and hold as POST /checkout. The verified session supplies the contact. Repeat the accountKey from GET /store/account and the unchanged cart review. A matching retry returns the original order.",

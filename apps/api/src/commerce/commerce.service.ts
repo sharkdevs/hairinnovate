@@ -1,11 +1,13 @@
 import type { CounterReceipt } from "@hair/contracts/counter";
 import type { BuyerAccount, BuyerOrders } from "@hair/contracts/account";
+import { buyerSettingsEnabled } from "@hair/config";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { createHmac } from "node:crypto";
 import { type PrismaClient } from "@prisma/client";
 import { Db } from "../db";
 import { verifiedBuyer } from "../operations/buyer";
 import { pageOf } from "../operations/db-helpers";
+import { buyerSettings, changeBuyerSettings } from "./buyer-settings";
 import { staffAttribution } from "./campaign";
 import {
   newCart,
@@ -86,8 +88,22 @@ export class CommerceService {
   account(token: string): Promise<BuyerAccount> {
     return commerceTx(this.db, async (tx) => {
       const buyer = await verifiedBuyer(tx, token);
-      return { ...buyer, accountKey: fingerprint(buyer) };
+      return {
+        ...buyer,
+        accountKey: fingerprint(buyer),
+        settingsEnabled: buyerSettingsEnabled(process.env),
+      };
     });
+  }
+  settings(token: string) {
+    return commerceTx(this.db, (tx) => buyerSettings(tx, token), {
+      isolationLevel: "RepeatableRead",
+    });
+  }
+  changeSettings(token: string, key: string | undefined, body: unknown) {
+    return commerceTx(this.db, (tx) =>
+      changeBuyerSettings(tx, token, key, body),
+    );
   }
   checkoutAccount(
     token: string | undefined,

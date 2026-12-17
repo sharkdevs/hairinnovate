@@ -6,6 +6,15 @@ export interface BuyerAccount {
   phone: string;
   /** Contact review precondition, never a substitute for a buyer session. */
   accountKey: string;
+  settingsEnabled: boolean;
+}
+
+export type MarketingChannel = "SMS" | "WHATSAPP" | "EMAIL";
+export interface BuyerSettings {
+  name: string;
+  phone: string;
+  version: string;
+  marketing: Record<MarketingChannel, boolean | null>;
 }
 
 export interface BuyerOrders {

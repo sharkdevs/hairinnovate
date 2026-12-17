@@ -75,6 +75,18 @@ export const tradeCheckout = checkout.omit({ customer: true });
 export const accountCheckout = tradeCheckout.extend({
   accountKey: checkout.shape.reviewKey,
 });
+const version = checkout.shape.reviewKey;
+export const buyerChange = z.union([
+  z.strictObject({
+    version,
+    name: checkout.shape.customer.shape.name.regex(/^[^\p{Cc}]+$/u),
+  }),
+  z.strictObject({
+    version,
+    channel: z.enum(["SMS", "WHATSAPP", "EMAIL"]),
+    granted: z.boolean(),
+  }),
+]);
 export const orderAgain = z.strictObject({
   orderNumber,
   cartId: uuid.optional(),

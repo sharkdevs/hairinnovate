@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { OfflineNoticeView } from "../../packages/contracts";
+import type { BuyerSettings } from "../../packages/contracts/account";
 import { makeApp } from "../../apps/api/src/application";
 import { tokenHash } from "../../apps/api/src/auth/password";
 import { CommerceService } from "../../apps/api/src/commerce/commerce.service";
@@ -204,6 +205,168 @@ const deliveryState = (id: string) =>
     include: { receipt: true },
   });
 type DeliveryState = Awaited<ReturnType<typeof deliveryState>>;
+
+test("account corrections and explicit pilot choices are self-only, sequenced with staff consent and never enqueue a message", async () => {
+  const c = await contact();
+  const another = await contact();
+  const session = async (customerId: string) => {
+    const token = randomBytes(32).toString("base64url");
+    await db.customerSession.create({
+      data: {
+        customerId,
+        tokenHash: tokenHash(token),
+        expiresAt: new Date(Date.now() + 300000),
+      },
+    });
+    return token;
+  };
+  const token = await session(c.id);
+  const second = await session(another.id);
+  const url = `${base}/store/account/settings`;
+  const request = (who: string, body?: unknown, key: string = randomUUID()) =>
+    fetch(url, {
+      method: body ? "PATCH" : "GET",
+      headers: {
+        authorization: `Bearer ${who}`,
+        "content-type": "application/json",
+        "Idempotency-Key": key,
+      },
+      body: JSON.stringify(body),
+    });
+  const settings = async (who = token): Promise<BuyerSettings> => {
+    const response = await request(who);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    return response.json();
+  };
+  assert.equal((await request(lead)).status, 401);
+  await consent(c.id, true, "SMS", "TRANSACTIONAL");
+  const initial = await settings();
+  assert.deepEqual(initial.marketing, {
+    SMS: null,
+    WHATSAPP: null,
+    EMAIL: null,
+  });
+  assert.ok(!JSON.stringify(initial).includes(proof));
+  const change = { version: initial.version, name: "  Synthetic corrected  " };
+  for (const extra of [
+    { phone: another.phone },
+    { email: "mail@example.invalid" },
+    { customerId: another.id },
+    { channel: "SMS", granted: true },
+    { name: "  " },
+    { name: "a".repeat(121) },
+  ])
+    assert.equal((await request(token, { ...change, ...extra })).status, 400);
+  assert.equal((await request(second, change)).status, 409);
+  const key = randomUUID();
+  const results = await Promise.all([
+    request(token, change, key),
+    request(token, change, key),
+  ]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    [200, 200],
+  );
+  const updated = await settings();
+  assert.equal(updated.name, "Synthetic corrected");
+  assert.equal(updated.phone, c.phone);
+  assert.deepEqual(updated.marketing, initial.marketing);
+  assert.equal((await settings(second)).name, another.name);
+  const audit = await db.auditEvent.findMany({
+    where: { entityId: c.id, action: "customer.name-corrected" },
+  });
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0]?.actorId, null);
+  assert.deepEqual(audit[0]?.details, { buyerId: c.id });
+  const grant = { version: updated.version, channel: "SMS", granted: true };
+  for (const extra of [
+    { granted: "false" },
+    { granted: null },
+    { channel: "PHOTO" },
+    { purpose: "TRANSACTIONAL" },
+    { actorId: manager.id },
+  ])
+    assert.equal((await request(token, { ...grant, ...extra })).status, 400);
+  const choice = randomUUID();
+  assert.equal((await request(token, grant, choice)).status, 200);
+  const opted = await settings();
+  assert.deepEqual(opted.marketing, { SMS: true, WHATSAPP: null, EMAIL: null });
+  await consent(c.id, false, "SMS", "MARKETING");
+  assert.equal(
+    (await request(token, { ...grant, version: opted.version })).status,
+    409,
+  );
+  assert.equal((await request(token, grant, choice)).status, 200);
+  const latest = await settings();
+  assert.equal(latest.marketing.SMS, false);
+  const withdrawal = {
+    version: latest.version,
+    channel: "WHATSAPP",
+    granted: false,
+  };
+  const parallel = await Promise.all([
+    request(token, withdrawal),
+    request(token, withdrawal),
+  ]);
+  assert.deepEqual(parallel.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual((await settings()).marketing, {
+    SMS: false,
+    WHATSAPP: false,
+    EMAIL: null,
+  });
+  const rows = await db.customerConsent.findMany({
+    where: { customerId: c.id },
+    orderBy: { sequence: "asc" },
+  });
+  assert.deepEqual(
+    rows.map((r) => [
+      r.channel,
+      r.purpose,
+      r.granted,
+      r.actorId,
+      r.buyerActorId,
+    ]),
+    [
+      ["SMS", "TRANSACTIONAL", true, manager.id, null],
+      ["SMS", "MARKETING", true, null, c.id],
+      ["SMS", "MARKETING", false, manager.id, null],
+      ["WHATSAPP", "MARKETING", false, null, c.id],
+    ],
+  );
+  for (const invalid of [
+    { buyerActorId: another.id },
+    { buyerActorId: c.id, actorId: manager.id },
+    { buyerActorId: c.id, purpose: "TRANSACTIONAL" as const },
+    {},
+  ])
+    await assert.rejects(
+      db.customerConsent.create({
+        data: {
+          customerId: c.id,
+          channel: "SMS",
+          granted: true,
+          evidence: proof,
+          purpose: "MARKETING",
+          ...invalid,
+        },
+      }),
+      /consent_actor/,
+    );
+  assert.deepEqual(await register(c.id), []);
+  await db.customerSession.deleteMany({ where: { customerId: c.id } });
+  assert.equal((await request(token, grant, choice)).status, 401);
+  assert.equal((await request(token)).status, 401);
+  const snapshot = process.env.CATALOGUE_SNAPSHOT_DATE;
+  try {
+    process.env.CATALOGUE_SNAPSHOT_DATE = "2026-11-18";
+    assert.equal((await request(second)).status, 404);
+    assert.equal((await request(second, change)).status, 404);
+  } finally {
+    if (snapshot === undefined) delete process.env.CATALOGUE_SNAPSHOT_DATE;
+    else process.env.CATALOGUE_SNAPSHOT_DATE = snapshot;
+  }
+});
 
 test("checkout, verified payment failure/retry and delivery transitions produce one offline receipt per notice even on replay", async () => {
   const c = await contact();

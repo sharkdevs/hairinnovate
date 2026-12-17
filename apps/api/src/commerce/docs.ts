@@ -150,7 +150,26 @@ export const account = objectOf({
   name: text(),
   phone: text(),
   accountKey: text("Contact review precondition; not a credential."),
+  settingsEnabled: {
+    type: "boolean",
+    description: "Self-service is available only in the synthetic pilot.",
+  },
 });
+const marketingChoice = nullable({
+  type: "boolean",
+  description: "Null means no choice recorded. Only true is a grant.",
+});
+export const buyerSettings = objectOf({
+  name: text(),
+  phone: text("Read-only sign-in phone."),
+  version: text("Precondition for a single correction or explicit choice."),
+  marketing: objectOf({
+    SMS: marketingChoice,
+    WHATSAPP: marketingChoice,
+    EMAIL: marketingChoice,
+  }),
+});
+export const changeRecorded = objectOf({ recorded: { type: "boolean" } });
 export const buyerOrders = pagedOf(
   objectOf({
     orderNumber: text(),

@@ -34,6 +34,7 @@ model Customer {
   branches      CustomerBranch[]
   addresses     CustomerAddress[]
   consents      CustomerConsent[]
+  ownChoices    CustomerConsent[]       @relation("BuyerConsent")
   jobs          ServiceJob[]
   tradeAccounts TradeAccount[]
   conversations Conversation[]
@@ -73,8 +74,10 @@ model CustomerConsent {
   purpose    ConsentPurpose
   granted    Boolean
   evidence   String         @db.VarChar(300)
-  actorId    String         @db.Uuid
-  actor      User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actorId    String?        @db.Uuid
+  actor      User?          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  buyerActorId String?      @db.Uuid
+  buyerActor Customer?      @relation("BuyerConsent", fields: [buyerActorId], references: [id], onDelete: Restrict)
   sequence   BigInt         @unique @default(autoincrement())
   createdAt  DateTime       @default(now()) @db.Timestamptz(3)
   notices    Notification[]
