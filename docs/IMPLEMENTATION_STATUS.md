@@ -237,7 +237,7 @@ These records are engineering verification on synthetic data, not UAT or a deplo
   - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110113): passed.
   - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110063): both drift comparisons “No difference detected.”; 108 unit and 113 PostgreSQL/HTTP cases and five builds; 144 of 144 browser cases; “Browser evidence accepted: 72 discovered journeys passed once on chromium and mobile.”; the production dependency audit reported “No known vulnerabilities found”.
   - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110065): the candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
-- **Pilot location setting** (`6aa8688`): the shop catalogue and checkout now read the location through one rule. Unset or empty means `NBO-SHOP`; any other value must name an active location exactly. The seed and the importer still refuse to run without a code.
+- **Pilot location setting** (`6aa8688`): the shop catalogue and checkout now read the location through one rule. Unset or empty means `NBO-SHOP`; any other value must name an active location exactly. The synthetic seed needs no code; the merchant `--baseline` seed and the importer still refuse to run without one.
   - `tests/integration/catalogue.test.ts` compares the product page, the product list and the cart's stock count for an unset, empty and explicit code. It also checks that an inactive explicit location shows 0 and that checkout answers 503 instead of falling back.
   - Before the fix, the test failed on the empty case: the shop showed 0, while checkout showed 3. After the fix it passes.
   - Verified on a separate, freshly seeded loopback `hair_test` (port 55436), not on the rehearsal or regression databases:
@@ -248,7 +248,7 @@ These records are engineering verification on synthetic data, not UAT or a deplo
     - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/50001765823): passed.
     - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/50001765887): both drift comparisons “No difference detected.”; 108 unit and 114 PostgreSQL/HTTP cases, including the new one, and five builds; 144 of 144 browser cases; “Browser evidence accepted: 72 discovered journeys passed once on chromium and mobile.”; the production dependency audit reported “No known vulnerabilities found”.
     - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/50001765795): the previous, candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
-  - The persona recordings above were made on `8874dfe` and were not re-made for this fix.
+  - No recording was re-made for this fix. The nine refreshed takes above were recorded on `8874dfe`; the six retained takes are older.
 
 ## Top remaining priorities
 
