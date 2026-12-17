@@ -5,7 +5,35 @@ import {
   matchNote,
   withSelected,
 } from "../../apps/erp/lib/customer-options";
+import { savedRecordId } from "../../apps/erp/lib/record-id";
 import { readTradeLines } from "../../apps/erp/lib/trade-lines";
+import { uuid } from "../../apps/api/src/operations/input";
+
+test("a saved-record return address accepts exactly the ids the API accepts", () => {
+  const cases = [
+    crypto.randomUUID(),
+    crypto.randomUUID().toUpperCase(),
+    "00000000-0000-0000-0000-000000000000",
+    "ffffffff-ffff-ffff-ffff-ffffffffffff",
+    "12345678-1234-7234-a234-123456789012",
+    // Hex-shaped but refused by the API: version 0 or 9, variant c or 7.
+    "12345678-1234-0234-8234-123456789012",
+    "12345678-1234-9234-8234-123456789012",
+    "12345678-1234-4234-c234-123456789012",
+    "12345678-1234-4234-7234-123456789012",
+    "not-an-id",
+    "",
+  ];
+  for (const value of cases)
+    assert.equal(
+      savedRecordId(value) === value,
+      uuid.safeParse(value).success,
+      value,
+    );
+  const id = crypto.randomUUID();
+  assert.equal(savedRecordId([id, "other"]), id);
+  assert.equal(savedRecordId(undefined), undefined);
+});
 
 const form = (rows: [string, string, string][]) => {
   const f = new FormData();

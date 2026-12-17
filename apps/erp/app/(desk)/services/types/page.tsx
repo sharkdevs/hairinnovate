@@ -4,6 +4,8 @@ import { ActionForm, Submit } from "@hair/ui/forms";
 import { call, has, requirePerm } from "@/lib/api";
 import type { Paged, ServiceType } from "@/lib/jobs";
 import { readQueue, type Params } from "@/lib/queue";
+import { savedRecordId } from "@/lib/record-id";
+import { savedRecord } from "@/lib/saved-record";
 import { Pager, QueueControls } from "@/components/queue-controls";
 import { Lozenge } from "@/components/care";
 import {
@@ -13,8 +15,6 @@ import {
 } from "@/lib/service-actions";
 
 const keys = { q: "q", status: "status", offset: "offset" };
-const serviceId =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value) ?? "";
 
@@ -54,12 +54,9 @@ export default async function ServiceTypes({
     found: ServiceType | undefined,
     current: string | null = null;
   if (selected) {
-    found = serviceId.test(selected)
-      ? (
-          await call<Paged<ServiceType>>(
-            `admin/service-types?${new URLSearchParams({ id: selected, limit: "1" })}`,
-          )
-        ).items[0]
+    const id = savedRecordId(selected);
+    found = id
+      ? (await savedRecord<ServiceType>("admin/service-types", id)).items[0]
       : undefined;
     current = found ? await publicState(found) : null;
   } else {

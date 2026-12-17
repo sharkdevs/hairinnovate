@@ -19,6 +19,8 @@ import {
   type QueueState,
 } from "@/lib/queue";
 import { tradeChange } from "@/lib/relationships-actions";
+import { savedRecordId } from "@/lib/record-id";
+import { savedRecord } from "@/lib/saved-record";
 type Base = {
   id: string;
   name: string;
@@ -52,8 +54,6 @@ const listKeys = { q: "lq", status: "ls", offset: "lo" };
 const baseKeys = { q: "bq", status: "bs", offset: "bo" };
 // A save returns here with the exact record it created or changed, by id.
 const savedKeys = ["bid", "lid", "aid"];
-const uuidShape =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function Trade({
   searchParams,
 }: {
@@ -64,33 +64,23 @@ export default async function Trade({
     accountState = readQueue(params, accountKeys, "ALL", ["ALL"]),
     listState = readQueue(params, listKeys, "ALL", ["ALL"]),
     baseState = readQueue(params, baseKeys, "ALL", ["ALL"]);
-  const savedId = (key: string) => {
-    const value = params[key];
-    return typeof value === "string" && uuidShape.test(value)
-      ? value
-      : undefined;
-  };
   const saved = {
-    base: savedId("bid"),
-    list: savedId("lid"),
-    account: savedId("aid"),
+    base: savedRecordId(params.bid),
+    list: savedRecordId(params.lid),
+    account: savedRecordId(params.aid),
   };
   // Searching, paging or clearing returns to the ordinary first page by name.
   const browse: Params = Object.fromEntries(
     Object.entries(params).filter(([key]) => !savedKeys.includes(key)),
   );
-  const query = (id: string | undefined, state: QueueState) =>
-    id ? `id=${id}` : queueQuery(state);
+  const read = <T,>(path: string, id: string | undefined, state: QueueState) =>
+    id
+      ? savedRecord<T>(path, id)
+      : call<Paged<T>>(`${path}?${queueQuery(state)}`);
   const [base, lists, accounts, customers, { variants }] = await Promise.all([
-    call<Paged<Base>>(
-      `admin/trade/base-price-lists?${query(saved.base, baseState)}`,
-    ),
-    call<Paged<TradeList>>(
-      `admin/trade/price-lists?${query(saved.list, listState)}`,
-    ),
-    call<Paged<Account>>(
-      `admin/trade/accounts?${query(saved.account, accountState)}`,
-    ),
+    read<Base>("admin/trade/base-price-lists", saved.base, baseState),
+    read<TradeList>("admin/trade/price-lists", saved.list, listState),
+    read<Account>("admin/trade/accounts", saved.account, accountState),
     has(u, "customers.manage")
       ? call<Paged<Option & { phone: string }>>("admin/customers?limit=100")
       : Promise.resolve(null),
