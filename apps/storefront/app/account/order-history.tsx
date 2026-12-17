@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { BuyerOrders } from "@hair/contracts/account";
 import { localDate, Money, statusLabel } from "@hair/ui";
 import { ActionForm, Submit } from "@hair/ui/forms";
+import { RetailMoney } from "@/components/retail-money";
 import { SummaryLine } from "@/components/selection-line";
 import { orderAgain } from "@/lib/account-actions";
 
@@ -39,6 +40,7 @@ export function OrderHistory({
       </div>
       {orders.items.map((order) => {
         const { orderNumber } = order;
+        const Amount = order.channel === "ONLINE" ? RetailMoney : Money;
         const key = randomUUID();
         async function repeat() {
           "use server";
@@ -69,7 +71,7 @@ export function OrderHistory({
                   key={item.variantId}
                   line={item}
                   total={
-                    <Money amount={item.lineTotal} currency={order.currency} />
+                    <Amount amount={item.lineTotal} currency={order.currency} />
                   }
                 />
               ))}
@@ -77,7 +79,7 @@ export function OrderHistory({
             <div className="row between">
               <strong>
                 Order total:{" "}
-                <Money amount={order.total} currency={order.currency} />
+                <Amount amount={order.total} currency={order.currency} />
               </strong>
               <ActionForm action={repeat}>
                 <Submit secondary>
