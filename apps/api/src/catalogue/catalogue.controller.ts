@@ -19,6 +19,7 @@ import { availableQuantity, isCatalogueImage } from "@hair/shared";
 import type { StaffPrincipal } from "@hair/contracts";
 import { Db } from "../db";
 import { Actor, Public, Requires } from "../auth/access";
+import { pilotLocationCode } from "../inventory/pilot-location";
 import {
   Endpoint,
   itemsOf,
@@ -140,7 +141,7 @@ const include = (
             location: branchId
               ? { branchId, active: true }
               : {
-                  code: process.env.PILOT_LOCATION_CODE ?? "NBO-SHOP",
+                  code: pilotLocationCode(),
                   active: true,
                   branch: { active: true },
                 },

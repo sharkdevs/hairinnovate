@@ -151,7 +151,7 @@ test("category archive and reinstatement require management permission and prese
   });
   const variantId = product.variants[0]!.id;
   const location = await db.location.findUniqueOrThrow({
-    where: { code: process.env.PILOT_LOCATION_CODE ?? "NBO-SHOP" },
+    where: { code: process.env.PILOT_LOCATION_CODE || "NBO-SHOP" },
   });
   await db.$transaction((tx) =>
     postMovement(tx, {
@@ -401,4 +401,103 @@ test("review does not turn malformed observations into links or return raw dossi
   assert.equal(items[0].priceConfidence, null);
   assert.deepEqual(items[0].attributes, { Length: 12 });
   assert.doesNotMatch(JSON.stringify(items), /javascript:|omitted/);
+});
+
+test("the shop catalogue offers the same stock checkout uses whether the pilot location is unset, empty or explicit", async () => {
+  const previous = process.env.PILOT_LOCATION_CODE;
+  const { variants, ...data } = await listing();
+  const product = await db.product.create({
+    data: { ...data, published: true, variants: { create: variants[0]! } },
+    include: { variants: true },
+  });
+  const variantId = product.variants[0]!.id;
+  const code = `EXAMPLE-${randomUUID()}`;
+  const name = "Synthetic explicit stock location";
+  const branch = await db.branch.create({
+    data: {
+      code,
+      name,
+      organisation: { create: { code, name } },
+      locations: { create: { code, name } },
+    },
+    select: { id: true, locations: { select: { id: true } } },
+  });
+  const explicit = branch.locations[0]!.id;
+  const pilot = await db.location.findUniqueOrThrow({
+    where: { code: "NBO-SHOP" },
+  });
+  await db.$transaction(async (tx) => {
+    for (const [locationId, quantityDelta] of [
+      [pilot.id, 3],
+      [explicit, 2],
+    ] as const)
+      await postMovement(tx, {
+        variantId,
+        locationId,
+        type: "OPENING",
+        quantityDelta,
+        reason: "Synthetic pilot location setting",
+        referenceId: randomUUID(),
+      });
+  });
+  const created = await request("carts", undefined, "POST", {});
+  assert.equal(created.status, 201);
+  const cart = (await created.json()) as { id: string; cartToken: string };
+  const bag = (body?: unknown) =>
+    fetch(`${base}/carts/${cart.id}${body ? "/items" : ""}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Cart-Token": cart.cartToken,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  assert.equal((await bag({ variantId, quantity: 1 })).status, 201);
+  const offered = async () => {
+    const shop = (await read(`store/products/${data.slug}`)).variants[0]
+      .available as number;
+    const listed = (
+      await read(`store/products?q=first-${data.slug}&texture=${data.slug}`)
+    ).items[0].variants[0].available as number;
+    const response = await bag();
+    assert.equal(response.status, 200);
+    const checkout = (await response.json()).stock.find(
+      (s: { variantId: string }) => s.variantId === variantId,
+    ).available as number;
+    return { shop, listed, checkout };
+  };
+  const pilotUnits = { shop: 3, listed: 3, checkout: 3 };
+  try {
+    delete process.env.PILOT_LOCATION_CODE;
+    assert.deepEqual(await offered(), pilotUnits, "unset");
+    process.env.PILOT_LOCATION_CODE = "";
+    assert.deepEqual(await offered(), pilotUnits, "empty");
+    process.env.PILOT_LOCATION_CODE = code;
+    assert.deepEqual(
+      await offered(),
+      { shop: 2, listed: 2, checkout: 2 },
+      "explicit",
+    );
+    await db.location.update({
+      where: { id: explicit },
+      data: { active: false },
+    });
+    const shop = await read(`store/products/${data.slug}`);
+    assert.equal(shop.variants[0].available, 0, "inactive explicit location");
+    assert.equal((await bag()).status, 503);
+  } finally {
+    if (previous === undefined) delete process.env.PILOT_LOCATION_CODE;
+    else process.env.PILOT_LOCATION_CODE = previous;
+    await db.branch.update({
+      where: { id: branch.id },
+      data: {
+        active: false,
+        locations: { updateMany: { where: {}, data: { active: false } } },
+      },
+    });
+    await db.product.update({
+      where: { id: product.id },
+      data: { published: false },
+    });
+  }
 });

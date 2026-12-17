@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { fingerprint, matchesCapability, money } from "./rules";
 import { read, uuid } from "./input";
 import { publishNoticeEvent as event } from "../operations/notifications";
+import { pilotLocationCode } from "../inventory/pilot-location";
 export { event };
 
 export type Tx = Prisma.TransactionClient;
@@ -194,9 +195,7 @@ export async function location(
 ) {
   const place = await tx.location.findFirst({
     where: {
-      ...(explicit
-        ? { id: explicit }
-        : { code: process.env.PILOT_LOCATION_CODE || "NBO-SHOP" }),
+      ...(explicit ? { id: explicit } : { code: pilotLocationCode() }),
       branchId: staffBranch,
       active: true,
       branch: { active: true },
