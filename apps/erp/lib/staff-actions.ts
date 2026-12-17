@@ -1,7 +1,9 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Result } from "@hair/ui/forms";
-import { call, issue, requirePerm, seg, text } from "./api";
+import { call, issue, requirePerm, seg, StaffError, text } from "./api";
+import { roleSignInChanged, sameSignIn } from "./sign-in-guard";
 export async function createStaff(_: Result, f: FormData): Promise<Result> {
   await requirePerm("users.manage");
   const password = f.get("password");
@@ -40,4 +42,34 @@ export async function staffAccess(
     return { error: issue(e) };
   }
   redirect("/team");
+}
+// expectedRole is the role the page showed; the API refuses the change if it has moved on since.
+export async function staffRole(
+  id: string,
+  expectedRole: string,
+  _: Result,
+  f: FormData,
+): Promise<Result> {
+  const u = await requirePerm("users.manage");
+  if (!sameSignIn(f, u)) return { error: roleSignInChanged };
+  const role = text(f, "role", 50);
+  if (u.id === id || !f.has("confirm") || !role)
+    return {
+      error:
+        "Choose a new role and confirm the change for another staff member.",
+    };
+  try {
+    await call(`admin/users/${seg(id)}/role`, "PUT", { expectedRole, role });
+  } catch (e) {
+    if (e instanceof StaffError && e.status === 409)
+      return {
+        error:
+          "This person’s role changed after the page loaded. Reload the list and check their current role.",
+      };
+    return { error: issue(e) };
+  }
+  revalidatePath("/team");
+  return {
+    message: `Role changed to ${role}. Their open sessions have ended; they sign in again to use the new role.`,
+  };
 }

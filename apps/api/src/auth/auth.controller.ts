@@ -1,12 +1,15 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   HttpCode,
   Inject,
+  NotFoundException,
   Patch,
   Post,
+  Put,
   Param,
   Query,
   Req,
@@ -68,6 +71,37 @@ const signInLimit =
   "Sign-in is limited to 8 attempts per minute per client, tighter than the global limit.";
 const assignableTo = (actor: StaffPrincipal) => ({
   permissions: { every: { permission: { code: { in: actor.permissions } } } },
+});
+// Administrative or elevated access: the permissions that need MFA at sign-in outside local and
+// test, plus organisation administration. A role correction never moves an account into or out of them.
+const elevated = [
+  "users.manage",
+  "payments.refund",
+  "prices.edit",
+  "credit.approve",
+  "organisation.manage",
+];
+const roleGrants = {
+  code: true,
+  permissions: { select: { permission: { select: { code: true } } } },
+} as const;
+type RoleGrants = {
+  code: string;
+  permissions: { permission: { code: string } }[];
+};
+// Correctable: assignable by the actor (they hold every permission it grants) and not elevated.
+function correctable(actor: StaffPrincipal, role: RoleGrants) {
+  const granted = role.permissions.map(({ permission }) => permission.code);
+  return (
+    role.code.length > 0 &&
+    role.code.length <= 50 &&
+    granted.every((code) => actor.permissions.includes(code)) &&
+    !granted.some((code) => elevated.includes(code))
+  );
+}
+const roleChange = z.strictObject({
+  expectedRole: z.string().min(1).max(50),
+  role: z.string().min(1).max(50),
 });
 function issued() {
   const token = randomBytes(32).toString("base64url");
@@ -259,7 +293,7 @@ export class AuthController {
   }
   @Endpoint("List staff accounts in the caller's branch", {
     description:
-      "Branch staff with their role codes, plus the roles the caller may assign (a role is assignable only if the caller holds every permission it grants). The search text matches name, email or role code.",
+      "Branch staff with their role codes, plus the roles the caller may assign (a role is assignable only if the caller holds every permission it grants) and the subset that a role correction may use (assignable roles granting none of `users.manage`, `payments.refund`, `prices.edit`, `credit.approve` or `organisation.manage`). The search text matches name, email or role code.",
     query: branchAdminQuery,
     queryNotes: {
       q: "Case-insensitive text matched against name, email and role code.",
@@ -275,7 +309,10 @@ export class AuthController {
         roles: listOf({ type: "string", example: "cashier" }),
       }),
       undefined,
-      { assignableRoles: listOf({ type: "string" }) },
+      {
+        assignableRoles: listOf({ type: "string" }),
+        correctableRoles: listOf({ type: "string", example: "inventory" }),
+      },
     ),
     errors: [400],
   })
@@ -316,7 +353,7 @@ export class AuthController {
         this.db.role.findMany({
           where: assignableTo(staff),
           orderBy: { code: "asc" },
-          select: { code: true },
+          select: roleGrants,
         }),
       ],
       { isolationLevel: "RepeatableRead" },
@@ -329,6 +366,9 @@ export class AuthController {
       assignableRoles: roles
         .map(({ code }) => code)
         .filter((code) => code.length > 0 && code.length <= 50),
+      correctableRoles: roles
+        .filter((role) => correctable(staff, role))
+        .map(({ code }) => code),
       total,
       offset,
       limit,
@@ -443,6 +483,89 @@ export class AuthController {
         },
       });
       return { id, active };
+    });
+  }
+  @Endpoint("Correct a staff account's role", {
+    description:
+      "Replaces the single role of another account in the caller's branch with another role from `correctableRoles` in the staff list. The account's current role must also be correctable: accounts with several roles, no role, or an elevated or unassignable role cannot be changed here. Send the role you were shown as `expectedRole`; if the account's role has changed since, nothing changes. The change ends every open session of the account and invalidates sign-ins in progress, so the next sign-in uses the new role. It leaves the account's active status unchanged and is audited with the previous and new role. A staff member cannot change their own role.",
+    params: { id: uuidParam("Staff account id.") },
+    body: roleChange,
+    response: objectOf({
+      id: uuidSchema,
+      role: { type: "string", example: "inventory" },
+    }),
+    ok: "The account now holds only the new role.",
+    errors: [
+      [
+        400,
+        "Malformed id or body, `role` equals `expectedRole`, or the caller targeted their own account.",
+      ],
+      [
+        403,
+        "The new role does not exist or is not correctable by the caller, or the account does not hold exactly one correctable role.",
+      ],
+      [404, "No such account in the caller's branch."],
+      [
+        409,
+        "The account's role is no longer `expectedRole`; reload the staff list.",
+      ],
+    ],
+  })
+  @Requires("users.manage")
+  @Put("admin/users/:id/role")
+  async changeRole(
+    @Actor() actor: StaffPrincipal,
+    @Param("id") param: string,
+    @Body() body: unknown,
+  ) {
+    const id = z.uuid().parse(param),
+      { expectedRole, role } = roleChange.parse(body);
+    if (id === actor.id)
+      throw new BadRequestException("Cannot change your own role");
+    if (role === expectedRole)
+      throw new BadRequestException("Choose a different role");
+    return this.db.$transaction(async (tx) => {
+      // Locking the account serializes competing corrections, status changes and sign-ins.
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User"
+        WHERE id=${id}::uuid AND "branchId"=${actor.branchId}::uuid
+        FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException();
+      const next = await tx.role.findUnique({
+        where: { code: role },
+        select: { id: true, ...roleGrants },
+      });
+      if (!next || !correctable(actor, next))
+        throw new ForbiddenException("This role cannot be assigned here");
+      const held = await tx.userRole.findMany({
+        where: { userId: id },
+        select: { role: { select: roleGrants } },
+      });
+      const [current] = held;
+      if (held.length !== 1 || !current || !correctable(actor, current.role))
+        throw new ForbiddenException("This account's role cannot be changed");
+      if (current.role.code !== expectedRole)
+        throw new ConflictException("The role has changed; reload the list");
+      await tx.userRole.deleteMany({ where: { userId: id } });
+      await tx.userRole.create({ data: { userId: id, roleId: next.id } });
+      await tx.user.update({
+        where: { id },
+        data: { accessVersion: { increment: 1 } },
+      });
+      await tx.staffSession.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: actor.id,
+          action: "UserRoleChanged",
+          entityType: "User",
+          entityId: id,
+          details: { from: expectedRole, to: role },
+        },
+      });
+      return { id, role };
     });
   }
 }

@@ -139,6 +139,11 @@
   padding: 1rem;
 }
 
+.members form + form,
+.members form + .self {
+  border-top: 1px solid var(--line);
+}
+
 .identity {
   display: grid;
   gap: 0.125rem;

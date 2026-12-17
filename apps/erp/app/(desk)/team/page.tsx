@@ -9,7 +9,8 @@ import {
 import styles from "@/components/administration-list.module.css";
 import { call, requirePerm } from "@/lib/api";
 import { queueQuery, type Paged, type Params } from "@/lib/queue";
-import { createStaff, staffAccess } from "@/lib/staff-actions";
+import { createStaff, staffAccess, staffRole } from "@/lib/staff-actions";
+import { openedBy, SIGN_IN_FIELD } from "@/lib/sign-in-guard";
 export default async function Team({
   searchParams,
 }: {
@@ -17,14 +18,18 @@ export default async function Team({
 }) {
   const u = await requirePerm("users.manage"),
     state = adminListState(await searchParams),
-    r = await call<Paged<BranchStaffMember> & { assignableRoles: string[] }>(
-      `admin/users?${queueQuery(state)}`,
-    );
+    r = await call<
+      Paged<BranchStaffMember> & {
+        assignableRoles: string[];
+        correctableRoles: string[];
+      }
+    >(`admin/users?${queueQuery(state)}`),
+    mark = openedBy(u);
   return (
     <>
       <Heading eyebrow="Administration / Identity" title="Branch staff">
         Create accounts for your branch or select a team member to manage
-        sign-in access.
+        sign-in access or correct their role.
       </Heading>
       <div className={styles.team}>
         <section className="panel stack">
@@ -75,23 +80,34 @@ export default async function Team({
                       You cannot change your own sign-in access.
                     </p>
                   ) : (
-                    <ActionForm
-                      action={staffAccess.bind(null, person.id, !person.active)}
-                    >
-                      {person.active && (
-                        <p>
-                          Disabling sign-in ends all active sessions for this
-                          account.
-                        </p>
-                      )}
-                      <label className="check">
-                        <input type="checkbox" name="confirm" required />I
-                        confirm the change to {person.name}’s access.
-                      </label>
-                      <Submit secondary>
-                        {person.active ? "Disable sign-in" : "Enable sign-in"}
-                      </Submit>
-                    </ActionForm>
+                    <>
+                      <ActionForm
+                        action={staffAccess.bind(
+                          null,
+                          person.id,
+                          !person.active,
+                        )}
+                      >
+                        {person.active && (
+                          <p>
+                            Disabling sign-in ends all active sessions for this
+                            account.
+                          </p>
+                        )}
+                        <label className="check">
+                          <input type="checkbox" name="confirm" required />I
+                          confirm the change to {person.name}’s access.
+                        </label>
+                        <Submit secondary>
+                          {person.active ? "Disable sign-in" : "Enable sign-in"}
+                        </Submit>
+                      </ActionForm>
+                      <RoleCorrection
+                        person={person}
+                        choices={r.correctableRoles}
+                        mark={mark}
+                      />
+                    </>
                   )}
                 </details>
               ))}
@@ -159,5 +175,59 @@ export default async function Team({
         </section>
       </div>
     </>
+  );
+}
+
+// Offered only for one role that the API would accept as both the current and the replaced role.
+// `mark` ties the form to the administrator who opened it, as on the register.
+function RoleCorrection({
+  person,
+  choices,
+  mark,
+}: {
+  person: BranchStaffMember;
+  choices: string[];
+  mark: string;
+}) {
+  const [current] = person.roles;
+  const others = choices.filter((code) => code !== current);
+  if (
+    person.roles.length !== 1 ||
+    !current ||
+    !choices.includes(current) ||
+    !others.length
+  )
+    return (
+      <p className={styles.self}>
+        This account’s role can’t be changed here. Only a single role without
+        elevated access, that you can assign, can be corrected.
+      </p>
+    );
+  return (
+    <ActionForm action={staffRole.bind(null, person.id, current)}>
+      <input type="hidden" name={SIGN_IN_FIELD} value={mark} />
+      <Field label="New role">
+        <select name="role" required defaultValue="">
+          <option value="" disabled>
+            Choose a role
+          </option>
+          {others.map((code) => (
+            <option key={code} value={code}>
+              {code}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p>
+        Changing the role ends this account’s open sessions; its next sign-in
+        uses the new role. Sign-in stays{" "}
+        {person.active ? "enabled" : "disabled"}.
+      </p>
+      <label className="check">
+        <input type="checkbox" name="confirm" required />
+        Confirm changing {person.name}’s role from {current}.
+      </label>
+      <Submit secondary>Change role</Submit>
+    </ActionForm>
   );
 }

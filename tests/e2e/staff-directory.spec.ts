@@ -1,9 +1,20 @@
-import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { randomBytes, randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "../../apps/api/src/auth/password";
+import { assertTestEnvironment } from "../../scripts/test-environment";
 import { takeStaffLoginSlot } from "./staff-login-window";
 
 const erp = process.env.ERP_URL ?? "http://127.0.0.1:3101";
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.goto(`${erp}/login`);
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await takeStaffLoginSlot();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+}
 
 test("branch admin creates staff from the role list and traces the account in audit", async ({
   page,
@@ -93,6 +104,168 @@ test("branch admin creates staff from the role list and traces the account in au
     await expect(page).toHaveURL(`${erp}/audit`);
     await expect(search.getByRole("searchbox")).toHaveValue("");
   } finally {
+    await db.$disconnect();
+  }
+});
+
+test("branch admin corrects a colleague's single role; a stale or other administrator's form is refused, the old session ends and the next sign-in has the new role", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(300000);
+  assertTestEnvironment(process.env);
+  const password = process.env.SEED_PASSWORD;
+  expect(password, "Supply the disposable fixture password").toBeTruthy();
+  const tag = randomUUID();
+  const name = `Synthetic role ${tag}`;
+  const email = `a-role-${tag}@example.test`;
+  const secret = randomBytes(24).toString("base64url");
+  const db = new PrismaClient();
+  const theirs = await browser.newContext();
+  try {
+    const admin = await db.user.findUniqueOrThrow({
+      where: { email: "admin@example.test" },
+      select: { id: true, branchId: true },
+    });
+    const fixture = async (suffix: string, codes: string[], login = false) =>
+      db.user.create({
+        data: {
+          name: `${name} ${suffix}`,
+          email: `${suffix.toLowerCase()}-role-${tag}@example.test`,
+          branchId: admin.branchId,
+          passwordHash: login
+            ? await hashPassword(secret)
+            : "synthetic-no-login",
+          roles: {
+            create: codes.map((code) => ({ role: { connect: { code } } })),
+          },
+        },
+        select: { id: true },
+      });
+    const { id } = await fixture("A", ["sales"], true);
+    await fixture("B", ["sales", "cashier"]);
+    await fixture("C", ["manager"]);
+    // A second synthetic administrator for the shared-browser switch.
+    await fixture("Z", ["admin"], true);
+
+    const colleague = await theirs.newPage();
+    await signIn(colleague, email, secret);
+    await colleague.goto(`${erp}/pos`);
+    await expect(
+      colleague.getByRole("heading", { level: 1, name: "Point of sale" }),
+    ).toBeVisible();
+
+    await signIn(page, "admin@example.test", password!);
+    const list = `${erp}/team?q=${tag}`;
+    const row = (on: Page, suffix: string) =>
+      on.locator("details").filter({ hasText: `${name} ${suffix}` });
+    await page.goto(list);
+    // Several roles, or an elevated one, are not offered for correction.
+    for (const suffix of ["B", "C"]) {
+      await row(page, suffix).locator("summary").click();
+      await expect(
+        row(page, suffix).getByText(
+          "This account’s role can’t be changed here.",
+        ),
+      ).toBeVisible();
+      await expect(
+        row(page, suffix).getByRole("button", { name: "Change role" }),
+      ).toHaveCount(0);
+    }
+    const target = row(page, "A");
+    await target.locator("summary").click();
+    await expect(
+      target.getByText("Roles: sales", { exact: true }),
+    ).toBeVisible();
+    const choice = target.getByLabel("New role");
+    for (const code of ["sales", "manager", "admin"])
+      await expect(choice.locator(`option[value="${code}"]`)).toHaveCount(0);
+    await choice.selectOption("cashier");
+    await target.getByLabel(/^Confirm changing/).check();
+
+    // Another tab applies a different correction first; the older form must not overwrite it.
+    const second = await page.context().newPage();
+    await second.goto(list);
+    const first = row(second, "A");
+    await first.locator("summary").click();
+    await first.getByLabel("New role").selectOption("inventory");
+    await first.getByLabel(/^Confirm changing/).check();
+    await first.getByRole("button", { name: "Change role" }).click();
+    await expect(first.getByRole("status")).toContainText(
+      "Role changed to inventory",
+    );
+    await expect(
+      first.getByText("Roles: inventory", { exact: true }),
+    ).toBeVisible();
+    await second.close();
+    await target.getByRole("button", { name: "Change role" }).click();
+    await expect(target.getByRole("alert")).toContainText(
+      "role changed after the page loaded",
+    );
+    const recorded = async () => ({
+      roles: await db.userRole.findMany({
+        where: { userId: id },
+        select: { role: { select: { code: true } } },
+      }),
+      audits: await db.auditEvent.findMany({
+        where: { entityId: id, action: "UserRoleChanged" },
+        select: { actorId: true, details: true },
+      }),
+      user: await db.user.findUniqueOrThrow({
+        where: { id },
+        select: { active: true, accessVersion: true },
+      }),
+    });
+    const applied = await recorded();
+    expect(applied).toEqual({
+      roles: [{ role: { code: "inventory" } }],
+      audits: [
+        { actorId: admin.id, details: { from: "sales", to: "inventory" } },
+      ],
+      user: { active: true, accessVersion: 1 },
+    });
+
+    // On a shared browser another administrator signs in; the form the first one opened sends nothing.
+    await page.goto(list);
+    await target.locator("summary").click();
+    await target.getByLabel("New role").selectOption("support");
+    await target.getByLabel(/^Confirm changing/).check();
+    const other = await page.context().newPage();
+    await signIn(other, `z-role-${tag}@example.test`, secret);
+    await target.getByRole("button", { name: "Change role" }).click();
+    await expect(target.getByRole("alert")).toContainText(
+      "opened under a different staff sign-in",
+    );
+    expect(await recorded()).toEqual(applied);
+    await other.goto(list);
+    const own = row(other, "Z");
+    await own.locator("summary").click();
+    await expect(
+      own.getByText("You cannot change your own sign-in access."),
+    ).toBeVisible();
+    await expect(own.getByRole("button", { name: "Change role" })).toHaveCount(
+      0,
+    );
+    await other.close();
+
+    await page.goto(`${erp}/audit?q=${id}`);
+    const event = page.getByRole("row").filter({ hasText: "UserRoleChanged" });
+    await expect(event).toHaveCount(1);
+    await expect(event.getByRole("cell", { name: "Demo admin" })).toBeVisible();
+    await expect(event).not.toContainText("inventory");
+
+    // The colleague's earlier session no longer works; a new sign-in carries only the new role.
+    await colleague.reload();
+    await expect(colleague).toHaveURL(/\/login(\?|$)/);
+    await signIn(colleague, email, secret);
+    await colleague.goto(`${erp}/pos`);
+    await expect(colleague).toHaveURL(`${erp}/restricted`);
+    await colleague.goto(`${erp}/inventory`);
+    await expect(
+      colleague.getByRole("heading", { level: 1, name: "Inventory" }),
+    ).toBeVisible();
+  } finally {
+    await theirs.close();
     await db.$disconnect();
   }
 });

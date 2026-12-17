@@ -211,6 +211,34 @@ test("staff creation offers only assignable roles and rejects direct higher-role
       roles: [role.code],
     },
   ]);
+  // A role correction stays inside the caller's assignable set and never uses an elevated role.
+  assert.ok(!directory.correctableRoles.includes(role.code));
+  assert.ok(!directory.correctableRoles.includes("sales"));
+  const colleague = await db.user.create({
+    data: {
+      name: "Synthetic sales colleague",
+      email: `sales-${tag}@example.test`,
+      branchId,
+      passwordHash: "synthetic-no-login",
+      roles: { create: { role: { connect: { code: "sales" } } } },
+    },
+  });
+  assert.equal(
+    (
+      await request(`admin/users/${colleague.id}/role`, token, "PUT", {
+        expectedRole: "sales",
+        role: "cashier",
+      })
+    ).status,
+    403,
+  );
+  assert.deepEqual(
+    await db.userRole.findMany({
+      where: { userId: colleague.id },
+      select: { role: { select: { code: true } } },
+    }),
+    [{ role: { code: "sales" } }],
+  );
   const payload = {
     name: "Synthetic new staff",
     email: `new-${tag}@example.test`,
@@ -235,6 +263,179 @@ test("staff creation offers only assignable roles and rejects direct higher-role
       .status,
     400,
   );
+});
+
+test("an administrator corrects a colleague's single ordinary role once, ending old access, and cannot self-edit, elevate or overwrite a newer change", async () => {
+  const tag = randomUUID();
+  const self = await (await request("me", admin)).json();
+  const email = `role-${tag}@example.test`;
+  const created = await request("admin/users", admin, "POST", {
+    name: `Role correction ${tag}`,
+    email,
+    password: process.env.SEED_PASSWORD,
+    role: "sales",
+  });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const old = await login(email);
+  assert.equal((await request("admin/orders", old)).status, 200);
+
+  const directory = await (await request(`admin/users?q=${tag}`, admin)).json();
+  assert.deepEqual(
+    directory.items.map((row: { roles: string[] }) => row.roles),
+    [["sales"]],
+  );
+  for (const code of [
+    "sales",
+    "cashier",
+    "inventory",
+    "technician",
+    "reception",
+    "procurement",
+    "support",
+  ])
+    assert.ok(directory.correctableRoles.includes(code), code);
+  for (const code of ["admin", "manager"]) {
+    assert.ok(directory.assignableRoles.includes(code), code);
+    assert.ok(!directory.correctableRoles.includes(code), code);
+  }
+
+  const { organisationId } = await db.branch.findUniqueOrThrow({
+    where: { id: self.branchId },
+  });
+  const other = await db.branch.create({
+    data: {
+      code: `role-${tag}`,
+      name: "Synthetic other branch",
+      organisationId,
+    },
+  });
+  const fixture = (suffix: string, codes: string[], branchId = self.branchId) =>
+    db.user.create({
+      data: {
+        name: `Role fixture ${suffix} ${tag}`,
+        email: `${suffix}-${tag}@example.test`,
+        branchId,
+        passwordHash: "synthetic-no-login",
+        roles: {
+          create: codes.map((code) => ({ role: { connect: { code } } })),
+        },
+      },
+      select: { id: true },
+    });
+  const multi = await fixture("multi", ["sales", "cashier"]);
+  const privileged = await fixture("manager", ["manager"]);
+  const outsider = await fixture("outsider", ["sales"], other.id);
+
+  const put = (target: string, body: unknown, token = admin) =>
+    request(`admin/users/${target}/role`, token, "PUT", body);
+  const rolesOf = async (userId: string) =>
+    (
+      await db.userRole.findMany({
+        where: { userId },
+        select: { role: { select: { code: true } } },
+      })
+    )
+      .map(({ role }) => role.code)
+      .sort();
+  const state = async () => ({
+    roles: await rolesOf(id),
+    user: await db.user.findUniqueOrThrow({
+      where: { id },
+      select: { active: true, accessVersion: true },
+    }),
+    open: await db.staffSession.count({
+      where: { userId: id, revokedAt: null },
+    }),
+    audits: await db.auditEvent.findMany({
+      where: { entityId: id, action: "UserRoleChanged" },
+      select: { actorId: true, details: true },
+    }),
+  });
+  const before = await state();
+  assert.deepEqual(before.roles, ["sales"]);
+  assert.equal(before.user.active, true);
+  assert.equal(before.open, 1);
+  assert.deepEqual(before.audits, []);
+
+  const change = { expectedRole: "sales", role: "inventory" };
+  for (const [target, body, token, status] of [
+    [self.id, { expectedRole: "admin", role: "sales" }, admin, 400],
+    [id, { expectedRole: "sales", role: "sales" }, admin, 400],
+    [id, { expectedRole: "sales" }, admin, 400],
+    [id, { ...change, active: false }, admin, 400],
+    ["not-a-uuid", change, admin, 400],
+    [id, change, sales, 403],
+    [id, { expectedRole: "sales", role: "manager" }, admin, 403],
+    [id, { expectedRole: "sales", role: "admin" }, admin, 403],
+    [id, { expectedRole: "sales", role: `missing-${tag}` }, admin, 403],
+    [multi.id, change, admin, 403],
+    [privileged.id, { expectedRole: "manager", role: "inventory" }, admin, 403],
+    [outsider.id, change, admin, 404],
+    [id, { expectedRole: "cashier", role: "inventory" }, admin, 409],
+  ] as const)
+    assert.equal(
+      (await put(target, body, token)).status,
+      status,
+      `${status}: ${JSON.stringify(body)}`,
+    );
+  assert.deepEqual(await state(), before);
+  assert.deepEqual(await rolesOf(multi.id), ["cashier", "sales"]);
+  assert.deepEqual(await rolesOf(privileged.id), ["manager"]);
+  assert.deepEqual(await rolesOf(outsider.id), ["sales"]);
+  assert.deepEqual(await rolesOf(self.id), ["admin"]);
+  assert.equal((await request("me", old)).status, 200);
+
+  // Two submissions made from the same page at once: one applies, the other is told to reload.
+  const racing = await Promise.all(
+    ["inventory", "technician"].map(async (role) => {
+      const response = await put(id, { expectedRole: "sales", role });
+      return { role, status: response.status, body: await response.json() };
+    }),
+  );
+  assert.deepEqual(racing.map((r) => r.status).sort(), [200, 409]);
+  const winner = racing.find((r) => r.status === 200)!;
+  assert.deepEqual(winner.body, { id, role: winner.role });
+  assert.deepEqual(await state(), {
+    roles: [winner.role],
+    user: { active: true, accessVersion: before.user.accessVersion + 1 },
+    open: 0,
+    audits: [{ actorId: self.id, details: { from: "sales", to: winner.role } }],
+  });
+  assert.equal((await request("me", old)).status, 401);
+
+  const fresh = await login(email);
+  const who = await (await request("me", fresh)).json();
+  assert.deepEqual(who.roles, [winner.role]);
+  const granted = await db.rolePermission.findMany({
+    where: { role: { code: winner.role } },
+    select: { permission: { select: { code: true } } },
+  });
+  assert.deepEqual(
+    who.permissions,
+    granted.map(({ permission }) => permission.code).sort(),
+  );
+  assert.equal((await request("admin/orders", fresh)).status, 403);
+
+  // A disabled account can be corrected and stays disabled.
+  assert.equal(
+    (await request(`admin/users/${id}`, admin, "PATCH", { active: false }))
+      .status,
+    200,
+  );
+  const disabled = await state();
+  assert.equal(
+    (await put(id, { expectedRole: winner.role, role: "cashier" })).status,
+    200,
+  );
+  const after = await state();
+  assert.deepEqual(after.roles, ["cashier"]);
+  assert.deepEqual(after.user, {
+    active: false,
+    accessVersion: disabled.user.accessVersion + 1,
+  });
+  assert.equal(after.audits.length, 2);
+  assert.equal((await request("me", fresh)).status, 401);
 });
 
 test("catalogue draft, publication, repricing, archiving and audit cross the actual HTTP boundary", async () => {
@@ -303,8 +504,21 @@ test("the published API indexes core paths", async () => {
     "/api/v1/admin/service-jobs",
     "/api/v1/admin/inventory",
     "/api/v1/admin/orders",
+    "/api/v1/admin/users/{id}/role",
   ])
     assert.ok(spec.paths[path], path);
+  const correction = spec.paths["/api/v1/admin/users/{id}/role"].put;
+  assert.deepEqual(
+    correction.requestBody.content["application/json"].schema.required.sort(),
+    ["expectedRole", "role"],
+  );
+  for (const status of ["200", "400", "403", "404", "409"])
+    assert.ok(correction.responses[status], status);
+  assert.ok(
+    spec.paths["/api/v1/admin/users"].get.responses["200"].content[
+      "application/json"
+    ].schema.required.includes("correctableRoles"),
+  );
   // Every filter the order validator accepts is published with its actual bounds and statuses.
   const statuses = orderFilters.shape.status.unwrap().options;
   assert.equal(statuses.length, 9);
