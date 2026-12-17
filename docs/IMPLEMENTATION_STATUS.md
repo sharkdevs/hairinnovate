@@ -268,18 +268,24 @@ User-directed shop changes ([D17](DECISIONS.md)), verified on synthetic data onl
 - **Local verification** used production builds off the preview, demo and review ports (API 4610, shop 3610), on a disposable loopback `hair_test` (55439):
   - Unit tests: 113 of 113. PostgreSQL/HTTP: the cart tests, 10 of 10, and commerce, catalogue and platform, 33 of 33. The API has not changed since that run.
   - The storefront typecheck, lint and formatting passed on the changed files. The tests typecheck passed against a client generated from the current schema. This checkout's own generated client predates migrations 010–011 and reports only their fields.
-  - Browser: 48 of 48 across the eight shop-only specs, on desktop Chromium and the phone profile, against shop build `t5CH-NLdIvRlTOLpRERcV`. The five changed specs that also need the staff ERP (`journeys`, `campaign`, `bag-delivery`, `trade`, `whatsapp-intake`) ran in hosted CI.
+  - Browser: 48 of 48 across the eight shop-only specs, on desktop Chromium and the phone profile, against shop build `t5CH-NLdIvRlTOLpRERcV`. The five changed specs that also need the staff ERP (`journeys`, `campaign`, `bag-delivery`, `trade`, `whatsapp-intake`) were first left to hosted CI. After its finding below, they also ran locally with an ERP build from the same source (`QHm-J-YmRWJeFqjSZ5rqd`, port 3614): `journeys` 6 of 6 and the other four 12 of 12, across both projects.
   - Regression proofs, each failing on the build before its fix and passing after:
     - quick add: the card list showed 14 in after adding 18 in (`cart-revision.spec.ts`, card assertion);
     - product page: 18 in was not checked straight after the add (`cart-revision.spec.ts`, product-page test). On that build, a probe's second press added `SYN-REV-14` instead of `SYN-REV-18`.
   - An axe scan of the page while placeholders were showing reported 0 violations.
 - **Timings:** production builds on the same synthetic review database, desktop and phone, signed in and out, with normal data and with 0.4–1.5 s added to every API call.
-  - Before, the global loading screen replaced the page on every measured navigation, for about 300 ms. After, it never appeared.
+  - Before, the global loading screen replaced the page in 126 of 128 measured navigations. That was all 80 with normal data, for about 300 ms each, and 46 of 48 with slow data. The two exceptions were rounds 0 and 2 of the signed-out desktop Cart → Account move with slow data. After, it appeared in none of the 128.
   - Signed-in Cart → Account workspace, median: phone 326 → 47 ms. With slow data, desktop 1,395 → 600 ms and phone 1,374 → 543 ms; the order history then completes at about 970 ms.
   - Slow data, Account → Home: the heading appears at 285 ms instead of 1,565 ms (desktop, signed in). The product shelf, bound by the slow product query, completes 0.06–0.5 s later than the old all-at-once page.
   - Home → Cart: roughly unchanged.
   - The host was shared with other desktop applications, so single normal-data rounds varied. One desktop navigation looked slower in the sequential run, so the two builds were alternated round by round: the revision was not slower (median 212 ms against 371 ms).
 - **Review copy:** http://localhost:3600 serves shop build `t5CH-NLdIvRlTOLpRERcV` with an API built from this revision's API source. It runs on a separate synthetic `hair_test` (55437) with a four-length sample: **Sample Length Choice Wig**, 14, 18, 22 and 26 in, the last sold out.
+- **Hosted gates on `b48c31b`**, the application commit:
+  - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/50132095053): passed.
+  - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/50132095008): passed. The previous, candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
+  - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/50132094998): failed, with 148 browser cases passed and 2 failed. Both failures were the tagged shopping journey (`journeys.spec.ts:20`), on both projects. It expected to remain on `/shop` and found `/shop/sample-studio-wig`.
+    - The cause was a race in the shared test step `addToCart`, not in the shop. The journey clicks a product link and adds at once. The step read the page address before that navigation had finished, then waited for the product page's **Add to cart** button and compared the final address with the stale one. Locally run specs open product pages directly, so they never hit it.
+    - The step now waits for the button before reading the address. `journeys.spec.ts` then passed 6 of 6 locally across both projects, including this journey.
 
 ## Top remaining priorities
 

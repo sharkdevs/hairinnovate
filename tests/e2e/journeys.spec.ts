@@ -39,7 +39,9 @@ test("@smoke tagged shopping journey persists the order, attribution and private
   await addToCart(page);
   await expect(page.getByRole("link", { name: "Cart, 1 piece" })).toBeVisible();
   await page.getByRole("link", { name: "View cart" }).click();
-  await expect(page.getByRole("heading", { name: "Your cart" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your cart", exact: true }),
+  ).toBeVisible();
   const startingSubtotal = await page.locator(".order-summary dd").innerText();
   await page.getByLabel("Quantity for SYN-WIG-01").fill("2");
   await page.getByRole("button", { name: "Update quantity" }).click();

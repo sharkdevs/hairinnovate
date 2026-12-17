@@ -5,8 +5,11 @@ import { expect, type Page } from "@playwright/test";
  * was added, so the URL must not change.
  */
 export async function addToCart(page: Page) {
+  // The button exists only on a product page, so once it shows, any navigation to that page has settled.
+  const add = page.getByRole("button", { name: "Add to cart", exact: true });
+  await expect(add).toBeVisible();
   const url = page.url();
-  await page.getByRole("button", { name: "Add to cart", exact: true }).click();
+  await add.click();
   await expect(
     page.getByRole("status").filter({ hasText: "to your cart" }),
   ).toBeVisible();
