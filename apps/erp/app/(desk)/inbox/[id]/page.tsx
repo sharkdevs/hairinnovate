@@ -45,7 +45,7 @@ export default async function InboxRecord({
     noteState = readQueue(query, noteKeys, "ALL", ["ALL"]),
     linkState = readQueue(query, linkKeys, "ALL", ["ALL"]),
     orderState = readQueue(query, orderKeys, "ALL", ["ALL"]),
-    canFindOrders = has(u, "customers.manage");
+    canViewCustomer = has(u, "customers.manage");
   const [t, staff, notes, links, orders] = await Promise.all([
     call<Thread>(`admin/conversations/${seg(id)}`),
     call<List<Option>>("admin/conversation-assignees"),
@@ -55,7 +55,7 @@ export default async function InboxRecord({
     call<Paged<Touchpoint>>(
       `admin/conversations/${seg(id)}/links?${queueQuery(linkState)}`,
     ),
-    canFindOrders
+    canViewCustomer
       ? call<Paged<OrderChoice>>(
           `admin/conversations/${seg(id)}/orders?${queueQuery(orderState)}`,
         )
@@ -67,10 +67,25 @@ export default async function InboxRecord({
         <span aria-hidden="true">‹</span>
         Back to the inbox
       </Link>
-      <Heading eyebrow="Manual inbox / Contact record" title={t.customer.name}>
-        {manualChannels[t.channel] ?? "Unrecognized channel"} ·{" "}
-        {t.customer.phone} · Manually recorded, no connected account
-      </Heading>
+      <div className="care-top">
+        <Heading
+          eyebrow="Manual inbox / Contact record"
+          title={t.customer.name}
+        >
+          {manualChannels[t.channel] ?? "Unrecognized channel"} ·{" "}
+          {t.customer.phone} · Manually recorded. No account is connected.
+          Nothing is sent.
+        </Heading>
+        {canViewCustomer && (
+          <Link
+            className="care-link"
+            href={`/customers/${seg(t.customer.id)}`}
+            prefetch={false}
+          >
+            View customer profile
+          </Link>
+        )}
+      </div>
       <div className="care-split" data-wide-side>
         <section className="care-section" aria-labelledby="notes-title">
           <div className="care-section-head">

@@ -47,6 +47,12 @@ test("W-07: a simulated WhatsApp enquiry leads through a copied retail option to
     page.getByText(/Recorded by Demo support.*Nairobi/),
   ).toBeVisible();
   const conversation = page.url();
+  const profile = page.getByRole("link", { name: "View customer profile" });
+  await expect(profile).toBeVisible();
+  const originalProfile = await profile.getAttribute("href");
+  await expect(page.getByRole("main")).toContainText(
+    "No account is connected. Nothing is sent.",
+  );
   await page.getByLabel("Team member").selectOption({ label: "Demo admin" });
   await page.getByRole("button", { name: "Assign record" }).click();
   await expect(
@@ -171,13 +177,24 @@ test("W-07: a simulated WhatsApp enquiry leads through a copied retail option to
     expect(order.attributionTouchpoints).toEqual([
       { conversationId, source: "whatsapp", customerId: order.customerId },
     ]);
+    const customerPath = `/customers/${order.customerId}`;
+    expect(originalProfile).toBe(customerPath);
+    await expect(profile).toHaveAttribute("href", customerPath);
+    await profile.click();
+    await expect(page).toHaveURL(`${erp}${customerPath}`);
+    await expect(page.getByText(phone, { exact: true })).toBeVisible();
+    const history = page.getByRole("region", { name: "Orders", exact: true });
+    await expect(history.getByText(reference, { exact: true })).toBeVisible();
+    // Support can see the branch history, but cannot open order details.
+    await expect(history.getByRole("link", { name: reference })).toHaveCount(0);
+
     const matches = await db.customer.findMany({
       where: { phone: { in: [phone, `0${digits}`] } },
       select: {
         id: true,
         phone: true,
         conversations: { select: { id: true, branchId: true } },
-        _count: { select: { consents: true } },
+        _count: { select: { consents: true, orders: true } },
       },
     });
     expect(matches).toEqual([
@@ -185,7 +202,7 @@ test("W-07: a simulated WhatsApp enquiry leads through a copied retail option to
         id: order.customerId,
         phone,
         conversations: [{ id: conversationId, branchId: order.branchId }],
-        _count: { consents: 0 },
+        _count: { consents: 0, orders: 1 },
       },
     ]);
   } finally {

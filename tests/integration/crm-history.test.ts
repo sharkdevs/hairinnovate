@@ -656,8 +656,10 @@ test("HTTP routes keep the new history reads behind the matching permissions and
         ...(init.body ? { body: JSON.stringify(init.body) } : {}),
       });
     const routes = [
+      `/admin/customers/${history.id}`,
       `/admin/customers/${history.id}/orders`,
       `/admin/customers/${history.id}/jobs`,
+      `/admin/conversations/${threadId}`,
       `/admin/conversations/${threadId}/messages`,
       `/admin/conversations/${threadId}/links`,
       `/admin/conversations/${threadId}/orders`,
@@ -700,7 +702,15 @@ test("HTTP routes keep the new history reads behind the matching permissions and
       400,
     );
 
-    // The conversation notes are open to the inbox role, but customer order references also need the profile permission.
+    // Inbox access alone does not grant access to the customer profile or order history.
+    assert.equal(
+      (await send(`/admin/conversations/${threadId}`, comms)).status,
+      200,
+    );
+    assert.equal(
+      (await send(`/admin/customers/${history.id}`, comms)).status,
+      403,
+    );
     for (const route of ["messages", "links"])
       assert.equal(
         (await send(`/admin/conversations/${threadId}/${route}`, comms)).status,
@@ -722,8 +732,10 @@ test("HTTP routes keep the new history reads behind the matching permissions and
     );
 
     for (const route of [
+      `/admin/customers/${patrons[0]!.id}`,
       `/admin/customers/${patrons[0]!.id}/orders`,
       `/admin/customers/${patrons[0]!.id}/jobs`,
+      `/admin/conversations/${threadId}`,
       `/admin/conversations/${threadId}/messages`,
       `/admin/conversations/${threadId}/links`,
       `/admin/conversations/${threadId}/orders`,
