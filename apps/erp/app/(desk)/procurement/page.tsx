@@ -31,27 +31,6 @@ export default async function Procurement({
   const { locations } = options;
   const suppliers = options.suppliers?.items ?? [];
   const variants = options.variants?.items ?? [];
-  // An outstanding PO can outlive the current supplier and variant choice pages.
-  const receiptSuppliers = new Map(suppliers.map((s) => [s.id, s]));
-  const receiptVariants = new Map(variants.map((v) => [v.id, v]));
-  const openOrders = orders.items
-    .map((o) => ({
-      ...o,
-      lines: o.lines.filter((l) => l.quantity > l.receivedQuantity),
-    }))
-    .filter((o) => o.lines.length);
-  for (const order of openOrders) {
-    receiptSuppliers.set(order.supplierId, {
-      id: order.supplierId,
-      name: order.supplier.name,
-    });
-    for (const line of order.lines)
-      if (!receiptVariants.has(line.variantId))
-        receiptVariants.set(line.variantId, {
-          id: line.variantId,
-          name: line.variant.sku,
-        });
-  }
   return (
     <div className="merch stockroom">
       <header className="merch-title">
@@ -197,13 +176,11 @@ export default async function Procurement({
           </details>
           {has(u, "inventory.receive") && (
             <ReceiptForm
-              suppliers={[...receiptSuppliers.values()]}
-              variants={[...receiptVariants.values()]}
+              source="procurement"
+              suppliers={suppliers}
+              variants={variants}
               locations={locations}
-              orders={openOrders.map((o) => ({
-                id: o.id,
-                name: `${o.supplier.name} · ${o.location.name} · ${o.lines[0].variant.sku}${o.lines.length > 1 ? ` +${o.lines.length - 1}` : ""} · ${o.id}`,
-              }))}
+              orders={orders.items}
               costs={has(u, "cost.read")}
             />
           )}

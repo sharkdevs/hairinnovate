@@ -6,6 +6,7 @@ import type {
   Balance,
   GoodsReceipt,
   Movement,
+  ReceiptOrder,
   ReconciledBalance,
 } from "@hair/contracts/stockroom";
 import { has, requirePerm } from "@/lib/api";
@@ -27,7 +28,7 @@ export default async function Inventory({
 }) {
   const user = await requirePerm("inventory.read");
   const query = stockQuery("/inventory", await searchParams);
-  const [options, stock, events, recon, receipts] = await Promise.all([
+  const [options, stock, events, recon, receipts, orders] = await Promise.all([
     entryOptions(user, query),
     query.load<Balance>("balances", "admin/inventory"),
     query.load<Movement>("movements", "admin/inventory/movements"),
@@ -36,6 +37,9 @@ export default async function Inventory({
       "admin/inventory/reconciliation",
     ),
     query.load<GoodsReceipt>("receipts", "admin/inventory/receipts"),
+    has(user, "inventory.receive")
+      ? query.load<ReceiptOrder>("orders", "admin/inventory/receipt-orders")
+      : null,
   ]);
   const { locations, suppliers } = options;
   const balances = stock.items;
@@ -138,8 +142,11 @@ export default async function Inventory({
         <section className="merch-section" id="stock-actions">
           <h2>Stock actions</h2>
           <div className="stock-actions">
-            {suppliers && (
+            {suppliers && orders && (
               <ReceiptForm
+                source="inventory"
+                orders={orders.items}
+                pager={query.pager("orders", orders)}
                 suppliers={suppliers.items}
                 locations={locations}
                 variants={variants}

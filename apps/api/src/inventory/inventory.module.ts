@@ -12,6 +12,7 @@ import {
   Query,
 } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
+import type { ReceiptOrder, RegisterPage } from "@hair/contracts/stockroom";
 import type { SchemaObject } from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
 import { Db } from "../db";
 import { Actor, Requires } from "../auth/access";
@@ -187,11 +188,28 @@ const supplierChoice = objectOf({
   id: note(uuidSchema, "Supplier id."),
   name: { type: "string", example: "Nairobi Hair Supplies" },
 });
-const documentFields = {
+const deliveryFields = {
   supplierId: uuidSchema,
   supplier: objectOf({ name: text }),
   locationId: uuidSchema,
   location: objectOf({ name: locationName }),
+};
+const receiptOrder = objectOf({
+  id: note(uuidSchema, "Purchase order id for the goods receipt."),
+  ...deliveryFields,
+  lines: listOf(
+    objectOf({
+      variantId: uuidSchema,
+      variant: objectOf({ sku: skuText }),
+      outstanding: note(
+        units,
+        "Units still due, including previous shortages.",
+      ),
+    }),
+  ),
+});
+const documentFields = {
+  ...deliveryFields,
   actor: objectOf({ name: text }),
   createdAt: timestampSchema,
 };
@@ -658,6 +676,65 @@ export class InventoryController {
   @Requires("inventory.receive")
   receiptSuppliers(@Actor() actor: StockStaff, @Query() query: unknown) {
     return supplierChoices(this.db, actor, query);
+  }
+
+  @Endpoint("Find purchase orders for receiving", {
+    description:
+      "Open and partially received orders for active locations and suppliers of the caller's branch, newest first. Only matching outstanding lines are included, without costs. The receipt command rechecks the order and quantities when posting.",
+    query: documentPageInput,
+    queryNotes: documentNotes,
+    response: pageEnvelope(receiptOrder),
+    errors: [400],
+  })
+  @Get("receipt-orders")
+  @Requires("inventory.receive")
+  async receiptOrders(
+    @Actor() actor: StockStaff,
+    @Query() query: unknown,
+  ): Promise<RegisterPage<ReceiptOrder>> {
+    const { limit, line, where, ...page } = documentPage(actor, query);
+    // Filter before paging, including when only a different SKU is still due.
+    const due = {
+      ...line,
+      receivedQuantity: { lt: this.db.purchaseOrderLine.fields.quantity },
+    };
+    const orders = await this.db.purchaseOrder.findMany({
+      ...page,
+      where: {
+        ...where,
+        location: { ...where.location, active: true },
+        status: { in: ["OPEN", "PARTIALLY_RECEIVED"] },
+        lines: { some: due },
+      },
+      select: {
+        id: true,
+        locationId: true,
+        location: names.location,
+        supplierId: true,
+        supplier: names.supplier,
+        lines: {
+          where: due,
+          orderBy: { variantId: "asc" },
+          take: 50,
+          select: {
+            variantId: true,
+            variant: { select: { sku: true } },
+            quantity: true,
+            receivedQuantity: true,
+          },
+        },
+      },
+    });
+    return pageOf(
+      orders.map(({ lines, ...order }) => ({
+        ...order,
+        lines: lines.map(({ quantity, receivedQuantity, ...item }) => ({
+          ...item,
+          outstanding: quantity - receivedQuantity,
+        })),
+      })),
+      limit,
+    );
   }
 
   @Endpoint("List goods receipts", {

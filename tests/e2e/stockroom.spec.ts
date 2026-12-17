@@ -5,6 +5,150 @@ import { hashPassword } from "../../apps/api/src/auth/password";
 import { assertTestEnvironment } from "../../scripts/test-environment";
 import { takeStaffLoginSlot } from "./staff-login-window";
 
+test("Purchasing orders stock and Inventory receives a partial delivery without cost access", async ({
+  page,
+}, info) => {
+  test.setTimeout(Math.max(info.project.timeout, 180000));
+  assertTestEnvironment(process.env);
+  const erp = `http://127.0.0.1:${Number(info.project.metadata.erpPort ?? 3101)}`;
+  const db = new PrismaClient();
+  const key = randomUUID();
+  const sku = `HANDOFF-${key}`;
+  const supplier = `Delivery ${key}`;
+  const signIn = async (role: string) => {
+    await page.goto(`${erp}/login`);
+    await page.getByLabel("Email address").fill(`${role}@example.test`);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill(process.env.SEED_PASSWORD!);
+    await takeStaffLoginSlot();
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
+  };
+  try {
+    const { id: locationId } = await db.location.findUniqueOrThrow({
+      where: { code: "NBO-SHOP" },
+    });
+    const { id: categoryId } = await db.category.findUniqueOrThrow({
+      where: { slug: "wigs" },
+    });
+    const { variants } = await db.product.create({
+      data: {
+        categoryId,
+        slug: `handoff-${key}`,
+        name: `Synthetic handoff ${key}`,
+        description: "Unpublished receiving fixture",
+        variants: { create: { sku, price: "10.00" } },
+      },
+      select: { variants: { select: { id: true } } },
+    });
+    const variantId = variants[0]!.id;
+    await signIn("procurement");
+    await page.goto(`${erp}/procurement`);
+    await page.locator("summary").filter({ hasText: "Suppliers (" }).click();
+    await page.getByLabel("Supplier name").fill(supplier);
+    await page.getByRole("button", { name: "Add supplier" }).click();
+    await expect(page.locator(".stock-suppliers")).toContainText(supplier);
+    const filter = new URLSearchParams({ q: sku, supplier });
+    await page.goto(`${erp}/procurement?${filter}`);
+    const purchase = page.locator("details").filter({
+      has: page.locator("summary", { hasText: "Create purchase order" }),
+    });
+    await purchase.locator("summary").click();
+    await purchase
+      .getByLabel("Supplier", { exact: true })
+      .selectOption({ label: supplier });
+    await purchase.getByLabel("Receiving location").selectOption(locationId);
+    await purchase
+      .getByLabel("Variant", { exact: true })
+      .selectOption(variantId);
+    await purchase.getByLabel("Units ordered").fill("5");
+    await purchase.getByLabel("Unit cost (optional)").fill("7.50");
+    await purchase
+      .getByRole("button", { name: "Create purchase order" })
+      .click();
+    await expect(page).toHaveURL(`${erp}/procurement`);
+    await expect(page.locator("#orders")).toContainText(sku);
+    const order = await db.purchaseOrder.findFirstOrThrow({
+      where: { supplier: { name: supplier }, locationId },
+    });
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await signIn("inventory");
+    await page.goto(`${erp}/inventory?${filter}&product=no-match-${key}`);
+    await expect(
+      page.getByRole("link", { name: "Procurement", exact: true }),
+    ).toHaveCount(0);
+    const receipt = page.locator("details").filter({
+      has: page.locator("summary", { hasText: "Record goods receipt" }),
+    });
+    await receipt.locator("summary").first().click();
+    await expect(receipt.getByLabel("Unit cost (optional)")).toHaveCount(0);
+    const po = receipt.getByLabel("Purchase order (optional)");
+    await po.selectOption(order.id);
+    await receipt
+      .getByLabel("Supplier", { exact: true })
+      .selectOption(order.supplierId);
+    await receipt.getByLabel("Receiving location").selectOption(locationId);
+    await receipt
+      .getByLabel("Variant", { exact: true })
+      .selectOption(variantId);
+    await receipt.getByLabel("Delivery reference").fill(key);
+    await receipt.getByLabel("Accepted units").fill("3");
+    await receipt.getByLabel("Damaged units").fill("1");
+    await receipt.getByLabel("Short units").fill("1");
+    await receipt.getByRole("button", { name: "Post receipt" }).click();
+    await expect(page).toHaveURL(`${erp}/inventory`);
+    await expect(page.locator("#receipts")).toContainText(key);
+    await page.goto(`${erp}/inventory?${filter}`);
+    await expect(page.locator("#balances tbody tr td")).toHaveText([
+      sku,
+      "Demo shop",
+      "4",
+      "0",
+      "1",
+      "3",
+      "Not set",
+    ]);
+    await expect(page.locator("#reconciliation")).toContainText("1 of 1");
+    await expect(page.locator("#movements tbody tr")).toHaveCount(2);
+    await expect(po).toHaveValue("");
+    await expect(po.locator(`option[value="${order.id}"]`)).toContainText(
+      "1 outstanding",
+    );
+    const posted = await db.goodsReceipt.findFirstOrThrow({
+      where: { purchaseOrderId: order.id, deliveryReference: key },
+      select: {
+        id: true,
+        actor: { select: { email: true } },
+        purchaseOrder: { select: { status: true } },
+        lines: { select: { unitCost: true } },
+      },
+    });
+    expect(posted.actor.email).toBe("inventory@example.test");
+    expect(posted.purchaseOrder?.status).toBe("PARTIALLY_RECEIVED");
+    expect(posted.lines[0]?.unitCost?.toFixed(2)).toBe("7.50");
+    expect(
+      await db.inventoryMovement.findMany({
+        where: { referenceId: posted.id, variantId, locationId },
+        orderBy: { quantityDelta: "desc" },
+        select: { quantityDelta: true, unavailableDelta: true },
+      }),
+    ).toEqual([
+      { quantityDelta: 3, unavailableDelta: 0 },
+      { quantityDelta: 1, unavailableDelta: 1 },
+    ]);
+  } finally {
+    await db.product.updateMany({
+      where: { slug: `handoff-${key}` },
+      data: { archived: true },
+    });
+    await db.$disconnect();
+  }
+});
+
 test("receiving against an older purchase order retains the source and reconciles quarantine", async ({
   page,
 }, info) => {

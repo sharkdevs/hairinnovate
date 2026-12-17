@@ -100,11 +100,16 @@ export async function postStock(
         lines: [{ variantId, quantity, ...(unitCost ? { unitCost } : {}) }],
       };
       break;
-    case "receipt":
+    case "receipt": {
+      const orderId = get("orderId");
+      if (f.has("orderId") && f.get("orderId") !== "" && !orderId)
+        return {
+          error: "Choose a purchase order or None for a direct delivery.",
+        };
       data = {
         supplierId,
         locationId,
-        ...(get("orderId") ? { purchaseOrderId: get("orderId") } : {}),
+        ...(orderId ? { purchaseOrderId: orderId } : {}),
         deliveryReference: get("reference"),
         lines: [
           {
@@ -117,6 +122,7 @@ export async function postStock(
         ],
       };
       break;
+    }
   }
   try {
     await call(path, "POST", data, true, key);
@@ -134,7 +140,7 @@ export async function postStock(
       `/procurement?supplier=${encodeURIComponent(get("name").slice(0, 120))}`,
     );
   redirect(
-    op === "purchase" || (op === "receipt" && f.has("orderId"))
+    op === "purchase" || (op === "receipt" && f.get("source") === "procurement")
       ? "/procurement"
       : "/inventory",
   );

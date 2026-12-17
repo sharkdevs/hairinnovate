@@ -30,6 +30,16 @@ after(async () => {
   await app?.close();
 });
 
+test("receipt order choices require receiving only and never document cost fields", () => {
+  const op = document.paths["/api/v1/admin/inventory/receipt-orders"]?.get as
+    Operation | undefined;
+  assert.ok(op);
+  assert.deepEqual(op["x-required-permissions"], ["inventory.receive"]);
+  const response = JSON.stringify(op.responses?.[200]);
+  assert.match(response, /outstanding/);
+  assert.doesNotMatch(response, /unitCost|currency|actor/);
+});
+
 test("every API route is tagged, summarised and documented with its responses, parameters and access", () => {
   const routes = Object.entries(document.paths).flatMap(([path, item]) =>
     verbs.flatMap((verb) =>

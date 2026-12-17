@@ -54,6 +54,12 @@ export type GoodsReceipt = Document & {
   purchaseOrderId: string | null;
   lines: (Line & { accepted: number; damaged: number; short: number })[];
 };
+export type ReceiptOrder = Pick<
+  Document,
+  "id" | "supplierId" | "supplier" | "locationId" | "location"
+> & {
+  lines: (Line & { outstanding: number })[];
+};
 export type PurchaseOrder = Document & {
   status: string;
   currency: string;

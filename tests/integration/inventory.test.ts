@@ -352,6 +352,13 @@ test("partial supplier receipts quarantine damage, retain shortages, and reject 
     /idempotency-key/i,
   );
   const po = await procurement.purchaseOrder(elevated, poInput, randomUUID());
+  const choices = async () =>
+    (await inventory.receiptOrders(staff(["inventory.receive"]), { variantId }))
+      .items;
+  assert.deepEqual(
+    (await choices()).map((o) => o.id),
+    [po.id],
+  );
   const data = {
     locationId,
     supplierId: supplier.id,
@@ -365,6 +372,23 @@ test("partial supplier receipts quarantine damage, retain shortages, and reject 
     inventory.receive(staff(), data, key),
   ]);
   assert.equal(receipts[0].id, receipts[1].id);
+  assert.equal((await choices())[0].lines[0].outstanding, 2);
+  await assert.rejects(
+    inventory.receive(
+      staff(),
+      { ...data, lines: [{ variantId, accepted: 1, damaged: 0, short: 0 }] },
+      randomUUID(),
+    ),
+    /already exists/i,
+  );
+  await assert.rejects(
+    inventory.receive(
+      staff(),
+      { ...data, locationId: secondaryLocation },
+      randomUUID(),
+    ),
+    /matching purchase order/i,
+  );
   const row = await db.goodsReceiptLine.findFirstOrThrow({
     where: { receiptId: receipts[0].id },
   });
@@ -441,6 +465,20 @@ test("partial supplier receipts quarantine damage, retain shortages, and reject 
   assert.equal(
     (await db.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).status,
     "RECEIVED",
+  );
+  assert.deepEqual(await choices(), []);
+  await assert.rejects(
+    inventory.receive(
+      staff(),
+      { ...data, deliveryReference: "STALE" },
+      randomUUID(),
+    ),
+    /already received/i,
+  );
+  assert.deepEqual(await inventory.receive(staff(), data, key), receipts[0]);
+  assert.equal(
+    await db.goodsReceipt.count({ where: { purchaseOrderId: po.id } }),
+    2,
   );
   assert.equal(
     await db.auditEvent.count({
@@ -806,6 +844,7 @@ test("older suppliers, PO lines and receipts stay identifiable off the choice pa
   for (const read of [
     (q: unknown) => procurement.orders(staff(), q),
     (q: unknown) => inventory.receipts(staff(), q),
+    (q: unknown) => inventory.receiptOrders(staff(["cost.read"]), q),
   ]) {
     const first = await read(filter);
     const last = await read({ ...filter, offset: 1 });
@@ -830,6 +869,33 @@ test("older suppliers, PO lines and receipts stay identifiable off the choice pa
   const movement = (await inventory.movements(staff(), filter)).items[0];
   assert.equal(movement.actorName, "Inventory tester");
   assert.equal(movement.source, `${name} B · ${receipt.deliveryReference}`);
+
+  const choice = (await inventory.receiptOrders(staff(), filter)).items[0];
+  assert.deepEqual(
+    choice.lines.map((l) => l.outstanding),
+    [3],
+  );
+  await inventory.receive(
+    staff(),
+    {
+      supplierId,
+      locationId,
+      purchaseOrderId: choice.id,
+      deliveryReference: "CLOSE-ONE",
+      lines: [{ variantId, accepted: 3, damaged: 0, short: 0 }],
+    },
+    randomUUID(),
+  );
+  const remaining = await inventory.receiptOrders(staff(), filter);
+  assert.equal(remaining.hasMore, false);
+  assert.notEqual(remaining.items[0].id, choice.id);
+  const partial = (
+    await inventory.receiptOrders(staff(), { supplier: name })
+  ).items.find((o) => o.id === choice.id);
+  assert.deepEqual(
+    partial?.lines.map((l) => l.variantId),
+    [other.variantId],
+  );
 });
 
 test("thresholds compare available units, not on-hand, and zero is distinct from unset", async () => {
@@ -1115,6 +1181,8 @@ test("HTTP staff guard enforces specific permission, branch and revocation for e
     const costUrl = `${base.replace("/inventory", "/procurement")}/purchase-orders/${randomUUID()}/costs`;
     assert.equal((await fetch(costUrl, { headers })).status, 403);
     const suppliersUrl = `${base}/receipt-suppliers`;
+    const receiptOrdersUrl = `${base}/receipt-orders`;
+    assert.equal((await fetch(receiptOrdersUrl, { headers })).status, 403);
     assert.equal((await fetch(suppliersUrl, { headers })).status, 403);
     assert.equal((await fetch(`${base}/variants`, { headers })).status, 403);
     await grant("catalogue.read");
@@ -1145,6 +1213,71 @@ test("HTTP staff guard enforces specific permission, branch and revocation for e
         },
       },
     });
+    const local = await procurement.purchaseOrder(
+      staff(["cost.read"]),
+      {
+        supplierId: ownSupplier.id,
+        locationId,
+        lines: [{ variantId, quantity: 5, unitCost: "7.50" }],
+      },
+      randomUUID(),
+    );
+    const inactive = await db.location.create({
+      data: { branchId, code: randomUUID(), name: "Closed", active: false },
+    });
+    for (const [site, supplierId] of [
+      [foreignLocation, foreign.id],
+      [locationId, foreign.id],
+      [foreignLocation, ownSupplier.id],
+      [inactive.id, ownSupplier.id],
+    ]) {
+      await db.purchaseOrder.create({
+        data: {
+          locationId: site,
+          supplierId,
+          actorId,
+          lines: { create: { variantId, quantity: 5 } },
+        },
+      });
+    }
+    const visible = await fetch(`${receiptOrdersUrl}?variantId=${variantId}`, {
+      headers,
+    });
+    assert.equal(visible.status, 200);
+    const product = await db.productVariant.findUniqueOrThrow({
+      where: { id: variantId },
+    });
+    const supplier = await db.supplier.findUniqueOrThrow({
+      where: { id: ownSupplier.id },
+    });
+    assert.deepEqual(await visible.json(), {
+      hasMore: false,
+      items: [
+        {
+          id: local.id,
+          supplierId: supplier.id,
+          supplier: { name: supplier.name },
+          locationId,
+          location: { name: "Synthetic A" },
+          lines: [{ variantId, variant: { sku: product.sku }, outstanding: 5 }],
+        },
+      ],
+    });
+    for (const invalid of ["limit=201", "offset=100001", "branchId=other"])
+      assert.equal(
+        (await fetch(`${receiptOrdersUrl}?${invalid}`, { headers })).status,
+        400,
+      );
+    assert.equal(
+      (
+        await fetch(
+          `${base.replace("/inventory", "/procurement")}/purchase-orders`,
+          { headers },
+        )
+      ).status,
+      403,
+    );
+    assert.equal((await fetch(costUrl, { headers })).status, 403);
     const choices = await fetch(suppliersUrl, { headers });
     assert.equal(choices.status, 200);
     const list = (
