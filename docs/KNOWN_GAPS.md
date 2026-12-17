@@ -51,7 +51,7 @@ The 2026-12-17 persona recordings ran every customer type and staff role through
 
 None of these is implied by a green run or the local preview:
 
-- [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` and `617d5d9` (54 journeys per project), and on `22e5d768`, `eb971d0`, `6df48fe` and `ef7ecb5` (62 per project; `ef7ecb5` checks the final editing fix `2db0ef1`) after `513afe7` failed 5 of 120 browser cases and `8976a44` 1 of 124 (see the [status log](IMPLEMENTATION_STATUS.md)). These runs use synthetic fixtures only, never the dated catalogue. Repeat it for any later code candidate
+- [x] Hosted Platform CI and image smoke green on the exact candidate, with every discovered browser journey passing on both projects. Met on `b6b2f69` and `617d5d9` (54 journeys per project), and on `22e5d768`, `eb971d0`, `6df48fe` and `ef7ecb5` (62 per project; `ef7ecb5` checks the final editing fix `2db0ef1`) after `513afe7` failed 5 of 120 browser cases and `8976a44` 1 of 124, then on `4eb2037` (63 per project) and on `8874dfe` (72 per project, the signed-in retail, collection receipt and staff safeguard candidate) (see the [status log](IMPLEMENTATION_STATUS.md)). These runs use synthetic fixtures only, never the dated catalogue. Repeat it for any later code candidate
 - [ ] Business review of the preview journeys by the owner and a branch lead (UAT sign-off per scenario)
 - [ ] Approved catalogue, prices, images and opening stock counts (training records are synthetic; the local dated preview shows the 2026-11-18 catalogue for review only, which is not approval)
 - [ ] Delivery zones and fees, pickup and return terms (none configured; tests pin a synthetic fee)

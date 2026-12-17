@@ -227,10 +227,19 @@ These records are engineering verification on synthetic data, not UAT or a deplo
     - The pass found one defect, which row clipping hid from the page-level check: at 320 px the service type's price was cut to “No indicative pr…”. A long amount would have been cut the same way.
     - Since `778c5d9`, a missing price and the longest valid amount, KES 999,999,999,999.99, stay whole at every width. `service-desk.spec.ts` checks both at 320 px. The check failed on the earlier build (the amount ended 68.5 px past its row) and passed on both projects after the fix.
   - Collection receipt print: navigation, **Print receipt** and **Back to the job card** are hidden. The A4 PDF is one page with no internal ID or local address. When the browser's **Headers and footers** option is on, the footer prints the page address, which includes the job's internal ID, so the handover tells staff to turn it off.
-- **Hosted gates:** the Actions runs of this revision's pushed head.
+- **Persona recordings re-made** for the gaps closed here, as private operator evidence outside Git:
+  - Desktop 02, 03, 04, 05, 07 and 09, and phone 02, 04 and 05, all passed.
+  - They ran against the code of `8874dfe` on a separately seeded loopback `hair_test` (port 55435), so earlier test fixtures stay out of the frames: a fresh cluster with migrations 001–011 and the standard synthetic seed. The shop, ERP and API ran on 3500, 3504 and 4500, all bound to 127.0.0.1.
+  - The service, procurement and administrator takes now record no gaps. The remaining on-screen gaps are sign-up and live marketing messages (02), trade credit and a running trade balance (03), and replying on WhatsApp (05).
+  - The administrator take films a role correction, its audit row and the next sign-in. Two things are proven separately in `staff-directory.spec.ts` and `shift-change.spec.ts` and are not filmed: an already-open session returning to sign-in, and a form left open by a previous colleague being refused.
+  - Preparing the demo exposed an inconsistency: an empty `PILOT_LOCATION_CODE` shows every shop product as unavailable, while checkout falls back to `NBO-SHOP`. The [runbook](RUNBOOK.md) now says to leave it unset rather than empty.
+- **Hosted gates on `8874dfe`**, the pushed head carrying this work and these records:
+  - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110113): passed.
+  - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110063): both drift comparisons “No difference detected.”; 108 unit and 113 PostgreSQL/HTTP cases and five builds; 144 of 144 browser cases; “Browser evidence accepted: 72 discovered journeys passed once on chromium and mobile.”; the production dependency audit reported “No known vulnerabilities found”.
+  - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110065): the candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
 
 ## Top remaining priorities
 
-1. Keep each later code candidate to the same standard as `ef7ecb5`: Platform CI green with every discovered journey on both projects, and image smoke passed on that same revision.
+1. Keep each later code candidate to the same standard as `8874dfe`: Platform CI green with every discovered journey on both projects, and image smoke passed on that same revision.
 2. Owner and branch-lead UAT sign-off and approvals: catalogue, prices, images and opening stock, delivery/pickup/returns terms, payment provider and refund policy, trade terms and messaging opt-ins. After that, an implemented and verified commercial payment and messaging adapter.
 3. A staging environment with offsite backups, monitoring and a restore drill, and the decision on moving the WIN1252 pilot store to UTF-8.
