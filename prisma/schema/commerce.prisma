@@ -69,6 +69,8 @@ model Order {
   cartId                 String?                 @unique @db.Uuid
   lookupTokenHash        String?                 @db.Char(64)
   customerId             String?                 @db.Uuid
+  /// Set only by authenticated storefront checkout. A matched contact is not proof.
+  verifiedBuyerId        String?                 @db.Uuid
   branchId               String                  @db.Uuid
   locationId             String                  @db.Uuid
   actorId                String?                 @db.Uuid
@@ -97,6 +99,7 @@ model Order {
   createdAt              DateTime                @default(now()) @db.Timestamptz(3)
   cart                   Cart?                   @relation(fields: [cartId], references: [id], onDelete: Restrict)
   customer               Customer?               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  verifiedBuyer          Customer?               @relation("VerifiedBuyer", fields: [verifiedBuyerId], references: [id], onDelete: Restrict)
   branch                 Branch                  @relation(fields: [branchId], references: [id], onDelete: Restrict)
   location               Location                @relation(fields: [locationId], references: [id], onDelete: Restrict)
   items                  OrderItem[]
@@ -110,6 +113,7 @@ model Order {
   @@index([branchId, createdAt])
   @@index([status, expiresAt])
   @@index([customerId])
+  @@index([verifiedBuyerId, createdAt, id])
 }
 
 model OrderItem {

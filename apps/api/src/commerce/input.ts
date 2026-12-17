@@ -72,6 +72,17 @@ function tag() {
 }
 export const initiation = z.object({ orderNumber }).strict();
 export const tradeCheckout = checkout.omit({ customer: true });
+export const accountCheckout = tradeCheckout.extend({
+  accountKey: checkout.shape.reviewKey,
+});
+export const orderAgain = z.strictObject({
+  orderNumber,
+  cartId: uuid.optional(),
+});
+export const buyerOrderPage = z.strictObject({
+  offset: z.coerce.number().int().min(0).max(100000).default(0),
+  limit: z.coerce.number().int().min(1).max(20).default(5),
+});
 export const callback = z
   .object({
     eventId: uuid,

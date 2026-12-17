@@ -2,6 +2,7 @@ import {
   listOf,
   moneySchema,
   objectOf,
+  pagedOf,
   timestampSchema,
   uuidSchema,
 } from "../openapi";
@@ -143,6 +144,34 @@ export const checkoutPlaced = objectOf({
     "Secret capability for this order. Send it as `X-Order-Token` to look the order up or pay for it.",
   ),
 });
+
+export const account = objectOf({
+  id: uuidSchema,
+  name: text(),
+  phone: text(),
+  accountKey: text("Contact review precondition; not a credential."),
+});
+export const buyerOrders = pagedOf(
+  objectOf({
+    orderNumber: text(),
+    channel: { type: "string", enum: ["ONLINE", "TRADE"] },
+    status: orderStatus,
+    paymentStatus,
+    createdAt: timestampSchema,
+    total: money("Original order total."),
+    currency: text(),
+    items: listOf(objectOf(pricedLine)),
+  }),
+);
+export const reordered = objectOf(
+  {
+    id: uuidSchema,
+    cartToken: text(
+      "Secret cart capability, returned only for a newly created cart.",
+    ),
+  },
+  ["cartToken"],
+);
 export const guestOrder = objectOf(
   {
     orderNumber: text(),

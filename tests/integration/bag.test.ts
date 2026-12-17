@@ -466,4 +466,242 @@ test("a trade bag reports submission to its buyer, and a lost trade confirmation
   );
   assert.equal(await db.order.count({ where: { cartId: cart.id } }), 1);
   assert.equal(placed.total, "156.00");
+  const history = await service.buyerOrders(buyerToken, {});
+  assert.equal(history.items[0]?.channel, "TRADE");
+  assert.equal(history.items[0]?.total, "156.00");
+});
+
+test("only verified checkouts appear in account history, even for the same contact and an approved trade buyer", async () => {
+  const v = await variant("70.00", 20);
+  const list = await db.priceList.create({
+    data: {
+      name: `Synthetic retail ${randomUUID()}`,
+      items: {
+        create: { variantId: v.id, price: "52.00", minimumQuantity: 1 },
+      },
+    },
+  });
+  const tier = await db.tradePriceList.create({
+    data: { branchId, priceListId: list.id, minimumUnits: 1 },
+  });
+  const token = await buyer("APPROVED", tier.id);
+  const other = await buyer("PENDING", tier.id);
+  const profile = await service.account(token);
+  const guest = await bag([[v.id, 1]]);
+  const review = await service.cart(guest.id, guest.cartToken);
+  const anonymous = await service.checkout(guest.cartToken, guest.id, {
+    ...guestBody(guest.id, review.review.PICKUP.key),
+    customer: { name: "Synthetic guest", phone: profile.phone },
+  });
+  const samePhone = await db.order.findUniqueOrThrow({
+    where: { cartId: guest.id },
+  });
+  assert.equal(samePhone.customerId, profile.id);
+  await db.order.create({
+    data: {
+      orderNumber: `HI-${randomBytes(12).toString("hex")}`,
+      channel: "POS",
+      status: "COMPLETED",
+      customerId: profile.id,
+      branchId,
+      locationId,
+      currency: "KES",
+      subtotal: "70.00",
+      total: "70.00",
+    },
+  });
+  assert.equal((await service.buyerOrders(token, {})).total, 0);
+  const cart = await bag([[v.id, 2]]);
+  const retail = await service.cart(cart.id, cart.cartToken);
+  const input = {
+    cartId: cart.id,
+    reviewKey: retail.review.PICKUP.key,
+    accountKey: profile.accountKey,
+    fulfilment: { method: "PICKUP" },
+    paymentMethod: "TEST",
+  };
+  const place = (session = token) =>
+    service.checkoutAccount(cart.cartToken, session, cart.id, input);
+  await assert.rejects(place(other), /account/i);
+  await assert.rejects(
+    async () =>
+      service.checkoutAccount(cart.cartToken, token, cart.id, {
+        ...input,
+        customer: { name: "Override", phone: profile.phone },
+      }),
+    /Invalid commerce/,
+  );
+  const [placed, replay] = await Promise.all([place(), place()]);
+  assert.deepEqual(placed, replay);
+  assert.equal(placed.total, "140.00");
+  const saved = await db.order.findUniqueOrThrow({
+    where: { cartId: cart.id },
+  });
+  assert.equal(saved.channel, "ONLINE");
+  assert.equal(saved.contactName, profile.name);
+  assert.equal(saved.contactPhone, profile.phone);
+  assert.equal(saved.verifiedBuyerId, profile.id);
+  assert.equal(
+    await db.stockReservation.count({ where: { orderId: saved.id } }),
+    1,
+  );
+  await assert.rejects(place(other), /conflict/i);
+  const trade = await bag([[v.id, 1]]);
+  const terms = await service.tradeCart(trade.id, trade.cartToken, token);
+  const wholesale = await service.checkoutTrade(
+    trade.cartToken,
+    token,
+    trade.id,
+    {
+      cartId: trade.id,
+      reviewKey: terms.review.PICKUP.key,
+      fulfilment: input.fulfilment,
+      paymentMethod: "TEST",
+    },
+  );
+  const first = await service.buyerOrders(token, { limit: "1" });
+  const second = await service.buyerOrders(token, { limit: "1", offset: "1" });
+  assert.equal(first.total, 2);
+  assert.equal(first.hasMore, true);
+  assert.equal(second.hasMore, false);
+  assert.deepEqual(
+    new Set([...first.items, ...second.items].map((o) => o.orderNumber)),
+    new Set([placed.orderNumber, wholesale.orderNumber]),
+  );
+  assert.equal((await service.buyerOrders(other, {})).total, 0);
+  assert.deepEqual(Object.keys(first.items[0]!).sort(), [
+    "channel",
+    "createdAt",
+    "currency",
+    "items",
+    "orderNumber",
+    "paymentStatus",
+    "status",
+    "total",
+  ]);
+  assert.ok(
+    !(
+      "verifiedBuyerId" in
+      (await service.lookup(placed.orderNumber, placed.lookupToken))
+    ),
+  );
+  for (const [session, orderNumber] of [
+    [other, placed.orderNumber],
+    [token, anonymous.orderNumber],
+  ] as const)
+    await assert.rejects(
+      service.orderAgain(session, undefined, randomUUID(), { orderNumber }),
+      /not found/i,
+    );
+  await db.customerSession.updateMany({
+    where: { customerId: profile.id },
+    data: { expiresAt: new Date(0) },
+  });
+  await assert.rejects(service.buyerOrders(token, {}), /Unauthorized/);
+  await assert.rejects(place(), /Unauthorized/);
+  await assert.rejects(
+    service.orderAgain(token, undefined, randomUUID(), {
+      orderNumber: placed.orderNumber,
+    }),
+    /Unauthorized/,
+  );
+});
+
+test("order again checks current options and available stock atomically, preserves other lines and never doubles quantities", async () => {
+  const a = await variant("70.00", 10),
+    b = await variant("35.00", 5),
+    keep = await variant("10.00", 7);
+  const list = await db.priceList.create({
+    data: { name: `Repeat ${randomUUID()}` },
+  });
+  const tier = await db.tradePriceList.create({
+    data: { branchId, priceListId: list.id, minimumUnits: 1 },
+  });
+  const token = await buyer("PENDING", tier.id);
+  const cart = await bag([
+    [a.id, 3],
+    [b.id, 2],
+  ]);
+  const review = await service.cart(cart.id, cart.cartToken);
+  const { orderNumber } = await service.checkoutAccount(
+    cart.cartToken,
+    token,
+    cart.id,
+    {
+      cartId: cart.id,
+      accountKey: (await service.account(token)).accountKey,
+      reviewKey: review.review.PICKUP.key,
+      fulfilment: { method: "PICKUP" },
+      paymentMethod: "TEST",
+    },
+  );
+  const active = await bag([
+    [a.id, 4],
+    [keep.id, 1],
+  ]);
+  const again = (key: string) =>
+    service.orderAgain(token, active.cartToken, key, {
+      orderNumber,
+      cartId: active.id,
+    });
+  await assert.rejects(
+    service.orderAgain(token, cart.cartToken, randomUUID(), {
+      orderNumber,
+      cartId: cart.id,
+    }),
+    /checked out/,
+  );
+  await assert.rejects(
+    service.orderAgain(token, cart.cartToken, randomUUID(), {
+      orderNumber,
+      cartId: active.id,
+    }),
+    /not found/i,
+  );
+  await db.productVariant.update({
+    where: { id: a.id },
+    data: { price: "71.25", attributes: { Length: "20 inch" } },
+  });
+  await assert.rejects(again(randomUUID()), /option/i);
+  await db.productVariant.update({
+    where: { id: a.id },
+    data: { attributes: {} },
+  });
+  await move(b.id, 2, "ADJUSTMENT", locationId, "UNAVAILABLE");
+  await move(b.id, -2);
+  // Five on hand, two held and two unavailable: only one can be sold.
+  await assert.rejects(again(randomUUID()), /stock/i);
+  assert.equal(
+    (await service.cart(active.id, active.cartToken)).subtotal,
+    "295.00",
+  );
+  await move(b.id, 1);
+  const key = randomUUID();
+  await Promise.all([again(key), again(key), again(randomUUID())]);
+  const current = await service.cart(active.id, active.cartToken);
+  assert.deepEqual(
+    new Map(current.items.map((i) => [i.variantId, i.quantity])),
+    new Map([
+      [a.id, 4],
+      [b.id, 2],
+      [keep.id, 1],
+    ]),
+  );
+  assert.equal(current.subtotal, "365.00");
+  const freshKey = randomUUID();
+  const fresh = () =>
+    service.orderAgain(token, undefined, freshKey, { orderNumber });
+  const [one, two] = await Promise.all([fresh(), fresh()]);
+  assert.deepEqual(one, two);
+  assert.equal((await service.cart(one.id, one.cartToken)).subtotal, "283.75");
+  assert.equal(
+    (await service.buyerOrders(token, {})).items[0]?.total,
+    "280.00",
+  );
+  assert.equal(
+    await db.stockReservation.count({
+      where: { variantId: { in: [a.id, b.id] } },
+    }),
+    2,
+  );
 });

@@ -10,7 +10,7 @@ import { matchContact } from "../operations/db-helpers";
 import { tradeLinePrice, tradeLineTerms } from "../operations/trade-pricing";
 import { campaignColumns } from "./campaign";
 import { type CheckoutInput } from "./input";
-import { catalogueSelection } from "./line-selection";
+import { catalogueSelection, purchasedSelection } from "./line-selection";
 import {
   capabilityHash,
   cents,
@@ -256,6 +256,62 @@ export async function setCartItem(
   }
   return cartContents(tx, cartId, undefined, true);
 }
+
+/** Merge a previous selection, never silently replace or accumulate existing units. */
+export async function repeatSelection(
+  tx: Tx,
+  buyerId: string,
+  orderNumber: string,
+  cartId: string,
+  token: string | undefined,
+) {
+  const cart = await authenticateCart(tx, cartId, token, true);
+  if (cart.order) throw conflict("Cart has already been checked out");
+  const prior = await tx.order.findFirst({
+    where: { orderNumber, verifiedBuyerId: buyerId },
+    select: {
+      items: {
+        select: { variantId: true, sku: true, selection: true, quantity: true },
+      },
+    },
+  });
+  if (!prior?.items.length) throw missing();
+  const existing = await tx.cartItem.findMany({
+    where: { cartId },
+    select: { variantId: true, quantity: true },
+  });
+  const units = new Map(existing.map((i) => [i.variantId, i.quantity]));
+  const lines = prior.items.map(({ variantId, quantity }) => {
+    const next = Math.max(quantity, units.get(variantId) ?? 0);
+    if (next < 1 || next > 1000) throw conflict("Cart quantity limit reached");
+    units.set(variantId, next);
+    return { variantId, quantity: next };
+  });
+  if (units.size > 50) throw conflict("Cart line limit reached");
+  const current = await priceLines(tx, lines);
+  const original = new Map(prior.items.map((i) => [i.variantId, i]));
+  for (const item of current.items) {
+    const saved = original.get(item.variantId)!;
+    const selection = purchasedSelection(saved.selection);
+    if (
+      !selection ||
+      saved.sku !== item.sku ||
+      fingerprint(selection.attributes) !==
+        fingerprint(item.selection.attributes)
+    )
+      throw conflict("An option has changed");
+  }
+  const stock = await lineStock(tx, (await location(tx)).id, lines);
+  if (stock.some((s) => s.available < units.get(s.variantId)!))
+    throw conflict("Insufficient stock for this selection");
+  for (const line of lines) {
+    await tx.cartItem.upsert({
+      where: { cartId_variantId: { cartId, variantId: line.variantId } },
+      create: { cartId, ...line },
+      update: { quantity: line.quantity },
+    });
+  }
+}
 function checkoutOptions(
   cartId: string,
   locationId: string,
@@ -297,17 +353,28 @@ export async function placeOrder(
   token: string | undefined,
   key: string | undefined,
   input: CheckoutInput,
-  buyerId?: string,
+  buyer?:
+    | { id: string; channel: "TRADE" }
+    | { id: string; channel: "ONLINE"; accountKey: string },
 ) {
   requireTestMode();
   const cart = await authenticateCart(tx, input.cartId, token, true);
+  // Retain existing guest and trade review keys and replay digests.
+  const buyerId = buyer?.channel === "TRADE" ? buyer.id : undefined;
   const result = await once(
     tx,
     `checkout:${input.cartId}`,
     key,
-    { input, buyerId },
+    buyer?.channel === "ONLINE"
+      ? { input: { ...input, customer: undefined }, buyer }
+      : { input, buyerId },
     async () => {
       if (cart.order) throw conflict("Cart has already been checked out");
+      if (
+        buyer?.channel === "ONLINE" &&
+        buyer.accountKey !== fingerprint({ id: buyer.id, ...input.customer })
+      )
+        throw conflict("Review the current account details");
       const stock = await location(tx);
       const { items, subtotal, currency } = await cartContents(
         tx,
@@ -325,8 +392,8 @@ export async function placeOrder(
           "Checkout changed. Review the current basket and fulfilment terms again.",
         );
       const { fee: deliveryFee, total } = option;
-      const customer = buyerId
-        ? { id: buyerId }
+      const customer = buyer
+        ? { id: buyer.id }
         : await matchContact(tx, stock.branchId, input.customer, "GUEST");
       const id = randomUUID(),
         orderNumber = reference("HI");
@@ -343,12 +410,13 @@ export async function placeOrder(
           cartId: input.cartId,
           lookupTokenHash: capabilityHash(orderCapability(token!, id)),
           customerId: customer.id,
+          verifiedBuyerId: buyer?.id,
           contactName: input.customer.name,
           contactPhone: input.customer.phone,
           ...campaignColumns(input.attribution),
           branchId: stock.branchId,
           locationId: stock.id,
-          channel: buyerId ? "TRADE" : "ONLINE",
+          channel: buyer?.channel ?? "ONLINE",
           status: "PENDING_PAYMENT",
           currency,
           subtotal,

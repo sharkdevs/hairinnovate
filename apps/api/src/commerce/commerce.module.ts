@@ -203,6 +203,85 @@ export class CommerceController {
     return this.commerce.checkoutTrade(token, bearer(req), key, body);
   }
 
+  @Endpoint("Review your signed-in contact details", {
+    description:
+      "Use the current accountKey when checking out at retail prices. No account identifier is accepted as proof of ownership.",
+    auth: "customer",
+    response: docs.account,
+    errors: [401],
+  })
+  @Public()
+  @Get("store/account")
+  @PrivateResponse()
+  account(@Req() req: Request) {
+    return this.commerce.account(bearer(req));
+  }
+
+  @Endpoint("Check out at retail prices with your account", {
+    description:
+      "Same retail cart review and hold as POST /checkout. The verified session supplies the contact. Repeat the accountKey from GET /store/account and the unchanged cart review. A matching retry returns the original order.",
+    headers: [cartToken, idempotencyKey()],
+    auth: "customer",
+    body: dto.accountCheckout,
+    response: docs.checkoutPlaced,
+    errors: [badKey, 401, unknownCart, 409, offlineOnly],
+  })
+  @Public()
+  @Post("checkout/account")
+  @PrivateResponse()
+  checkoutAccount(
+    @Req() req: Request,
+    @CartSecret() token: string,
+    @CommandKey() key: string,
+    @Body() body: unknown,
+  ) {
+    return this.commerce.checkoutAccount(token, bearer(req), key, body);
+  }
+
+  @Endpoint("List your signed-in orders", {
+    description:
+      "Newest first. Only orders placed through verified retail or trade checkout are included. Phone matches, counter orders and earlier unverified orders are excluded.",
+    auth: "customer",
+    query: dto.buyerOrderPage,
+    response: docs.buyerOrders,
+    errors: [400, 401],
+  })
+  @Public()
+  @Get("store/orders")
+  @PrivateResponse()
+  buyerOrders(@Req() req: Request, @Query() query: unknown) {
+    return this.commerce.buyerOrders(bearer(req), query);
+  }
+
+  @Endpoint("Add a previous selection to your cart", {
+    description:
+      "Supply both cartId and X-Cart-Token, or neither for a new cart. Keeps existing lines and tops up matching options to at least the original quantities. Unavailable or changed options reject the whole command. Review current retail prices in the cart or request a new trade quote. No reservation or purchase. Retry a lost reply in the same session with the same key.",
+    auth: "customer",
+    headers: [{ ...cartToken, required: false }, idempotencyKey()],
+    body: dto.orderAgain,
+    response: docs.reordered,
+    errors: [
+      badKey,
+      401,
+      [404, "No such verified order or cart."],
+      [
+        409,
+        "Cart closed, unavailable selection, cart limit or conflicting retry.",
+      ],
+    ],
+  })
+  @Public()
+  @Post("store/orders/reorder")
+  @PrivateResponse()
+  orderAgain(
+    @Req() req: Request,
+    @CartSecret() token: string | undefined,
+    @CommandKey() key: string,
+    @Body() body: unknown,
+  ) {
+    return this.commerce.orderAgain(bearer(req), token, key, body);
+  }
+
   @Endpoint("Look up an order", {
     description:
       "The buyer's own view of an order: totals, balance, lines and status history. Needs the order number and its `X-Order-Token`; no contact details or staff notes are returned.",

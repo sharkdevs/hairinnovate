@@ -40,6 +40,7 @@ model Customer {
   notifications Notification[]
   touchpoints   AttributionTouchpoint[]
   orders        Order[]
+  verifiedOrders Order[]                 @relation("VerifiedBuyer")
   sessions      CustomerSession[]
 }
 

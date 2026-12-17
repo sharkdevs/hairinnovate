@@ -1,17 +1,26 @@
 import type { CounterReceipt } from "@hair/contracts/counter";
-import { Inject, Injectable } from "@nestjs/common";
+import type { BuyerAccount, BuyerOrders } from "@hair/contracts/account";
+import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import { createHmac } from "node:crypto";
 import { type PrismaClient } from "@prisma/client";
 import { Db } from "../db";
 import { verifiedBuyer } from "../operations/buyer";
+import { pageOf } from "../operations/db-helpers";
 import { staffAttribution } from "./campaign";
-import { newCart, placeOrder, setCartItem, viewCart } from "./checkout";
+import {
+  newCart,
+  placeOrder,
+  repeatSelection,
+  setCartItem,
+  viewCart,
+} from "./checkout";
 import * as dto from "./input";
 import { purchasedSelection } from "./line-selection";
 import { cancelUnpaid, initiateTest, verifiedCallback } from "./payments";
 import { addTender, quoteSale, sell } from "./pos";
 import { decideReturn, requestReturn } from "./refunds";
 import { branchOverview, salesReport } from "./reports";
-import { canAdvance } from "./rules";
+import { canAdvance, capabilityHash, fingerprint } from "./rules";
 import {
   audit,
   commerceTx,
@@ -70,8 +79,130 @@ export class CommerceService {
         token,
         key,
         { ...data, customer: { name, phone } },
-        id,
+        { id, channel: "TRADE" },
       );
+    });
+  }
+  account(token: string): Promise<BuyerAccount> {
+    return commerceTx(this.db, async (tx) => {
+      const buyer = await verifiedBuyer(tx, token);
+      return { ...buyer, accountKey: fingerprint(buyer) };
+    });
+  }
+  checkoutAccount(
+    token: string | undefined,
+    buyerToken: string,
+    key: string | undefined,
+    body: unknown,
+  ) {
+    const { accountKey, ...data } = dto.read(dto.accountCheckout, body);
+    return commerceTx(this.db, async (tx) => {
+      const { id, name, phone } = await verifiedBuyer(tx, buyerToken);
+      return placeOrder(
+        tx,
+        token,
+        key,
+        { ...data, customer: { name, phone } },
+        { id, channel: "ONLINE", accountKey },
+      );
+    });
+  }
+  buyerOrders(token: string, query: unknown): Promise<BuyerOrders> {
+    const { offset, limit } = dto.read(dto.buyerOrderPage, query);
+    return commerceTx(
+      this.db,
+      async (tx) => {
+        const buyer = await verifiedBuyer(tx, token);
+        const where = { verifiedBuyerId: buyer.id };
+        const rows = await tx.order.findMany({
+          where,
+          skip: offset,
+          take: limit + 1,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: {
+            orderNumber: true,
+            channel: true,
+            status: true,
+            paymentStatus: true,
+            createdAt: true,
+            currency: true,
+            total: true,
+            items: {
+              orderBy: { sku: "asc" },
+              select: {
+                variantId: true,
+                quantity: true,
+                sku: true,
+                selection: true,
+                unitPrice: true,
+                lineTotal: true,
+              },
+            },
+          },
+        });
+        return pageOf(
+          rows.map((row): BuyerOrders["items"][number] => {
+            if (row.channel === "POS") throw missing();
+            return {
+              ...row,
+              channel: row.channel,
+              createdAt: row.createdAt.toISOString(),
+              total: fixed(row.total),
+              items: row.items.map((i) => ({
+                ...i,
+                selection: purchasedSelection(i.selection),
+                unitPrice: fixed(i.unitPrice),
+                lineTotal: fixed(i.lineTotal),
+              })),
+            };
+          }),
+          await tx.order.count({ where }),
+          offset,
+          limit,
+        );
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+  orderAgain(
+    buyerToken: string,
+    token: string | undefined,
+    command: string | undefined,
+    body: unknown,
+  ) {
+    const { cartId, orderNumber } = dto.read(dto.orderAgain, body);
+    const key = dto.read(dto.uuid, command);
+    if (!!cartId !== (token !== undefined))
+      throw new BadRequestException(
+        "Supply both cart id and token, or neither",
+      );
+    return commerceTx(this.db, async (tx) => {
+      const buyer = await verifiedBuyer(tx, buyerToken);
+      // A lost new-cart response can be recovered by the same session without persisting its secret.
+      const cartToken =
+        token ??
+        createHmac("sha256", buyerToken)
+          .update(`reorder:${key}`)
+          .digest("base64url");
+      const { id } = await once(
+        tx,
+        `reorder:${buyer.id}`,
+        key,
+        { cartId, orderNumber, tokenHash: capabilityHash(cartToken) },
+        async () => {
+          const id =
+            cartId ??
+            (
+              await tx.cart.create({
+                data: { tokenHash: capabilityHash(cartToken) },
+                select: { id: true },
+              })
+            ).id;
+          await repeatSelection(tx, buyer.id, orderNumber, id, cartToken);
+          return { id };
+        },
+      );
+      return { id, ...(cartId ? {} : { cartToken }) };
     });
   }
   async lookup(number: string, token: string | undefined) {
