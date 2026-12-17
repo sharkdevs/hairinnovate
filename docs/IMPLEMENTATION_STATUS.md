@@ -171,7 +171,63 @@ User-directed: the staff ERP is restyled end to end from three reference images 
   - Ten journeys on desktop at 1440 px, five of them also on a phone profile: guest shopper, registered customer, trade buyer, service customer, WhatsApp enquiry, walk-in POS, procurement to shelf, manager, administrator, and a tour of all nine staff roles with one allowed and one refused action each. Every clip completed, using simulated test payments and synthetic accounts, with passwords and private codes kept off screen.
   - They are private operator evidence, kept outside Git, CI artifacts and pull requests.
   - The product gaps they exposed are listed in the [release gates](KNOWN_GAPS.md#gaps-found-by-the-persona-journeys).
-- **Hosted gates and the preview.** The hosted gates for this work are the Actions runs of its own pushed head. Until a reviewed switch, the preview keeps its `eb971d0` API and `2db0ef1` ERP.
+- **Hosted gates and the preview.** The hosted gates for this work are the Actions runs of its own pushed head; all three passed on `4eb2037`, which carries these records.
+- **Preview switch (2026-12-17, after `4eb2037` passed).** The API was switched first, then the ERP. The shop was not restarted.
+  - The preview API on 4100 was stopped at 01:39:22 UTC and was healthy at 01:42:27 UTC on a build of `37d1ea5`, whose API source is identical to `98d3c21` (130 operations, 11 tags).
+  - The ERP on 3101 was stopped at 01:48:42 UTC and served sign-in by 01:51:51 UTC on a build of `98d3c21`.
+  - The `hair_merchant` fingerprint was identical before and after (82 tables, 27 products, 0 orders, 40 movements), and there was no merchant sign-in.
+  - The previous `eb971d0` API and `2db0ef1` ERP builds are kept privately, outside Git, for rollback.
+
+## Signed-in retail, service collection and staff safeguards (later on 2026-12-17)
+
+These records are engineering verification on synthetic data, not UAT or a deployment. The preview was not switched; its database stays at 009.
+
+- **Increments after `4eb2037`:**
+  - Staff:
+    - an inbox record opens the linked customer's profile (`20a6fa8`);
+    - the inventory role receives against outstanding branch purchase orders without cost access (`b3f4953`);
+    - sign-in stays visible in compact landscape below the preview notice (`a7260e4`);
+    - a branch administrator can correct a colleague's single ordinary role, which ends their sessions and is audited (`28805de`).
+  - Shop:
+    - migration 010 records the verified buyer on a signed-in checkout (`e6a9af2`);
+    - the whole reordered cart is validated before any line is written (`a4e9c51`);
+    - account order history with **Order again** (`3dc5330`), shown in KSh like checkout (`a4bdf02`).
+  - Services: a printable collection receipt after a settled, verified handover (`529a890`, UAT-12).
+  - Account: migration 011 and the account settings API record a buyer's own name correction and per-channel marketing choices (`3fb9b88`), with the account details screen (`71c6a6c`). Both are synthetic-pilot only.
+  - Shared-desk safeguard ([D11](DECISIONS.md)) for staff creation and status, goods receipts, consent, settlement and handover (`c05806a`).
+  - Remembered orders and tracking actions are bound to the active sign-in (`09df6d7`).
+  - Follow-through after a save:
+    - trade saves return to the exact record by its ID (`c3d3791`);
+    - service types stay reachable after moving past the page (`7eed5e8`);
+    - both pages share one ID guard that accepts exactly what the API accepts (`ec4b1c5`).
+  - API documentation lists each header once (`702a808`). Inbox attribution checks are scoped to their own region (`749ff80`).
+  - Found during this verification:
+    - a service type's price is no longer cut off on a 320 px phone; it moves under its label when it cannot fit beside it (`778c5d9`);
+    - the trade journey finds the sample wig with **Find SKUs** before choosing it (`8506e38`);
+    - the service type journey reads each list page only once it has loaded (`fee04cf`).
+- **Migrations 010–011**, rehearsed only on disposable copies on the synthetic `hair_test` server, never on `hair_local` or `hair_merchant`:
+  - 010 on a copy at 009 and on a fresh replay preserved 82 tables and every order, added only `Order.verifiedBuyerId` with no backfill, and validated its constraint and index. The database accepted the buyer's own checkout and refused another customer and a POS order.
+  - 010+011 passed 31 of 31 checks, by two upgrade paths:
+    - a copy at 010 upgraded to 011;
+    - a copy reduced to an exact 009, proven equal to a fresh 001–009 replay, then upgraded to 010 and 011.
+  - Both paths preserved 1,375 orders and 83 staff consent decisions, which stay staff-attributed.
+  - The new consent check accepts staff decisions and a buyer's own marketing choice. It refuses a buyer recording for another customer, a transactional, intake or photo decision, no actor, and both actors.
+  - A fresh 001–011 replay showed no drift, and both upgraded copies matched it.
+  - The first 011 run reported two failures in the rehearsal's own history check, not in the migration: the string comparison `migration_name > '202612150009'` also matched `202612150009_posted_facts` itself. After the comparison was corrected, every check passed.
+- **Local verification** at `ec4b1c5`, off the preview ports on synthetic `hair_test` (API 4500, shop 3500, ERP 3504):
+  - Unit tests: 108 of 108. PostgreSQL/HTTP: 113 of 113. Strict typechecks of the API, tests, ERP and shop passed, as did formatting and lint.
+  - OpenAPI document: 120 paths, 139 operations and 11 tags, with no duplicate parameter. The exact `id` query is documented on the service type and three trade lists. With `APP_ENV=production`, the same build answered `/api/docs` with 404 and still served `/api/v1/openapi.json`.
+  - Listeners: the API was bound to 127.0.0.1 from the start. The shop and ERP were first started without a host, so they listened on every interface. Both were restarted bound to 127.0.0.1, and a connection through the machine's network address was then refused on all three ports.
+  - Focused browser run, 40 tests per project across 20 specs. The populated database holds every earlier synthetic run's records.
+    - Desktop Chromium: 39 of 40. `payment-recovery.spec.ts:234` stopped in its own fixture setup: Prisma could not reach the database server at 127.0.0.1:55433. The server process had been running since 23:47 the evening before and was still running afterwards. A separate replay of that test alone passed, 1 of 1. It does not change the original count.
+    - Phone profile: 38 of 40. Both failures were in `trade.spec.ts`, before the first list save. On this database the variant chooser names only the first 100 products, so the sample wig appeared under its bare SKU. With `8506e38` the journey searches first, as staff do. `trade.spec.ts` then passed 4 of 4 across both projects, with the exact product, SKU, price and later checks unchanged.
+  - Responsive pass at 320, 390, 768, 1024, 1060 and 1440 px and 708 × 474:
+    - These pages showed no page-level horizontal overflow, with their key text visible: trade after a save, the selected service type, the collection receipt, account order history and account details.
+    - Staff sign-in kept **Sign in** on screen at 708 × 474, with and without the dated notice.
+    - The pass found one defect, which row clipping hid from the page-level check: at 320 px the service type's price was cut to “No indicative pr…”. A long amount would have been cut the same way.
+    - Since `778c5d9`, a missing price and the longest valid amount, KES 999,999,999,999.99, stay whole at every width. `service-desk.spec.ts` checks both at 320 px. The check failed on the earlier build (the amount ended 68.5 px past its row) and passed on both projects after the fix.
+  - Collection receipt print: navigation, **Print receipt** and **Back to the job card** are hidden. The A4 PDF is one page with no internal ID or local address. When the browser's **Headers and footers** option is on, the footer prints the page address, which includes the job's internal ID, so the handover tells staff to turn it off.
+- **Hosted gates:** the Actions runs of this revision's pushed head.
 
 ## Top remaining priorities
 
