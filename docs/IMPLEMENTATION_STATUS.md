@@ -233,20 +233,25 @@ These records are engineering verification on synthetic data, not UAT or a deplo
   - The service, procurement and administrator takes now record no gaps. The remaining on-screen gaps are sign-up and live marketing messages (02), trade credit and a running trade balance (03), and replying on WhatsApp (05).
   - The administrator take films a role correction, its audit row and the next sign-in. Two things are proven separately in `staff-directory.spec.ts` and `shift-change.spec.ts` and are not filmed: an already-open session returning to sign-in, and a form left open by a previous colleague being refused.
   - Preparing the demo exposed an inconsistency: an empty `PILOT_LOCATION_CODE` showed every shop product as unavailable, while checkout fell back to `NBO-SHOP`. This is now fixed: see "Pilot location setting" below.
-- **Pilot location setting:** the shop catalogue and checkout now read the location through one rule. Unset or empty means `NBO-SHOP`; any other value must name an active location exactly. The seed and the importer still refuse to run without a code.
+- **Hosted gates on `8874dfe`**, the head that carried this work and these records:
+  - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110113): passed.
+  - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110063): both drift comparisons “No difference detected.”; 108 unit and 113 PostgreSQL/HTTP cases and five builds; 144 of 144 browser cases; “Browser evidence accepted: 72 discovered journeys passed once on chromium and mobile.”; the production dependency audit reported “No known vulnerabilities found”.
+  - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110065): the candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
+- **Pilot location setting** (`6aa8688`): the shop catalogue and checkout now read the location through one rule. Unset or empty means `NBO-SHOP`; any other value must name an active location exactly. The seed and the importer still refuse to run without a code.
   - `tests/integration/catalogue.test.ts` compares the product page, the product list and the cart's stock count for an unset, empty and explicit code. It also checks that an inactive explicit location shows 0 and that checkout answers 503 instead of falling back.
   - Before the fix, the test failed on the empty case: the shop showed 0, while checkout showed 3. After the fix it passes.
   - Verified on a separate, freshly seeded loopback `hair_test` (port 55436), not on the rehearsal or regression databases:
     - unit tests: 108 of 108;
     - PostgreSQL/HTTP: 114 of 114;
     - the API build and the strict typechecks of the API, tests and worker passed, as did lint and formatting on the changed files.
-- **Hosted gates on `8874dfe`**, the pushed head carrying this work and these records:
-  - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110113): passed.
-  - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110063): both drift comparisons “No difference detected.”; 108 unit and 113 PostgreSQL/HTTP cases and five builds; 144 of 144 browser cases; “Browser evidence accepted: 72 discovered journeys passed once on chromium and mobile.”; the production dependency audit reported “No known vulnerabilities found”.
-  - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/49979110065): the candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
+  - Hosted gates on `6aa8688`:
+    - [Public source boundary](https://github.com/sharkdevs/hairinnovate/actions/runs/50001765823): passed.
+    - [Platform CI](https://github.com/sharkdevs/hairinnovate/actions/runs/50001765887): both drift comparisons “No difference detected.”; 108 unit and 114 PostgreSQL/HTTP cases, including the new one, and five builds; 144 of 144 browser cases; “Browser evidence accepted: 72 discovered journeys passed once on chromium and mobile.”; the production dependency audit reported “No known vulnerabilities found”.
+    - [Release image smoke](https://github.com/sharkdevs/hairinnovate/actions/runs/50001765795): the previous, candidate and rollback phases each logged the 5:0 hold expiry (`hold=EXPIRED`), ending “Application rollback passed with candidate migrations intact”.
+  - The persona recordings above were made on `8874dfe` and were not re-made for this fix.
 
 ## Top remaining priorities
 
-1. Keep each later code candidate to the same standard as `8874dfe`: Platform CI green with every discovered journey on both projects, and image smoke passed on that same revision.
+1. Keep each later code candidate to the same standard as `8874dfe` and `6aa8688`: Platform CI green with every discovered journey on both projects, and image smoke passed on that same revision.
 2. Owner and branch-lead UAT sign-off and approvals: catalogue, prices, images and opening stock, delivery/pickup/returns terms, payment provider and refund policy, trade terms and messaging opt-ins. After that, an implemented and verified commercial payment and messaging adapter.
 3. A staging environment with offsite backups, monitoring and a restore drill, and the decision on moving the WIN1252 pilot store to UTF-8.
