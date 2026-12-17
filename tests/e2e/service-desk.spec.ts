@@ -270,6 +270,8 @@ test("service types can be priced, repriced, cleared, retired past their page an
 
   // Staff reach it in the full list page by page, as at the desk.
   await page.goto(`${erp}/services/types`);
+  // The list can still be streaming after load; read each page only once it shows its range.
+  await expect(page.getByText(/^Showing 1–\d+ of \d+$/)).toBeVisible();
   for (let offset = 50; !(await section.isVisible()); offset += 50) {
     await page.getByRole("link", { name: "Next services" }).click();
     await expect(page.getByText(`Showing ${offset + 1}–`)).toBeVisible();
