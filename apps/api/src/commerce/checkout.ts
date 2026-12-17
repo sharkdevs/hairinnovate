@@ -288,12 +288,21 @@ export async function repeatSelection(
     return { variantId, quantity: next };
   });
   if (units.size > 50) throw conflict("Cart line limit reached");
-  const current = await priceLines(tx, lines);
-  const original = new Map(prior.items.map((i) => [i.variantId, i]));
-  for (const item of current.items) {
-    const saved = original.get(item.variantId)!;
+  const locationId = (await location(tx)).id;
+  const merged = await priceLines(
+    tx,
+    Array.from(units, ([variantId, quantity]) => ({ variantId, quantity })),
+    undefined,
+    true,
+  );
+  // The next cart read must be able to represent the whole subtotal and each offered total.
+  checkoutOptions(cartId, locationId, undefined, merged);
+  const current = new Map(merged.items.map((i) => [i.variantId, i]));
+  for (const saved of prior.items) {
+    const item = current.get(saved.variantId);
     const selection = purchasedSelection(saved.selection);
     if (
+      !item ||
       !selection ||
       saved.sku !== item.sku ||
       fingerprint(selection.attributes) !==
@@ -301,7 +310,7 @@ export async function repeatSelection(
     )
       throw conflict("An option has changed");
   }
-  const stock = await lineStock(tx, (await location(tx)).id, lines);
+  const stock = await lineStock(tx, locationId, lines);
   if (stock.some((s) => s.available < units.get(s.variantId)!))
     throw conflict("Insufficient stock for this selection");
   for (const line of lines) {

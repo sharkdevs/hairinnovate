@@ -676,6 +676,16 @@ test("order again checks current options and available stock atomically, preserv
     "295.00",
   );
   await move(b.id, 1);
+  const full = await bag([[(await variant("999999999999.99", 1)).id, 1]]);
+  const before = await service.cart(full.id, full.cartToken);
+  await assert.rejects(
+    service.orderAgain(token, full.cartToken, randomUUID(), {
+      orderNumber,
+      cartId: full.id,
+    }),
+    /Amount outside allowed range/,
+  );
+  assert.deepEqual(await service.cart(full.id, full.cartToken), before);
   const key = randomUUID();
   await Promise.all([again(key), again(key), again(randomUUID())]);
   const current = await service.cart(active.id, active.cartToken);
